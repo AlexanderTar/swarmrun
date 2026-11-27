@@ -5,6 +5,22 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install Swarm · Swarm</title>
 <meta name="description" content="Install Swarm on macOS or Linux with one command, or build it by hand.">
+<!--
+  Per-page head slots. Copy all of these into every doc page and fill them in:
+    canonical, og:url   the page's absolute URL, the same string in both
+    og:title            the page <title>
+    og:description      the meta description
+    og:image            the site's share image (same for every page)
+    JSON-LD             a BreadcrumbList matching the visible breadcrumb
+  The site hygiene package adds og:type, og:site_name and twitter:title /
+  description / image to the homepage; mirror whatever it lands there.
+-->
+<link rel="canonical" href="https://swarmrun.dev/install.html">
+<meta property="og:title" content="Install Swarm · Swarm">
+<meta property="og:description" content="Install Swarm on macOS or Linux with one command, or build it by hand.">
+<meta property="og:image" content="https://swarmrun.dev/social-preview.png">
+<meta property="og:url" content="https://swarmrun.dev/install.html">
+<meta name="twitter:card" content="summary_large_image">
 <!-- meta theme-color takes a literal: this is --neutral-950. -->
 <meta name="theme-color" content="#0b0b0e">
 <!--
@@ -34,6 +50,18 @@
   renders the same.
 -->
 <link rel="icon" href="../assets/Logos/app-icon.png" type="image/png">
+<!-- In site/: <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+     (design/ has no apple-touch-icon file, so it stays commented out here.) -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    { "@type": "ListItem", "position": 1, "name": "Home", "item": "https://swarmrun.dev/" },
+    { "@type": "ListItem", "position": 2, "name": "Install Swarm", "item": "https://swarmrun.dev/install.html" }
+  ]
+}
+</script>
 <link rel="stylesheet" href="../tokens.css">
 <link rel="stylesheet" href="../fonts/fonts.css">
 <style>
@@ -104,6 +132,9 @@ footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--s
 /* ---------- Part B: new for doc pages (moves into site/styles.css) ---------- */
 :root { color-scheme: dark; }
 
+/* Keep a focused element clear of the 64px sticky nav when tabbing backwards. */
+html { scroll-padding-top: calc(64px + var(--space-6)); }
+
 /* Current section in the header nav. */
 .nav-links a[aria-current="page"] { color: var(--foreground); }
 
@@ -142,11 +173,10 @@ footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--s
 .prose li + li { margin-top: var(--space-2); }
 .prose li::marker { color: var(--muted-foreground); }
 .prose :not(pre) > code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-.prose .code, .prose .code + :not(h2, h3) { margin-top: var(--space-6); }
-/* Under 480px the homepage wraps code anywhere, which splits URLs and paths
-   mid-word. Doc blocks wrap at spaces only; a word longer than the line
-   scrolls sideways inside the block. Each command line starts with "$ ". */
-@media (max-width: 479px) { .prose .code pre { overflow-wrap: normal; } }
+/* The pager keeps its own, larger gap even straight after a code block. */
+.prose .code, .prose .code + :not(h2, h3, .pager) { margin-top: var(--space-6); }
+/* Code wrapping is the site's: under 480px lines wrap anywhere (Part A), so a
+   long URL breaks inside the block instead of running past it. */
 
 /* Code block title bar: what the block is (Terminal, a file path). */
 .code-bar { display: flex; align-items: center; min-height: 36px; padding: 0 var(--space-4); border-bottom: 1px solid var(--border); background: var(--neutral-850); font: var(--text-caption)/1.4 var(--font-mono); color: var(--muted-foreground); }
@@ -155,16 +185,15 @@ footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--s
 /* Reference table; scrolls sideways inside its own box on narrow screens. */
 .table { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .table table { width: 100%; border-collapse: collapse; font-size: var(--text-small); line-height: 1.5; }
-.table th, .table td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; }
+.table th, .table td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; text-wrap: pretty; }
 .table th { font-weight: var(--weight-semibold); color: var(--foreground); background: var(--neutral-850); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .table tr + tr td { border-top: 1px solid var(--border); }
 
 /* Previous and next. */
-.pager { display: grid; gap: var(--space-4); margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--border); }
+.prose .pager { display: grid; gap: var(--space-4); margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--border); }
 @media (min-width: 640px) { .pager { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .prose .pager a { display: grid; gap: var(--space-1); padding: var(--space-5); background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); color: var(--foreground); text-decoration: none; transition: border-color var(--duration-fast) var(--ease-out); }
 .pager a:hover { text-decoration: none; border-color: var(--neutral-700); }
-.pager a:focus-visible { border-radius: var(--radius-lg); }
 .pager .dir { display: inline-flex; align-items: center; gap: var(--space-1); font: var(--text-caption)/1.4 var(--font-mono); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--muted-foreground); }
 .pager .dir svg { width: 14px; height: 14px; flex: none; }
 .pager b { font-weight: var(--weight-semibold); line-height: var(--leading-heading); }
