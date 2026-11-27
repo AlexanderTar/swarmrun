@@ -157,3 +157,24 @@ test("404.html is noindex, links home and uses the design tokens", () => {
   const body = read("404.html");
   assert.match(body, /<a [^>]*href="\/"/);
 });
+
+test("404.html has the skip link, the GitHub nav button and the footer of the home page", () => {
+  const body = read("404.html");
+  assert.match(body, /<a class="skip" href="#main">/);
+  assert.match(
+    body,
+    /<a class="btn btn-secondary btn-sm" href="https:\/\/github\.com\/AlexanderTar\/swarmrun"[^>]*>[\s\S]*?GitHub<\/a>/,
+  );
+  assert.match(body, /<footer>[\s\S]*<\/footer>/);
+  assert.match(body, /Apache-2\.0/);
+  // A 404 is served at any path, so its assets must be absolute.
+  assert.doesNotMatch(body, /(?:src|href)="(?:assets\/|tokens\.css|styles\.css)/);
+});
+
+test("llms.txt puts its links under an H2", () => {
+  const txt = read("llms.txt");
+  const h2 = txt.search(/^## Links$/m);
+  assert.ok(h2 > 0, "has a '## Links' section");
+  assert.ok(txt.indexOf("- [", h2) > h2, "link list follows the H2");
+  assert.ok(!/^- \[/m.test(txt.slice(0, h2)), "no links before the H2");
+});
