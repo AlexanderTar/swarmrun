@@ -97,7 +97,7 @@ while IFS= read -r line; do
   [ -z "$line" ] && continue
   grep -qF "$line" "$PAGE" || fail "missing Screens string: $line"
 done <<'STRINGS'
-Swarm: run your coding agents as a team
+Swarm (swarmrun): run your coding agents as a team
 Swarm plans the work with you, hands it to Claude Code, Codex and other agents, and has every change reviewed before it reaches you.
 How it works
 Agents
