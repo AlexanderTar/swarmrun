@@ -3,7 +3,8 @@ name: Site deploy
 # Builds site/ into site/dist and publishes it to GitHub Pages, served at swarmrun.dev
 # (custom domain set in the repo's Pages settings). Runs on pushes to main that touch
 # the site, the design tokens or this workflow, and on manual dispatch. The site's
-# checks run in ci.yml's "Site landing page" job; this workflow only builds and deploys.
+# checks run in ci.yml's "Site landing page" job; this workflow only builds and deploys,
+# then purges the Cloudflare cache (scripts/cf-purge.sh).
 on:
   push:
     branches: [main]
@@ -43,6 +44,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      contents: read
       pages: write
       id-token: write
     environment:
@@ -51,3 +53,11 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+      # Clear Cloudflare's cache for swarmrun.dev so the new build is what visitors get.
+      # Skips with a notice while the zone is missing or pending (before the nameserver
+      # switch); fails the job when an active zone's purge fails.
+      - uses: actions/checkout@v7
+      - name: Purge the Cloudflare cache
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: sh scripts/cf-purge.sh swarmrun.dev
