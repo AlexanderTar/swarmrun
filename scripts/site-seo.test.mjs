@@ -70,3 +70,50 @@ test("Twitter tags repeat the title, description and image", () => {
 test("the og:image file is built", () => {
   assert.ok(existsSync(`${DIST}/social-preview.png`));
 });
+
+// Every JSON-LD block in the built home page, parsed.
+function jsonLd() {
+  const blocks = [
+    ...read("index.html").matchAll(
+      /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g,
+    ),
+  ];
+  return blocks.flatMap((b) => {
+    const v = JSON.parse(b[1]);
+    return v["@graph"] ?? [v];
+  });
+}
+
+const byType = (type) => jsonLd().find((n) => n["@type"] === type);
+
+test("SoftwareApplication JSON-LD", () => {
+  const app = byType("SoftwareApplication");
+  assert.ok(app, "SoftwareApplication block present");
+  assert.equal(app["@context"] ?? "https://schema.org", "https://schema.org");
+  assert.equal(app.name, "Swarm");
+  assert.equal(app.alternateName, "swarmrun");
+  assert.equal(app.url, `${ORIGIN}/`);
+  assert.equal(app.applicationCategory, "DeveloperApplication");
+  assert.equal(app.operatingSystem, "macOS, Linux");
+  assert.equal(app.license, "https://www.apache.org/licenses/LICENSE-2.0");
+  assert.equal(app.offers?.["@type"], "Offer");
+  assert.equal(app.offers.price, "0");
+  assert.equal(app.offers.priceCurrency, "USD");
+});
+
+test("SoftwareSourceCode JSON-LD", () => {
+  const src = byType("SoftwareSourceCode");
+  assert.ok(src, "SoftwareSourceCode block present");
+  assert.equal(src.name, "Swarm");
+  assert.equal(src.alternateName, "swarmrun");
+  assert.equal(src.codeRepository, "https://github.com/AlexanderTar/swarmrun");
+  assert.equal(src.programmingLanguage, "Go");
+  assert.equal(src.license, "https://www.apache.org/licenses/LICENSE-2.0");
+});
+
+test("JSON-LD carries no version (a shallow CI checkout has no tags)", () => {
+  for (const node of jsonLd()) {
+    assert.equal(node.softwareVersion, undefined);
+    assert.equal(node.version, undefined);
+  }
+});
