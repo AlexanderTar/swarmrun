@@ -20,5 +20,6 @@ cp "$ROOT/design/fonts/"*.woff2 "$DIST/fonts/"
 cp "$ROOT/site/assets/"* "$DIST/assets/"
 cp "$ROOT/site/install.sh" "$DIST/install.sh"
 cp "$ROOT/site/assets/social-preview.png" "$DIST/social-preview.png"
+cp "$ROOT/site/robots.txt" "$ROOT/site/sitemap.xml" "$ROOT/site/llms.txt" "$ROOT/site/404.html" "$DIST/"
 
 printf 'site/dist built\n'

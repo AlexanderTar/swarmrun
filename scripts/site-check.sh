@@ -6,7 +6,8 @@
 # no raw colours in site/*.css (hex or colour functions), no "Agent Swarm"
 # text, every external link opens in a new tab with rel noopener, no hero logo
 # lockup (hero starts with the h1), and every Screens string present in
-# dist/index.html.
+# dist/index.html. Also: robots.txt, sitemap.xml, llms.txt and a noindex 404.html
+# are built (scripts/site-seo.test.mjs checks their content).
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,6 +24,11 @@ sh "$ROOT/site/build.sh" || fail "site/build.sh failed"
 [ -f "$PAGE" ] || fail "dist/index.html missing after build"
 [ -f "$DIST/install.sh" ] || fail "dist/install.sh missing (build must copy site/install.sh)"
 [ -f "$DIST/social-preview.png" ] || fail "dist/social-preview.png missing (build must copy site/assets/social-preview.png for og:image)"
+for f in robots.txt sitemap.xml llms.txt 404.html; do
+  [ -f "$DIST/$f" ] || fail "dist/$f missing (build must copy site/$f)"
+done
+grep -q 'name="robots" content="noindex"' "$DIST/404.html" || fail "dist/404.html is not noindex"
+grep -q '^Sitemap: https://swarmrun.dev/sitemap.xml$' "$DIST/robots.txt" || fail "dist/robots.txt does not point at the sitemap"
 [ -f "$ROOT/site/assets/social-preview.png" ] || fail "site/assets/social-preview.png missing (tracked source of og:image; a card-only commit must touch site/ so the Pages workflow deploys it)"
 [ -f "$ROOT/site/assets/board-kanban.png" ] || fail "site/assets/board-kanban.png missing (hero board capture)"
 [ -f "$ROOT/site/assets/board-kanban.webp" ] || fail "site/assets/board-kanban.webp missing (hero board capture)"

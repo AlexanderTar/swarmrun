@@ -1,0 +1,6 @@
+# Swarm (swarmrun)
+
+> Swarm plans the work with you, hands it to Claude Code, Codex and other agents, and has every change reviewed before it reaches you. Free and open source (Apache-2.0), for macOS and Linux.
+
+- [swarmrun.dev](https://swarmrun.dev/): what Swarm does, which agents it works with, and the one-line install.
+- [GitHub repository](https://github.com/AlexanderTar/swarmrun): source code, setup guide and releases.

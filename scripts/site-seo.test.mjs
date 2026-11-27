@@ -117,3 +117,43 @@ test("JSON-LD carries no version (a shallow CI checkout has no tags)", () => {
     assert.equal(node.version, undefined);
   }
 });
+
+test("robots.txt allows crawling and points at the sitemap", () => {
+  const robots = read("robots.txt");
+  assert.match(robots, /^User-agent: \*$/m);
+  assert.doesNotMatch(robots, /^Disallow:\s*\/\s*$/m);
+  assert.match(robots, new RegExp(`^Sitemap: ${ORIGIN}/sitemap\\.xml$`, "m"));
+});
+
+test("every sitemap URL maps to a built file", () => {
+  const xml = read("sitemap.xml");
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+  assert.ok(urls.length > 0, "sitemap lists at least the home page");
+  assert.ok(urls.includes(`${ORIGIN}/`), "home page listed");
+  for (const url of urls) {
+    assert.ok(url.startsWith(`${ORIGIN}/`), `${url} is on the site origin`);
+    const path = url.slice(ORIGIN.length + 1) || "index.html";
+    const file = path.endsWith("/") ? `${path}index.html` : path;
+    assert.ok(existsSync(`${DIST}/${file}`), `${url} maps to dist/${file}`);
+  }
+  assert.ok(!urls.some((u) => u.includes("404")), "the 404 page is not listed");
+});
+
+test("llms.txt summarises the site and links to the home page and repo", () => {
+  const txt = read("llms.txt");
+  assert.match(txt, /^# Swarm \(swarmrun\)$/m);
+  assert.match(txt, /^> .+/m, "blockquote summary");
+  assert.ok(txt.includes(`${ORIGIN}/`));
+  assert.ok(txt.includes("https://github.com/AlexanderTar/swarmrun"));
+});
+
+test("404.html is noindex, links home and uses the design tokens", () => {
+  const h = head("404.html");
+  assert.equal(meta(h, "name", "robots"), "noindex");
+  assert.match(h, /<title>[^<]*swarmrun[^<]*<\/title>/i);
+  assert.match(h, /<link rel="stylesheet" href="\/tokens\.css">/);
+  assert.match(h, /<link rel="stylesheet" href="\/styles\.css">/);
+  assert.doesNotMatch(h, /rel="canonical"/);
+  const body = read("404.html");
+  assert.match(body, /<a [^>]*href="\/"/);
+});
