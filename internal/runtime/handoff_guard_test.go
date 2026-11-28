@@ -16,6 +16,7 @@ import (
 // instead of racing it. (Retry-during-stopping queueing itself is pinned in
 // replacement_test.go's TestRetryDuringStoppingQueuesIntent.)
 func TestPauseRefusesWhileReplacementInFlight(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -40,6 +41,7 @@ func TestPauseRefusesWhileReplacementInFlight(t *testing.T) {
 }
 
 func TestResumeRefusesWhileReplacementInFlight(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -64,6 +66,7 @@ func TestResumeRefusesWhileReplacementInFlight(t *testing.T) {
 }
 
 func TestRetryConsultsCoordinatorBeforeStateGuard(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -90,6 +93,7 @@ func TestRetryConsultsCoordinatorBeforeStateGuard(t *testing.T) {
 // ControlsAgent is the swarm_control handoff authority check: an agent
 // controls itself and its own subtree (every descendant), nothing else.
 func TestControlsAgentFollowsTheParentChain(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -129,6 +133,7 @@ func TestControlsAgentFollowsTheParentChain(t *testing.T) {
 // checkpoint can still bind the manifest. The pane stays up, the session
 // stays pausing and live, and no successor starts yet.
 func TestHandoffParksInPreservingWhilePredecessorCanSave(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -163,6 +168,7 @@ func TestHandoffParksInPreservingWhilePredecessorCanSave(t *testing.T) {
 // a pausing session whose pane is already gone proceeds manifest-less (the
 // successor ships the broken-predecessor warning instead of hanging).
 func TestHandoffProceedsManifestLessWhenPaneGone(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -182,6 +188,7 @@ func TestHandoffProceedsManifestLessWhenPaneGone(t *testing.T) {
 // The guards only fire while an operation is actually in flight: a finished
 // handoff leaves Pause/Resume/Retry exactly as they were.
 func TestGuardsClearAfterOperationSettles(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)

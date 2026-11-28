@@ -95,6 +95,7 @@ func agentRow(t *testing.T, s *Store, name string) Agent {
 // ---- StartSpike ----
 
 func TestStartSpikeSubstitutesExhaustedFallback(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	s.Usage = fakeUsage{Claude: true}
@@ -127,6 +128,7 @@ func TestStartSpikeSubstitutesExhaustedFallback(t *testing.T) {
 // model/effort pair), defeating the entire feature the moment a role used
 // a non-default effort.
 func TestStartSpikeSubstitutionDropsAnEffortTheFallbackCannotSupport(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"}) // no Effort configured
 	s.Usage = fakeUsage{Claude: true}
@@ -154,6 +156,7 @@ func TestStartSpikeSubstitutionDropsAnEffortTheFallbackCannotSupport(t *testing.
 // configured FallbackDefault.Effort is actually used, not silently dropped
 // to "" unconditionally.
 func TestStartSpikeSubstitutionUsesTheConfiguredFallbackEffort(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra", Effort: "high"})
 	s.Usage = fakeUsage{Claude: true}
@@ -169,6 +172,7 @@ func TestStartSpikeSubstitutionUsesTheConfiguredFallbackEffort(t *testing.T) {
 }
 
 func TestStartSpikeNotExhaustedNoSubstitution(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	s.Usage = fakeUsage{} // nothing exhausted
@@ -190,6 +194,7 @@ func TestStartSpikeNotExhaustedNoSubstitution(t *testing.T) {
 }
 
 func TestStartSpikeBothExhaustedRefuses(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	s.Usage = fakeUsage{Claude: true, Codex: true}
@@ -223,6 +228,7 @@ func TestStartSpikeBothExhaustedRefuses(t *testing.T) {
 // exhaustion; this test is what makes that consequence visible rather than
 // discovered.
 func TestStartSpikeDefaultFallbackSameAsExhaustedKindRefuses(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	// FallbackDefault is left at its shipped default (Claude/sonnet, set by
 	// newStoreWithFallback's underlying newStore/Settings.Defaults) -- no
@@ -246,6 +252,7 @@ func TestStartSpikeDefaultFallbackSameAsExhaustedKindRefuses(t *testing.T) {
 }
 
 func TestStartSpikeNilUsageNeverSubstitutes(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	// s.Usage stays nil, as newStore already leaves it.
@@ -274,6 +281,7 @@ func countAgents(t *testing.T, s *Store) int {
 // ---- StartOrchestrator ----
 
 func TestStartOrchestratorSubstitutesExhaustedFallback(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -299,6 +307,7 @@ func TestStartOrchestratorSubstitutesExhaustedFallback(t *testing.T) {
 }
 
 func TestStartOrchestratorBothExhaustedReturnsErrorNoRow(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -318,6 +327,7 @@ func TestStartOrchestratorBothExhaustedReturnsErrorNoRow(t *testing.T) {
 }
 
 func TestStartOrchestratorNilUsageNeverSubstitutes(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -334,6 +344,7 @@ func TestStartOrchestratorNilUsageNeverSubstitutes(t *testing.T) {
 // ---- Spawn ----
 
 func TestSpawnSubstitutesExhaustedFallback(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -360,6 +371,7 @@ func TestSpawnSubstitutesExhaustedFallback(t *testing.T) {
 }
 
 func TestSpawnBothExhaustedReturnsErrorNoRow(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -376,6 +388,7 @@ func TestSpawnBothExhaustedReturnsErrorNoRow(t *testing.T) {
 }
 
 func TestSpawnNilUsageNeverSubstitutes(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -393,6 +406,7 @@ func TestSpawnNilUsageNeverSubstitutes(t *testing.T) {
 // guard: retrying the same SessionID/RequestID after a substitution must not
 // raise agent.fallback_used a second time.
 func TestSpawnFallbackReplayDoesNotDoubleNotify(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	seedEpicWithTask(t, s)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -425,6 +439,7 @@ func crashLatestSession(t *testing.T, s *Store, a Agent) {
 }
 
 func TestRetrySubstitutesExhaustedFallbackAndPersistsIt(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -465,6 +480,7 @@ func TestRetrySubstitutesExhaustedFallbackAndPersistsIt(t *testing.T) {
 // covers: Retry re-Preflights the substituted fallback with its own effort,
 // not the original agent's.
 func TestRetrySubstitutionDropsAnEffortTheFallbackCannotSupport(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"}) // no Effort configured
 	ctx := context.Background()
@@ -509,6 +525,7 @@ func (kindSensitiveAdvisor) Ask(context.Context, string, string, []string, time.
 }
 
 func TestStartSpikeImmediateFallbackRetainsNativeAdvisorSettingsEffort(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -533,6 +550,7 @@ func TestStartSpikeImmediateFallbackRetainsNativeAdvisorSettingsEffort(t *testin
 // Codex session that has neither the native advisor tool nor swarm_advise
 // (mcpserver only adds swarm_advise for mode == "simulated").
 func TestRetryReResolvesAdvisorModeOnKindSwap(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -569,6 +587,7 @@ func TestRetryReResolvesAdvisorModeOnKindSwap(t *testing.T) {
 // not re-resolve one for a non-orchestrator role, even with a
 // kind-sensitive advisor that would otherwise happily assign one.
 func TestApplyRetryFallbackNeverReResolvesAdvisorForAChild(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -607,6 +626,7 @@ func TestApplyRetryFallbackNeverReResolvesAdvisorForAChild(t *testing.T) {
 // advisorAllowed guard, must not have that advisor re-resolved and
 // re-persisted by a Retry kind swap.
 func TestApplyRetryFallbackNeverReResolvesAdvisorForAPreChangeChildRow(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -644,6 +664,7 @@ func TestApplyRetryFallbackNeverReResolvesAdvisorForAPreChangeChildRow(t *testin
 }
 
 func TestRetryBothExhaustedReturnsErrorNoNewSession(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -673,6 +694,7 @@ func TestRetryBothExhaustedReturnsErrorNoNewSession(t *testing.T) {
 // that queued fine but then found both the agent and its fallback exhausted
 // would go silently blocked forever.
 func TestRetryFallbackExhaustionOnAQueuedRetryBlocksAndNotifies(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -727,6 +749,7 @@ func TestRetryFallbackExhaustionOnAQueuedRetryBlocksAndNotifies(t *testing.T) {
 // error rather than spawn a session doomed to fail, and must not persist
 // the broken substitute onto the agent row.
 func TestRetrySubstitutedFallbackFailsItsOwnPreflight(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -746,6 +769,7 @@ func TestRetrySubstitutedFallbackFailsItsOwnPreflight(t *testing.T) {
 }
 
 func TestRetryNilUsageNeverSubstitutes(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -766,6 +790,7 @@ func TestRetryNilUsageNeverSubstitutes(t *testing.T) {
 // ---- DrainQueue / startQueued ----
 
 func TestDrainQueueSubstitutesExhaustedFallback(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -816,6 +841,7 @@ func TestDrainQueueSubstitutesExhaustedFallback(t *testing.T) {
 // before and after startQueued's usage-fallback kind swap, however explicit
 // its own Advisor choice was at spawn time.
 func TestDrainQueueNeverGivesAChildAnAdvisorAcrossAKindSwap(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -862,6 +888,7 @@ func TestDrainQueueNeverGivesAChildAnAdvisorAcrossAKindSwap(t *testing.T) {
 // stale-row shape Task 2's startSession test covers) must not have that
 // advisor re-resolved and re-persisted across a usage-fallback kind swap.
 func TestStartQueuedNeverReResolvesAdvisorForAPreChangeChildRow(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -909,6 +936,7 @@ func TestStartQueuedNeverReResolvesAdvisorForAPreChangeChildRow(t *testing.T) {
 // its usage fallback substitutes Claude for Codex must have its advisor
 // mode recomputed and persisted, native -> simulated, exactly as before.
 func TestDrainQueueReResolvesAdvisorModeOnKindSwapForAnOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.Advisor = kindSensitiveAdvisor{}
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
@@ -947,6 +975,7 @@ func TestDrainQueueReResolvesAdvisorModeOnKindSwapForAnOrchestrator(t *testing.T
 }
 
 func TestDrainQueueBothExhaustedRelaysToParent(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -1002,6 +1031,7 @@ func TestDrainQueueBothExhaustedRelaysToParent(t *testing.T) {
 // preflight_failed reason must agree on which agent Preflight actually
 // ran against (the fallback), not the originally configured one.
 func TestDrainQueueSubstitutedFallbackFailsItsOwnPreflightPersistsConsistently(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -1045,6 +1075,7 @@ func TestDrainQueueSubstitutedFallbackFailsItsOwnPreflightPersistsConsistently(t
 // existing provider session, and switching agent kind mid-resume cannot
 // continue a Claude conversation on Codex.
 func TestResumeIgnoresUsageExhaustion(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()

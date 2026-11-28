@@ -29,6 +29,7 @@ func controlActions(t *testing.T, res SyncResult) []string {
 // control message must not hand that message to its successor, on the first
 // sync or any later one.
 func TestSuccessorNeverSeesPredecessorHandoffControl(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -68,6 +69,7 @@ func TestSuccessorNeverSeesPredecessorHandoffControl(t *testing.T) {
 // the predecessor's handoff control) is swept at the next daemon start, so a
 // successor already running does not keep receiving it.
 func TestDaemonStartRetiresStaleHandoffControl(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)

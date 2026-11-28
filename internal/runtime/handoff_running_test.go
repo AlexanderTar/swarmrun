@@ -14,6 +14,7 @@ import (
 // path, parks in preserving, and stops the predecessor only after its handoff
 // checkpoint binds the manifest.
 func TestHandoffOnRunningAgentPreservesBeforeStopping(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -91,6 +92,7 @@ func TestHandoffOnRunningAgentPreservesBeforeStopping(t *testing.T) {
 // died: the walk then stops the predecessor itself (manifest-less, so the
 // successor gets the broken-predecessor warning).
 func TestHandoffPreservingStopsAtDeadline(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -119,6 +121,7 @@ func TestHandoffPreservingStopsAtDeadline(t *testing.T) {
 // The notice a handoff delivers is HANDOFF, not PAUSE: wake renders the
 // normative HANDOFF template plus the preservation checklist.
 func TestWakeRendersHandoffNoticeForHandoffControl(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -146,6 +149,7 @@ func TestWakeRendersHandoffNoticeForHandoffControl(t *testing.T) {
 // One handoff is one relay to the parent: event "handoff" (carrying the
 // handoff summary), never a "paused" relay followed by an "interrupted" one.
 func TestHandoffRelaysOnceToParent(t *testing.T) {
+	t.Parallel()
 	for _, saves := range []bool{true, false} {
 		s, tm, _ := newStore(t)
 		ctx := context.Background()
@@ -195,6 +199,7 @@ func TestHandoffRelaysOnceToParent(t *testing.T) {
 // the session stays paused (no rewrite, no kill), and the successor gets no
 // incomplete-recovery warning.
 func TestHandoffOfPausedAgentBindsItsSave(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -248,6 +253,7 @@ func TestHandoffOfPausedAgentBindsItsSave(t *testing.T) {
 // plain Pause (the agent parks, it is not being replaced), mode "handoff"
 // while a handoff operation is in flight.
 func TestHandoffCheckpointRelayCarriesMode(t *testing.T) {
+	t.Parallel()
 	for _, handoff := range []bool{false, true} {
 		s, tm, _ := newStore(t)
 		ctx := context.Background()

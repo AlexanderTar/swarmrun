@@ -16,6 +16,7 @@ const unassignedWorkers = `SELECT COUNT(*) FROM agents a WHERE a.role = 'coder' 
 	(SELECT 1 FROM messages m WHERE m.to_agent_id = a.id AND m.kind = 'assignment')`
 
 func TestFaultSweepSpawn(t *testing.T) {
+	t.Parallel()
 	surfaced := sweepFaults(t, 120, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		ep := seedEpicWithTask(t, s)
@@ -58,6 +59,7 @@ func sweepOK(t *testing.T, maxN int, mk faultCase) {
 }
 
 func TestFaultSweepStartSpikeAndCancel(t *testing.T) {
+	t.Parallel()
 	sweepOK(t, 150, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		return mkSweep(s, func(ctx context.Context) error {
@@ -82,6 +84,7 @@ func TestFaultSweepStartSpikeAndCancel(t *testing.T) {
 }
 
 func TestFaultSweepRetry(t *testing.T) {
+	t.Parallel()
 	sweepOK(t, 120, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		_, w, wSes := worker(t, s)
@@ -96,6 +99,7 @@ func TestFaultSweepRetry(t *testing.T) {
 }
 
 func TestFaultSweepPauseResume(t *testing.T) {
+	t.Parallel()
 	sweepOK(t, 80, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		_, w, _ := worker(t, s)
@@ -123,6 +127,7 @@ func TestFaultSweepPauseResume(t *testing.T) {
 }
 
 func TestFaultSweepAskAndAnswer(t *testing.T) {
+	t.Parallel()
 	sweepOK(t, 80, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		_, a, _, err := s.StartSpike(context.Background(), SpikeInput{Name: "Ask", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -160,6 +165,7 @@ func TestFaultSweepAskAndAnswer(t *testing.T) {
 }
 
 func TestFaultSweepCheckpoints(t *testing.T) {
+	t.Parallel()
 	sweepOK(t, 120, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		_, _, wSes := worker(t, s)
@@ -183,6 +189,7 @@ func TestFaultSweepCheckpoints(t *testing.T) {
 }
 
 func TestFaultSweepQueuedRetryOperation(t *testing.T) {
+	t.Parallel()
 	// Retry while the predecessor is still stopping queues a durable intent.
 	sweepOK(t, 120, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
@@ -231,6 +238,7 @@ func TestFaultSweepQueuedRetryOperation(t *testing.T) {
 }
 
 func TestFaultSweepReconcileAndPauseAll(t *testing.T) {
+	t.Parallel()
 	// Reconcile over a worker whose pane has vanished: the session is judged dead.
 	sweepOK(t, 300, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, tm, _ := newStore(t)
@@ -309,6 +317,7 @@ func startedWorkflowRecovers(s *Store) func() error {
 }
 
 func TestFaultSweepStartWorkflow(t *testing.T) {
+	t.Parallel()
 	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -325,6 +334,7 @@ func TestFaultSweepStartWorkflow(t *testing.T) {
 // errors are logged, not returned. The first case is the crash window a
 // committed start documents: the workflows row exists and advance never ran.
 func TestFaultSweepAdvance(t *testing.T) {
+	t.Parallel()
 	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -359,6 +369,7 @@ func startedSweepWorkflow(t *testing.T) (s *Store, orch Agent, taskKey string, s
 }
 
 func TestFaultSweepResumeWorkflow(t *testing.T) {
+	t.Parallel()
 	sweepReads(t, 300, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, orch, taskKey, st, head := startedSweepWorkflow(t)
 		escalateViaRoundsExhausted(t, s, orch, taskKey, st.ID, head)
@@ -375,6 +386,7 @@ func TestFaultSweepResumeWorkflow(t *testing.T) {
 // A story's workflow needs a worktree the caller owns (read-only is enough),
 // a different ownership check from a task's.
 func TestFaultSweepStartStoryWorkflow(t *testing.T) {
+	t.Parallel()
 	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -397,6 +409,7 @@ func TestFaultSweepStartStoryWorkflow(t *testing.T) {
 // StepForAgent and ResolveAnsweredInTerminal answer or close on a read: a
 // failed read must reach the caller, not look like "no step" or "nothing open".
 func TestFaultSweepReadsReachTheCaller(t *testing.T) {
+	t.Parallel()
 	sweepReads(t, 10, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
 		s, _, _ := newStore(t)
 		_, _, wSes := worker(t, s)

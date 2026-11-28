@@ -29,6 +29,7 @@ func handoffWith(ctx context.Context, s *Store, id, key, note, request string, f
 }
 
 func TestSecondHandoffStillSeesEarlierAdditions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -60,6 +61,7 @@ func TestSecondHandoffStillSeesEarlierAdditions(t *testing.T) {
 }
 
 func TestConcurrentHandoffsLeaveOneBatch(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -93,6 +95,7 @@ func TestConcurrentHandoffsLeaveOneBatch(t *testing.T) {
 }
 
 func TestCancelledHandoffKeepsTextAndFiles(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -127,6 +130,7 @@ func TestCancelledHandoffKeepsTextAndFiles(t *testing.T) {
 }
 
 func TestHandoffOverCapIs400WithNothingSaved(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -155,6 +159,7 @@ func TestHandoffOverCapIs400WithNothingSaved(t *testing.T) {
 }
 
 func TestHandoffWalkErrorStillUpdatesDescription(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -190,6 +195,7 @@ func TestHandoffWalkErrorStillUpdatesDescription(t *testing.T) {
 }
 
 func TestHandoffFilesOnCancelledRootAreRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -259,6 +265,7 @@ func TestSameKeyHandoffWhileParkedReturnsTheOperation(t *testing.T) {
 }
 
 func TestAppendTaskDescriptionSurvivesCancelledContext(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -275,6 +282,7 @@ func TestAppendTaskDescriptionSurvivesCancelledContext(t *testing.T) {
 }
 
 func TestFullDescriptionHandoffSucceedsAndIsLogged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)

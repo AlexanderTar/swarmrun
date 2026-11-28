@@ -21,6 +21,7 @@ func finishKept(t *testing.T, s *Store, ses string) {
 
 // BUG-116: an orchestrator resumed after a pause writes accepted again; the approved root stays in review.
 func TestAcceptedOnInReviewRootKeepsApprovedFinish(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	if _, err := s.WriteCheckpoint(context.Background(), ses, CheckpointInput{Kind: Accepted, Summary: "resumed"}); err != nil {
 		t.Fatal(err)
@@ -36,6 +37,7 @@ func TestAcceptedOnInReviewRootKeepsApprovedFinish(t *testing.T) {
 
 // BUG-119: a reviewer spawned on the root writes accepted and completed; the approved root stays in review.
 func TestReviewerOnInReviewRootKeepsApprovedFinish(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	ctx := context.Background()
 	var orchID string
@@ -65,6 +67,7 @@ func TestReviewerOnInReviewRootKeepsApprovedFinish(t *testing.T) {
 // A root an earlier accepted checkpoint already pulled out of review is finishable again while its approval
 // still binds the newest integration and no child changed since.
 func TestInProgressRootWithCurrentApprovalIsFinishable(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	mustExec(t, s.DB, `UPDATE items SET status = 'in_progress' WHERE id = ?`, mustItemID(t, s, key))
 	finishKept(t, s, ses)
@@ -84,6 +87,7 @@ func requireNothingToFinish(t *testing.T, s *Store, ses, why string) {
 
 // What still costs the approval, on a root an earlier accepted already pulled out of review.
 func TestStuckRootStaysUnfinishableAfterRealChanges(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	stick := func(s *Store, key string) {
 		mustExec(t, s.DB, `UPDATE items SET status = 'in_progress' WHERE id = ?`, mustItemID(t, s, key))
@@ -160,6 +164,7 @@ func acceptState(t *testing.T, s *Store, key string) string {
 // integrated checkpoint opens a fresh request. The request must not stay
 // approved while finishing refuses it.
 func TestAddingWorkAfterApprovedFinishStalesIt(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	ctx := context.Background()
 	child, err := s.Items.Create(ctx, items.CreateInput{Type: items.Task, ParentKey: key, Title: "More work"}, items.User("board"))
@@ -196,6 +201,7 @@ func TestAddingWorkAfterApprovedFinishStalesIt(t *testing.T) {
 
 // A fix-round coder's accepted still reopens a task that reached review.
 func TestAcceptedStillReopensAnInReviewTask(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
