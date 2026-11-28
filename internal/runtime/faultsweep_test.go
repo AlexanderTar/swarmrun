@@ -2,8 +2,12 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
+
+	"github.com/AlexanderTar/swarmrun/internal/ids"
+	"github.com/AlexanderTar/swarmrun/internal/workflow"
 )
 
 // A spawned worker is committed together with its assignment message; the
@@ -251,5 +255,162 @@ func TestFaultSweepReconcileAndPauseAll(t *testing.T) {
 			return wantCount(s, `SELECT COUNT(*) FROM sessions se WHERE se.agent_id = ? AND se.state = 'pause_requested'
 				AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.to_agent_id = se.agent_id AND m.kind = 'control')`, 0, w.ID)
 		})
+	})
+}
+
+// buildRunsOf counts a workflow's runs of one step: a recovered start must
+// leave exactly one build run, never a duplicate and never none.
+func buildRunsOf(s *Store, workflowID string) (int, error) {
+	var n int
+	err := s.DB.QueryRow(`SELECT COUNT(*) FROM workflow_runs WHERE workflow_id = ? AND step_id = 'build'`, workflowID).Scan(&n)
+	return n, err
+}
+
+// workflowIDs lists every workflow row, so an invariant can check the one a
+// faulted start may have committed.
+func workflowIDs(s *Store) ([]string, error) {
+	rows, err := s.DB.Query(`SELECT id FROM workflows`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// A start that committed its workflow row is recoverable: the next advance
+// (what the stall scan runs) gives it exactly one build run.
+func startedWorkflowRecovers(s *Store) func() error {
+	return func() error {
+		wfs, err := workflowIDs(s)
+		if err != nil {
+			return err
+		}
+		if len(wfs) > 1 {
+			return fmt.Errorf("workflows = %v, want at most one", wfs)
+		}
+		for _, id := range wfs {
+			if err := s.advance(context.Background(), id); err != nil {
+				return fmt.Errorf("recovering advance: %w", err)
+			}
+			if n, err := buildRunsOf(s, id); err != nil || n != 1 {
+				return fmt.Errorf("build runs after recovery = %d (err %v), want 1", n, err)
+			}
+		}
+		return nil
+	}
+}
+
+func TestFaultSweepStartWorkflow(t *testing.T) {
+	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _ := newStore(t)
+		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
+		wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+		return mkSweep(s, func(ctx context.Context) error {
+			_, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey,
+				Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+			return err
+		}, startedWorkflowRecovers(s))
+	})
+}
+
+// advance is swept directly: through StartWorkflow and WriteCheckpoint its
+// errors are logged, not returned. The first case is the crash window a
+// committed start documents: the workflows row exists and advance never ran.
+func TestFaultSweepAdvance(t *testing.T) {
+	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _ := newStore(t)
+		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
+		wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+		it, err := s.Items.Get(context.Background(), taskKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wts, _ := json.Marshal([]WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}})
+		wfID := ids.New("wf")
+		if _, err := s.DB.ExecContext(context.Background(), `INSERT INTO workflows
+			(id, item_id, root_item_id, owner_agent_id, state, round, extra_rounds, context_json, worktrees_json, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'running', 1, 0, '[]', ?, 1, 1)`, wfID, it.ID, it.RootID, orch.ID, string(wts)); err != nil {
+			t.Fatal(err)
+		}
+		return mkSweep(s, func(ctx context.Context) error { return s.advance(ctx, wfID) }, startedWorkflowRecovers(s))
+	})
+	// A workflow already in flight: advance finds its active build run and waits.
+	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _, st, _ := startedSweepWorkflow(t)
+		return mkSweep(s, func(ctx context.Context) error { return s.advance(ctx, st.ID) }, startedWorkflowRecovers(s))
+	})
+}
+
+// startedSweepWorkflow is a store with a gated build/review workflow started
+// and its build agent running.
+func startedSweepWorkflow(t *testing.T) (s *Store, orch Agent, taskKey string, st WorkflowState, head string) {
+	t.Helper()
+	s, _, _ = newStore(t)
+	orch, taskKey, _, st, head = startedWorkflow(t, s, gatedBuildReviewSpec(t, 1))
+	return s, orch, taskKey, st, head
+}
+
+func TestFaultSweepResumeWorkflow(t *testing.T) {
+	sweepReads(t, 300, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, orch, taskKey, st, head := startedSweepWorkflow(t)
+		escalateViaRoundsExhausted(t, s, orch, taskKey, st.ID, head)
+		return mkSweep(s, func(ctx context.Context) error {
+			_, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: taskKey, Decision: "retry", Note: "again"})
+			return err
+		}, func() error {
+			// A resume either left the workflow escalated or running; never lost.
+			return wantCount(s, `SELECT COUNT(*) FROM workflows WHERE id = ? AND state IN ('escalated', 'running')`, 1, st.ID)
+		})
+	})
+}
+
+// A story's workflow needs a worktree the caller owns (read-only is enough),
+// a different ownership check from a task's.
+func TestFaultSweepStartStoryWorkflow(t *testing.T) {
+	sweepReads(t, 250, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _ := newStore(t)
+		orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
+		setItemWorkflow(t, s, "STORY-1", workflow.Spec{AfterTasks: &workflow.Step{ID: "story-review", Review: []string{"reviewer"}}})
+		wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+		return mkSweep(s, func(ctx context.Context) error {
+			_, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: "STORY-1",
+				Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "ro"}}})
+			return err
+		}, func() error {
+			wfs, err := workflowIDs(s)
+			if err != nil || len(wfs) > 1 {
+				return fmt.Errorf("workflows = %v (err %v), want at most one", wfs, err)
+			}
+			return nil
+		})
+	})
+}
+
+// StepForAgent and ResolveAnsweredInTerminal answer or close on a read: a
+// failed read must reach the caller, not look like "no step" or "nothing open".
+func TestFaultSweepReadsReachTheCaller(t *testing.T) {
+	sweepReads(t, 10, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _ := newStore(t)
+		_, _, wSes := worker(t, s)
+		return mkSweep(s, func(ctx context.Context) error {
+			_, _, err := s.StepForAgent(ctx, wSes.AgentID)
+			return err
+		}, nil)
+	})
+	sweepReads(t, 30, func(t *testing.T) (*Store, func(context.Context) error, func(context.Context) error) {
+		s, _, _ := newStore(t)
+		a, ses := spikeSession(t, s, "Terminal answers")
+		if _, err := s.Ask(context.Background(), ses.ID, AskInput{Kind: "question", Prompt: "Keep the email?"}); err != nil {
+			t.Fatal(err)
+		}
+		return mkSweep(s, func(ctx context.Context) error { return s.ResolveAnsweredInTerminal(ctx, a.ID) }, nil)
 	})
 }

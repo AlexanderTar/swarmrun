@@ -26,15 +26,33 @@ type faultCtl struct {
 	failAt int
 	fired  bool
 	stmt   string // the statement that was failed, for diagnostics
+	// wrote is set once any non-read statement (BEGIN, INSERT, UPDATE, ...) has
+	// been issued; readFirst records that the failed statement was a read
+	// issued before that, so the op had written nothing yet.
+	wrote     bool
+	readFirst bool
+}
+
+func isReadStmt(q string) bool {
+	q = strings.ToUpper(strings.TrimSpace(q))
+	return strings.HasPrefix(q, "SELECT") || strings.HasPrefix(q, "WITH") || strings.HasPrefix(q, "PRAGMA")
 }
 
 func (c *faultCtl) hit(q string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.n++
-	if c.failAt > 0 && c.n == c.failAt {
+	read := isReadStmt(q)
+	fail := c.failAt > 0 && c.n == c.failAt
+	if fail {
 		c.fired = true
 		c.stmt = q
+		c.readFirst = read && !c.wrote
+	}
+	if !read {
+		c.wrote = true
+	}
+	if fail {
 		return errInjected
 	}
 	return nil
@@ -140,6 +158,22 @@ type faultCase func(t *testing.T) (s *Store, op func(ctx context.Context) error,
 // surfaced the injected error.
 func sweepFaults(t *testing.T, maxN int, mk faultCase) (surfaced int) {
 	t.Helper()
+	return sweepFaultsMode(t, maxN, false, mk)
+}
+
+// sweepReads is sweepFaults for an op that must not carry on past a failed
+// read: when the failed statement is a read issued before the op wrote
+// anything, the op has to return the injected error. An op that swallows it
+// has gone on with missing data, whatever it later returns.
+func sweepReads(t *testing.T, maxN int, mk faultCase) {
+	t.Helper()
+	if sweepFaultsMode(t, maxN, true, mk) == 0 {
+		t.Fatal("no injected fault surfaced as an error")
+	}
+}
+
+func sweepFaultsMode(t *testing.T, maxN int, strictReads bool, mk faultCase) (surfaced int) {
+	t.Helper()
 	for n := 1; n <= maxN; n++ {
 		s, op, invariant := mk(t)
 		ctl := armFaults(t, s)
@@ -164,6 +198,8 @@ func sweepFaults(t *testing.T, maxN int, mk faultCase) (surfaced int) {
 		}
 		if err != nil && strings.Contains(err.Error(), errInjected.Error()) {
 			surfaced++
+		} else if strictReads && ctl.readFirst {
+			t.Fatalf("a failed read at statement %d (%.80q), before the op wrote anything, was swallowed (op err: %v)", n, ctl.stmt, err)
 		}
 		if ierr := invariant(context.Background()); ierr != nil {
 			t.Fatalf("fault at statement %d (%.80q) left the store inconsistent: %v (op err: %v)", n, ctl.stmt, ierr, err)

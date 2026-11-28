@@ -12,12 +12,6 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
 )
 
-func canceledCtx() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	return ctx
-}
-
 // startedWorkflow seeds a build/review task, starts its workflow on an owned
 // rw worktree and returns everything the refusal tests below poke at.
 func startedWorkflow(t *testing.T, s *Store, spec workflow.Spec) (orch Agent, taskKey, wtID string, st WorkflowState, head string) {
@@ -194,9 +188,6 @@ func TestAppendWorkflowContextAndDeliverNote(t *testing.T) {
 	if err := s.appendWorkflowContext(ctx, "wf_missing", "x"); err != nil {
 		t.Fatalf("append on a missing workflow = %v, want nil", err)
 	}
-	if err := s.appendWorkflowContext(canceledCtx(), st.ID, "x"); err == nil {
-		t.Fatal("append with a canceled ctx succeeded")
-	}
 
 	if err := s.deliverNote(ctx, coderID, "mind the edge case"); err != nil {
 		t.Fatal(err)
@@ -229,21 +220,12 @@ func TestBriefWorktreesResolvesRepoAndMode(t *testing.T) {
 	}
 }
 
-func TestWorkflowValidationHelpersPropagateDBErrors(t *testing.T) {
+// DB-error propagation out of these helpers is swept by TestFaultSweepStartWorkflow
+// and its siblings; what is left here is what the helpers answer.
+func TestWorkflowOwnershipSkipsReadOnlyAndUnknownWorktrees(t *testing.T) {
 	s, _, _ := newStore(t)
-	orch, taskKey, wtID, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
-	bad := canceledCtx()
-	wts := []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}
+	orch, _, wtID, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
 
-	if err := s.validateWorktrees(bad, wts); err == nil {
-		t.Error("validateWorktrees swallowed a DB error")
-	}
-	if _, err := s.callerOwnsRWWorktree(bad, wts, orch.ID); err == nil {
-		t.Error("callerOwnsRWWorktree swallowed a DB error")
-	}
-	if _, err := s.callerOwnsWorktree(bad, wts, orch.ID); err == nil {
-		t.Error("callerOwnsWorktree swallowed a DB error")
-	}
 	// ro entries are skipped by the rw check; an unknown id never counts as owned.
 	if ok, err := s.callerOwnsRWWorktree(context.Background(), []WorkflowWorktree{{WorktreeID: wtID, Mode: "ro"}}, orch.ID); err != nil || ok {
 		t.Errorf("ro entry counted as rw ownership: ok=%v err=%v", ok, err)
@@ -251,26 +233,11 @@ func TestWorkflowValidationHelpersPropagateDBErrors(t *testing.T) {
 	if ok, err := s.callerOwnsWorktree(context.Background(), []WorkflowWorktree{{WorktreeID: "wt_missing"}}, orch.ID); err != nil || ok {
 		t.Errorf("unknown worktree counted as owned: ok=%v err=%v", ok, err)
 	}
-	if _, _, err := s.workflowStateByID(bad, st.ID); err == nil {
-		t.Error("workflowStateByID swallowed a DB error")
-	}
 	if _, ok, err := s.workflowStateByID(context.Background(), "wf_missing"); err != nil || ok {
 		t.Errorf("workflowStateByID(missing) = ok %v err %v, want not found", ok, err)
 	}
-	if _, err := s.loadWorkflowRuns(bad, st.ID); err == nil {
-		t.Error("loadWorkflowRuns swallowed a DB error")
-	}
-	if _, _, err := s.StepForAgent(bad, "agt_x"); err == nil {
-		t.Error("StepForAgent swallowed a DB error")
-	}
-	if _, err := s.StartWorkflow(bad, orch, StartWorkflowInput{ItemKey: taskKey}); err == nil {
-		t.Error("StartWorkflow swallowed a DB error")
-	}
-	if err := s.advanceWaitingForOwner(bad, orch.ID); err == nil {
-		t.Error("advanceWaitingForOwner swallowed a DB error")
-	}
-	if err := s.recoverWorkflows(bad); err == nil {
-		t.Error("recoverWorkflows swallowed a DB error")
+	if got, ok, err := s.workflowStateByID(context.Background(), st.ID); err != nil || !ok || got.State != "running" {
+		t.Errorf("workflowStateByID(started) = %+v ok %v err %v, want running", got, ok, err)
 	}
 }
 
@@ -317,12 +284,9 @@ func TestAdvanceRefusesBrokenWorkflowState(t *testing.T) {
 	ctx := context.Background()
 	_, taskKey, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
 
-	// Unknown workflow ids are a quiet no-op; a dead ctx surfaces the DB error.
+	// Unknown workflow ids are a quiet no-op.
 	if err := s.advance(ctx, "wf_missing"); err != nil {
 		t.Fatalf("advance on a missing workflow = %v, want nil", err)
-	}
-	if err := s.advance(canceledCtx(), st.ID); err == nil {
-		t.Fatal("advance with a canceled ctx succeeded")
 	}
 
 	// A task that lost its workflow_json mid-flight can't be advanced.
@@ -381,9 +345,6 @@ func TestHealStrandedActiveRunIgnoresPreStartCompletedSession(t *testing.T) {
 	if err != nil || healed[0].State != "active" {
 		t.Fatalf("orphan run = %+v err=%v, want left active", healed, err)
 	}
-	if _, err := s.healStrandedActiveRuns(canceledCtx(), runs); err == nil {
-		t.Fatal("heal with a canceled ctx succeeded")
-	}
 }
 
 func TestStepBriefCarriesDesignArtifactsAndRefusesUnknownStep(t *testing.T) {
@@ -408,9 +369,6 @@ func TestStepBriefCarriesDesignArtifactsAndRefusesUnknownStep(t *testing.T) {
 	}
 	if strings.Join(lines, ",") != "docs/design/alpha.md,docs/research/zed.md" {
 		t.Fatalf("artifact lines = %v, want design+research paths sorted, no spec", lines)
-	}
-	if _, err := s.artifactContextLines(canceledCtx(), it.ID); err == nil {
-		t.Fatal("artifactContextLines swallowed a DB error")
 	}
 
 	wf, _, err := s.workflowRowByID(ctx, st.ID)
@@ -507,14 +465,10 @@ func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
 	}
 }
 
-func TestRetryFixHelpers(t *testing.T) {
+func TestRunAgentIDAtFindsTheAgentOfARound(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
-	wf, _, err := s.workflowRowByID(ctx, st.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	coderID := agentIDForStep(t, s, st.ID, "build")
 
 	if id, err := s.runAgentIDAt(ctx, st.ID, "build", 1); err != nil || id != coderID {
@@ -523,27 +477,18 @@ func TestRetryFixHelpers(t *testing.T) {
 	if id, err := s.runAgentIDAt(ctx, st.ID, "build", 7); err != nil || id != "" {
 		t.Fatalf("runAgentIDAt round 7 = %q err=%v, want empty", id, err)
 	}
-	if _, err := s.runAgentIDAt(canceledCtx(), st.ID, "build", 1); err == nil {
-		t.Fatal("runAgentIDAt swallowed a DB error")
-	}
-	// Nothing recorded for the review step yet: removing its worktrees is a no-op.
-	if err := s.removeReviewWorktrees(ctx, wf, "review", 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.removeReviewWorktrees(canceledCtx(), wf, "review", 1); err == nil {
-		t.Fatal("removeReviewWorktrees swallowed a DB error")
-	}
-	if err := s.releaseAndRemove(ctx, wf, nil); err != nil {
-		t.Fatal(err)
-	}
+}
 
+func TestCloseSessionForRetryEndsTheLiveSessionOnce(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
+	coderID := agentIDForStep(t, s, st.ID, "build")
 	coder, err := s.agentByID(ctx, coderID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.closeSessionForRetry(canceledCtx(), coder); err == nil {
-		t.Fatal("closeSessionForRetry swallowed a DB error")
-	}
+
 	if err := s.closeSessionForRetry(ctx, coder); err != nil { // kills the live pane, marks the session done
 		t.Fatal(err)
 	}

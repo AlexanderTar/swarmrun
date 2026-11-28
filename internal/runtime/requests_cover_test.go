@@ -201,9 +201,6 @@ func TestResolveAnsweredInTerminalClosesQuestionsAndBlockers(t *testing.T) {
 			t.Fatalf("request %s = %+v err=%v, want answered via terminal", id, r, err)
 		}
 	}
-	if err := s.ResolveAnsweredInTerminal(canceledCtx(), a.ID); err == nil {
-		t.Fatal("ResolveAnsweredInTerminal swallowed a DB error")
-	}
 }
 
 func TestResolveQuestionReplyWithUnknownSessionResolvesNothing(t *testing.T) {
