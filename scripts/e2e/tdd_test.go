@@ -13,7 +13,7 @@ import (
 // Scenario 19: TDD gate on workflow tasks.
 // Spec B5, line 1270: Existing scenario 19 updated to the new TDD copy.
 // A completed checkpoint with no red run in this round is refused with the new copy:
-// `TDD evidence missing: record the failing test run (phase: "red", ok: false) before the passing run (phase: "green", ok: true) in this round. An orchestrator can waive this gate with a reason: swarm_items update {key, revision, waive:[{gate, reason}]}.`
+// `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round. An orchestrator can waive this gate with a reason: swarm_items update {key, revision, waive:[{gate, reason}]}.`
 // Recording red then green is accepted.
 func TestScenario19TDDGate(t *testing.T) {
 	h := newHarness(t)
@@ -69,7 +69,7 @@ func TestScenario19TDDGate(t *testing.T) {
 		"git":          []map[string]any{{"repo": "repo-tdd-wf", "branch": "task/tdd-wf", "sha": sha, "dirty": false}},
 		"verification": []map[string]any{{"cmd": "go test ./...", "phase": "green", "ok": true}},
 	})
-	wantNewCopy := `TDD evidence missing: record the failing test run (phase: "red", ok: false) before the passing run (phase: "green", ok: true) in this round. An orchestrator can waive this gate with a reason: swarm_items update {key, revision, waive:[{gate, reason}]}.`
+	wantNewCopy := `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round. An orchestrator can waive this gate with a reason: swarm_items update {key, revision, waive:[{gate, reason}]}.`
 	if err == nil || err.Error() != wantNewCopy {
 		t.Fatalf("completed without red err = %v, want %q", err, wantNewCopy)
 	}

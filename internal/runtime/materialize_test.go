@@ -724,6 +724,51 @@ func TestMaterializeCopiesWorkflowUnitsVerify(t *testing.T) {
 	}
 }
 
+func TestMaterializeCopiesProof(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	seedRepo(t, s, "chat")
+	tree, err := ParseTree(planBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.Children[0].Children[0].Workflow = &workflow.Spec{Template: "tdd-reviewed"}
+	tree.Children[0].Children[0].Steps = nil
+	tree.Children[0].Children[0].Units = []TreeUnit{
+		{Title: "Code", Steps: []string{"Write test", "Implement"}},
+		{Title: "Docs", Steps: []string{"Edit"}, Proof: "check", ProofReason: "docs only"},
+	}
+	tree.Children[0].Children[1].Proof, tree.Children[0].Children[1].ProofReason = "render", "layout only"
+	spike, err := s.Items.Create(ctx, items.CreateInput{Type: items.Spike, Title: "Spike", SpikeIntent: "feature"}, items.Daemon())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	res, err := s.createTree(ctx, tx, spike, tree, items.Epic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Items.GetTx(ctx, tx, res.Created[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(task.Units) != 2 || task.Units[0].EffectiveProof() != items.ProofTest ||
+		task.Units[1].Proof != "check" || task.Units[1].ProofReason != "docs only" {
+		t.Fatalf("units = %+v, want [test, check/docs only]", task.Units)
+	}
+	second, err := s.Items.GetTx(ctx, tx, res.Created[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Proof != "render" || second.ProofReason != "layout only" {
+		t.Fatalf("task proof = %q/%q, want render/layout only", second.Proof, second.ProofReason)
+	}
+}
+
 func TestMaterializeDerivesRoleHint(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()

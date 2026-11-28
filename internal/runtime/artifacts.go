@@ -48,29 +48,35 @@ type ArtifactResult struct {
 	Sections      []ArtifactSection
 	StaleRequests []string
 	Warnings      []string
+	// Exemptions lists every non-test unit (and task) of a plan with its reason, for the approval brief.
+	Exemptions []string
 }
 
 type TreeUnit struct {
-	Title string   `json:"title"`
-	Steps []string `json:"steps"`
+	Title       string   `json:"title"`
+	Steps       []string `json:"steps"`
+	Proof       string   `json:"proof,omitempty"`
+	ProofReason string   `json:"proof_reason,omitempty"`
 }
 
 // TreeNode is one node of a swarm-tree block (I10).
 type TreeNode struct {
-	Ref        string         `json:"ref,omitempty"`
-	Type       string         `json:"type"`
-	Title      string         `json:"title"`
-	Brief      string         `json:"brief"`
-	Acceptance []string       `json:"acceptance"`
-	RoleHint   string         `json:"role_hint,omitempty"`
-	Workflow   *workflow.Spec `json:"workflow,omitempty"`
-	Steps      []string       `json:"steps,omitempty"`
-	Units      []TreeUnit     `json:"units,omitempty"`
-	Solo       string         `json:"solo,omitempty"`
-	Verify     []string       `json:"verify,omitempty"`
-	TddExempt  *string        `json:"tdd_exempt,omitempty"`
-	Repos      []string       `json:"repos,omitempty"`
-	Children   []TreeNode     `json:"children,omitempty"`
+	Ref         string         `json:"ref,omitempty"`
+	Type        string         `json:"type"`
+	Title       string         `json:"title"`
+	Brief       string         `json:"brief"`
+	Acceptance  []string       `json:"acceptance"`
+	RoleHint    string         `json:"role_hint,omitempty"`
+	Workflow    *workflow.Spec `json:"workflow,omitempty"`
+	Steps       []string       `json:"steps,omitempty"`
+	Units       []TreeUnit     `json:"units,omitempty"`
+	Solo        string         `json:"solo,omitempty"`
+	Verify      []string       `json:"verify,omitempty"`
+	TddExempt   *string        `json:"tdd_exempt,omitempty"`
+	Proof       string         `json:"proof,omitempty"`
+	ProofReason string         `json:"proof_reason,omitempty"`
+	Repos       []string       `json:"repos,omitempty"`
+	Children    []TreeNode     `json:"children,omitempty"`
 }
 
 // TreeDep is one swarm-tree dependency edge.
@@ -416,7 +422,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 	}
 	sections := SplitSections(string(body))
 	var tree *Tree
-	warnings := []string{}
+	warnings, exemptions := []string{}, []string{}
 	// A debug_report on a bug (any non-spike) may omit the tree. A plan, and a
 	// debug spike's report, still need one. A tree that is present is parsed
 	// and linted either way.
@@ -437,6 +443,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 			if err := checkTreeBriefs(t); err != nil {
 				return ArtifactResult{}, err
 			}
+			exemptions = treeExemptions(t)
 			tree = &t
 		}
 	}
@@ -561,7 +568,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 		if err != nil {
 			return err
 		}
-		out = ArtifactResult{ArtifactID: artifactID, Revision: revision, Sections: sections, StaleRequests: stale, Warnings: warnings}
+		out = ArtifactResult{ArtifactID: artifactID, Revision: revision, Sections: sections, StaleRequests: stale, Warnings: warnings, Exemptions: exemptions}
 		return nil
 	})
 	return out, err

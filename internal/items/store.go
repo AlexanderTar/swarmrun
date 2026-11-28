@@ -70,6 +70,8 @@ type CreateInput struct {
 	Priority       *int   // nil means 2
 	RoleHint       string
 	TddExempt      string
+	Proof          string // task-level proof of a task without units
+	ProofReason    string
 	Workflow       *workflow.Spec // orchestrator/daemon only (B3); resolved and stored
 	Steps          []string       // orchestrator/daemon only; either Steps or Units, never both
 	Units          []Unit         // orchestrator/daemon only; at most 8
@@ -86,17 +88,19 @@ type CreateInput struct {
 }
 
 type Patch struct {
-	Title      *string
-	Brief      *string
-	Acceptance *[]string
-	Priority   *int
-	TddExempt  *string
-	Workflow   *workflow.Spec // orchestrator/daemon only; provided means "set to this"
-	Steps      *[]string      // orchestrator/daemon only
-	Units      *[]Unit        // orchestrator/daemon only
-	Solo       *string        // orchestrator/daemon only
-	Verify     *[]string      // orchestrator/daemon only
-	Status     *Status
+	Title       *string
+	Brief       *string
+	Acceptance  *[]string
+	Priority    *int
+	TddExempt   *string
+	Proof       *string
+	ProofReason *string
+	Workflow    *workflow.Spec // orchestrator/daemon only; provided means "set to this"
+	Steps       *[]string      // orchestrator/daemon only
+	Units       *[]Unit        // orchestrator/daemon only
+	Solo        *string        // orchestrator/daemon only
+	Verify      *[]string      // orchestrator/daemon only
+	Status      *Status
 	// ResolvedBy (a Done root's key) closes a Draft/Ready root as Done; needs Status Done.
 	ResolvedBy *string
 	// AbandonUnmerged acknowledges closing a ResolvedBy root whose integrated code never landed.
@@ -141,7 +145,7 @@ const itemCols = `i.id, i.key, i.type, COALESCE(i.parent_id, ''), COALESCE(p.key
  i.repo_hints_json, i.suggested_repos_json, COALESCE(i.spike_intent, ''), COALESCE(i.origin_spike_id, ''),
  COALESCE(i.legacy_key, ''), i.sort_order, i.revision, i.archived_at, i.created_at, i.updated_at,
  i.workflow_json, COALESCE(i.steps_json, '[]'), COALESCE(i.units_json, '[]'), COALESCE(i.solo, ''), COALESCE(i.verify_json, '[]'),
- i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, '')
+ i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, ''), COALESCE(i.proof, ''), COALESCE(i.proof_reason, '')
  FROM items i LEFT JOIN items p ON p.id = i.parent_id JOIN items r ON r.id = i.root_id
  LEFT JOIN items rb ON rb.id = i.resolved_by_id`
 
@@ -161,7 +165,8 @@ func scanItem(sc scanner) (Item, error) {
 		&it.RoleHint, &it.TddExempt, &confirmed, &it.ReposVersion,
 		&hints, &suggested, &it.SpikeIntent, &it.OriginSpikeID,
 		&it.LegacyKey, &it.SortOrder, &it.Revision, &archived, &created, &updated,
-		&workflowJSON, &stepsRaw, &unitsRaw, &it.Solo, &verifyRaw, &titlePending, &waiversRaw, &overrideRaw, &it.ResolvedBy)
+		&workflowJSON, &stepsRaw, &unitsRaw, &it.Solo, &verifyRaw, &titlePending, &waiversRaw, &overrideRaw, &it.ResolvedBy,
+		&it.Proof, &it.ProofReason)
 	if err != nil {
 		return it, err
 	}
@@ -304,6 +309,11 @@ func resolveWorkflow(t Type, spec *workflow.Spec, tddExempt bool) (*workflow.Spe
 // both, at most 8 units, and every unit has a title and at least one
 // non-empty step (P7 fix round 1 finding #2).
 func validateStepsUnits(identifier string, steps []string, units []Unit) error {
+	for i, u := range units {
+		if err := ValidateProof(u.Proof, u.ProofReason, fmt.Sprintf("unit %d: ", i+1)); err != nil {
+			return err
+		}
+	}
 	if len(steps) > 0 && len(units) > 0 {
 		return errf(CodeBadRequest, "Task %s has both steps and units; use one.", identifier)
 	}
@@ -415,6 +425,32 @@ func ValidateTddExempt(t Type, v string) error {
 	return nil
 }
 
+// validateTaskProof validates a task-level proof; only tasks may carry one.
+func validateTaskProof(t Type, proof, reason string) error {
+	if proof == "" && reason == "" {
+		return nil
+	}
+	if t != Task {
+		return errf(CodeBadRequest, "Only tasks can set proof.")
+	}
+	return ValidateProof(proof, reason, "")
+}
+
+// ValidateProof checks a proof type and reason: "" or test, render or check, and render and check need
+// a non-blank reason. prefix leads the message ("unit 2: " for a unit, "" for a task).
+func ValidateProof(proof, reason, prefix string) error {
+	switch proof {
+	case "", ProofTest:
+		return nil
+	case ProofRender, ProofCheck:
+		if strings.TrimSpace(reason) == "" {
+			return errf(CodeBadRequest, "%sproof %s needs a proof_reason", prefix, proof)
+		}
+		return nil
+	}
+	return errf(CodeBadRequest, "%sproof must be one of test, render, check", prefix)
+}
+
 func validPriority(p int) error {
 	if p < 0 || p > 3 {
 		return errf(CodeBadRequest, "Priority must be between 0 and 3.")
@@ -478,6 +514,9 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 		return Item{}, err
 	}
 	if err := validateStepsUnits(in.Title, in.Steps, in.Units); err != nil {
+		return Item{}, err
+	}
+	if err := validateTaskProof(in.Type, in.Proof, in.ProofReason); err != nil {
 		return Item{}, err
 	}
 	rw, runRole, werr := resolveWorkflow(in.Type, in.Workflow, in.TddExempt != "")
@@ -569,13 +608,14 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 	_, err = tx.ExecContext(ctx, `INSERT INTO items (id, key, type, parent_id, root_id, title, brief, acceptance_json,
 		status, priority, role_hint, tdd_exempt, confirmed_repos_json, repos_version, repo_hints_json, spike_intent,
 		suggested_repos_json, origin_spike_id, legacy_key, sort_order, created_at, updated_at,
-		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized)
+		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized, proof, proof_reason)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?,
-		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?)`,
+		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))`,
 		id, key, in.Type, parentID, rootID, in.Title, in.Brief, jsonList(in.Acceptance),
 		in.Status, prio, in.RoleHint, in.TddExempt, confirmed, reposVersion, hints, in.SpikeIntent,
 		jsonList(in.SuggestedRepos), in.OriginSpikeID, in.LegacyKey, in.SortOrder, now, now,
-		workflowJSONString(in.Workflow), jsonList(in.Steps), jsonUnits(in.Units), in.Solo, jsonList(in.Verify), in.TitlePending, in.Materialized)
+		workflowJSONString(in.Workflow), jsonList(in.Steps), jsonUnits(in.Units), in.Solo, jsonList(in.Verify), in.TitlePending, in.Materialized,
+		in.Proof, in.ProofReason)
 	if err != nil {
 		return Item{}, err
 	}
@@ -733,6 +773,15 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		if p.Solo != nil {
 			it.Solo = *p.Solo
 		}
+		if p.Proof != nil {
+			it.Proof = *p.Proof
+		}
+		if p.ProofReason != nil {
+			it.ProofReason = *p.ProofReason
+		}
+		if err := validateTaskProof(it.Type, it.Proof, it.ProofReason); err != nil {
+			return Item{}, err
+		}
 		if p.Verify != nil {
 			it.Verify = *p.Verify
 		}
@@ -798,10 +847,11 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, brief = ?, acceptance_json = ?, priority = ?,
 			tdd_exempt = NULLIF(?, ''), role_hint = NULLIF(?, ''), workflow_json = NULLIF(?, ''), steps_json = ?,
-			units_json = ?, solo = NULLIF(?, ''), verify_json = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
+			units_json = ?, solo = NULLIF(?, ''), verify_json = ?, proof = NULLIF(?, ''), proof_reason = NULLIF(?, ''),
+			revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
 			it.Title, it.Brief, jsonList(it.Acceptance), it.Priority, it.TddExempt, it.RoleHint,
 			workflowJSONString(it.Workflow), jsonList(it.Steps), jsonUnits(it.Units), it.Solo, jsonList(it.Verify),
-			db.Millis(s.Now()), it.ID, p.Revision)
+			it.Proof, it.ProofReason, db.Millis(s.Now()), it.ID, p.Revision)
 		if err != nil {
 			return Item{}, err
 		}

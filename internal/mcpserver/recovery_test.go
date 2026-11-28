@@ -199,7 +199,7 @@ func TestReadRecoveryAllowsASameRootPeer(t *testing.T) {
 	s.RT.DB.QueryRowContext(ctx, `SELECT name FROM agents WHERE id = ?`, revID).Scan(&revName)
 	coder := Caller{SessionID: coderSes, Role: runtime.RoleCoder, AgentID: coderID, AgentName: coderName}
 	if _, err := s.call(ctx, coder, "swarm_checkpoint",
-		`{"kind":"progress","summary":"red then green","next":["done"],"blockers":[],"verification":[{"cmd":"go test ./x","phase":"red","ok":false},{"cmd":"go test ./x","phase":"green","ok":true}]}`); err != nil {
+		`{"kind":"progress","summary":"red then green","next":["done"],"blockers":[],"verification":[{"cmd":"go test ./x","phase":"red","ok":false,"note":"got 1, want 2"},{"cmd":"go test ./x","phase":"green","ok":true}]}`); err != nil {
 		t.Fatal(err)
 	}
 	rev := Caller{SessionID: revSes, Role: runtime.RoleReviewer, AgentID: revID, AgentName: revName}
@@ -277,7 +277,7 @@ func TestReadRecoveryOnlyReturnsTheRecoveryBundle(t *testing.T) {
 	s.RT.DB.QueryRowContext(ctx, `SELECT name FROM agents WHERE id = ?`, revID).Scan(&revName)
 	coder := Caller{SessionID: coderSes, Role: runtime.RoleCoder, AgentID: coderID, AgentName: coderName}
 	if _, err := s.call(ctx, coder, "swarm_checkpoint",
-		`{"kind":"progress","summary":"red then green","next":["done"],"blockers":[],"verification":[{"cmd":"go test ./x","phase":"red","ok":false},{"cmd":"go test ./x","phase":"green","ok":true}]}`); err != nil {
+		`{"kind":"progress","summary":"red then green","next":["done"],"blockers":[],"verification":[{"cmd":"go test ./x","phase":"red","ok":false,"note":"got 1, want 2"},{"cmd":"go test ./x","phase":"green","ok":true}]}`); err != nil {
 		t.Fatal(err)
 	}
 	rev := Caller{SessionID: revSes, Role: runtime.RoleReviewer, AgentID: revID, AgentName: revName}

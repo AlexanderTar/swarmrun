@@ -114,7 +114,7 @@ func TestHasIntegrationVerifyPassedLatestRunWins(t *testing.T) {
 	if !check([]Verify{{Cmd: "make test", OK: false}, {Cmd: "make test", OK: true}}) {
 		t.Fatal("a rerun that passed after a failure should count")
 	}
-	if !check([]Verify{{Cmd: "make test", OK: true}, {Cmd: "make test", Phase: "red", OK: false}}) {
+	if !check([]Verify{{Cmd: "make test", OK: true}, {Cmd: "make test", Phase: "red", OK: false, Note: "got 1, want 2"}}) {
 		t.Fatal("a red-phase failure should not count against the command")
 	}
 }

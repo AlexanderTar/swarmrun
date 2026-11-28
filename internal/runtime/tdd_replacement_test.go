@@ -11,6 +11,7 @@ import (
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
+	"github.com/AlexanderTar/swarmrun/internal/items"
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
 )
 
@@ -24,7 +25,9 @@ type replacementEnv struct {
 	ses    Session // the fresh agent's session
 	dir    string
 	record func(unit int)
-	endSec func() int64
+	// recordRender writes a render entry for unit as the earlier agent.
+	recordRender func(unit int)
+	endSec       func() int64
 }
 
 func replacementFixture(t *testing.T) replacementEnv {
@@ -77,8 +80,15 @@ func replacementFixture(t *testing.T) replacementEnv {
 			t.Helper()
 			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("unit %d", unit),
 				Verification: []Verify{
-					{Cmd: "go test ./x", Phase: "red", OK: false, Unit: unit},
+					{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: unit},
 					{Cmd: "go test ./x", Phase: "green", OK: true, Unit: unit}}}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		recordRender: func(unit int) {
+			t.Helper()
+			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("render %d", unit),
+				Verification: []Verify{{Cmd: "web screenshot", Phase: "render", OK: true, Note: "shots/card.png", Unit: unit}}}); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -112,7 +122,7 @@ func commitAt(t *testing.T, dir, name string, sec int64) string {
 func completeUnit3(t *testing.T, s *Store, ses Session, head string, extra ...Verify) error {
 	t.Helper()
 	vs := append(extra,
-		Verify{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 3},
+		Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 3},
 		Verify{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 3})
 	_, err := s.WriteCheckpoint(context.Background(), ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head}}, Verification: vs})
@@ -141,7 +151,7 @@ func TestTDDGateDoesNotCarryUnitChangedThisRound(t *testing.T) {
 	e.record(2)
 	commitAt(t, e.dir, "u2", e.endSec())
 	head := commitAt(t, e.dir, "u2b", e.endSec()+3600)
-	err := completeUnit3(t, e.s, e.ses, head, Verify{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2})
+	err := completeUnit3(t, e.s, e.ses, head, Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2})
 	want := `TDD evidence missing for unit(s) 2: record red then green with "unit": <n>.` + hintCopy
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
@@ -250,5 +260,24 @@ func TestTDDGateDoesNotCarryUnitRewrittenWithNonASCIIName(t *testing.T) {
 	want := `TDD evidence missing for unit(s) 1: record red then green with "unit": <n>.` + hintCopy
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)
+	}
+}
+
+// A replacement coder inherits the earlier agent's render entries the way it
+// inherits its red/green pairs: unit 1 (render) and unit 2 (test) were done and
+// committed by the earlier agent, so only unit 3 is the fresh agent's.
+func TestTDDGateCarriesEarlierAgentRenderUnit(t *testing.T) {
+	e := replacementFixture(t)
+	setProofUnits(t, e.s, "TASK-1",
+		items.Unit{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
+		items.Unit{Title: "logic", Steps: []string{"do it"}},
+		items.Unit{Title: "more", Steps: []string{"do it"}})
+	e.recordRender(1)
+	commitAt(t, e.dir, "u1", e.endSec())
+	e.record(2)
+	commitAt(t, e.dir, "u2", e.endSec())
+	head := commitAt(t, e.dir, "u3", e.endSec()+3600)
+	if err := completeUnit3(t, e.s, e.ses, head); err != nil {
+		t.Fatalf("the earlier agent's committed render for unit 1 carries: %v", err)
 	}
 }

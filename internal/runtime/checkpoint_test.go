@@ -243,7 +243,7 @@ func TestDependencyDoneRelaysToTheOrchestrator(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: Progress, Summary: "red",
-		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}}); err != nil {
+		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
@@ -300,7 +300,7 @@ func TestDependencyDoneDoesNothingWithoutADependencyEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: Progress, Summary: "red",
-		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}}); err != nil {
+		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
@@ -455,7 +455,7 @@ func TestCompletedChecksNeverClosesTheCallersOwnSession(t *testing.T) {
 
 // L24: the generalist verification gate.
 func TestVerificationGate(t *testing.T) {
-	red := Verify{Cmd: "go test ./internal/x -run TestLogin", Phase: "red", OK: false}
+	red := Verify{Cmd: "go test ./internal/x -run TestLogin", Phase: "red", OK: false, Note: "got 1, want 2"}
 	green := Verify{Cmd: "go test ./internal/x -run TestLogin", Phase: "green", OK: true}
 	cases := []struct {
 		name    string
@@ -581,7 +581,7 @@ func TestTDDEvidenceCarriesAcrossGenerations(t *testing.T) {
 	_, w, wSes := worker(t, s)
 	s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Accepted, Summary: "starting"})
 	if _, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Progress, Summary: "red",
-		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}}); err != nil {
+		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}}); err != nil {
 		t.Fatal(err)
 	}
 	// generation 2, same attempt
@@ -1546,7 +1546,7 @@ func TestSameRoleDifferentStepNotClosed(t *testing.T) {
 
 // --- Unit 8.4: tdd and verify gates (spec B5, ruling-tdd-followups.md) ---
 
-const tddMissingRound = `TDD evidence missing: record the failing test run (phase: "red", ok: false) before the passing run (phase: "green", ok: true) in this round.` + hintCopy
+const tddMissingRound = `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round.` + hintCopy
 
 // buildOnly spawns a coder on a single-unit (non-batched) workflow task with
 // the given build-step gates and returns the coder's session and the
@@ -1587,7 +1587,7 @@ func TestTDDGateNeedsRedBeforeGreen(t *testing.T) {
 		ctx := context.Background()
 		_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
 		if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "red",
-			Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}}); err != nil {
+			Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
@@ -1603,7 +1603,7 @@ func TestTDDGateNeedsRedBeforeGreen(t *testing.T) {
 		// A red entry recorded under a DIFFERENT attempt number (e.g. an
 		// earlier crashed session of the same agent, same round) must still
 		// count -- the gate's scope is the round, not the attempt.
-		red := jsonArray([]Verify{{Cmd: "go test ./x", Phase: "red", OK: false}})
+		red := jsonArray([]Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}})
 		if _, err := s.DB.ExecContext(ctx, `INSERT INTO checkpoints
 			(id, session_id, agent_id, item_id, kind, attempt, summary, verify_json, daemon_written, created_at)
 			VALUES (?, ?, ?, ?, 'progress', 99, 'red from a crashed attempt', ?, 0, ?)`,
@@ -1629,7 +1629,7 @@ func TestTDDGatePerUnit(t *testing.T) {
 	// give unit 1 evidence that survives into the next attempt.
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1 done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}}); err != nil {
 		t.Fatal(err)
@@ -1646,7 +1646,7 @@ func TestTDDGatePerUnit(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 2},
 		}}); err != nil {
 		t.Fatalf("both units now covered (unit 1 from the earlier progress checkpoint carries forward): %v", err)
@@ -1752,7 +1752,7 @@ func TestVerifyGateRefusesFailedDeclaredCommand(t *testing.T) {
 		_, coderSes, _ := buildOnly(t, s, workflow.GateVerify)
 		setItemVerify(t, s, "TASK-1", "go test ./...")
 		if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
-			Verification: []Verify{{Cmd: "go test ./...", OK: true}, {Cmd: "go test ./... -run X", Phase: "red", OK: false}}}); err != nil {
+			Verification: []Verify{{Cmd: "go test ./...", OK: true}, {Cmd: "go test ./... -run X", Phase: "red", OK: false, Note: "got 1, want 2"}}}); err != nil {
 			t.Fatalf("a red-phase failure is expected evidence, not a failed verify: %v", err)
 		}
 	})
@@ -1782,7 +1782,7 @@ func TestTDDGateFixRoundScopesToNamedUnits(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 2},
 		}}); err != nil {
 		t.Fatalf("only unit 2 was named by the fix brief; units 1 and 3 need no new evidence: %v", err)
@@ -1820,7 +1820,7 @@ func TestTDDGatePackageWideFindingNeedsAnyPairRoundCopy(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatalf("one pair anywhere should satisfy a package-wide finding: %v", err)
@@ -1845,7 +1845,7 @@ func TestTDDGateRoundEvidenceDoesNotCarryForward(t *testing.T) {
 	workflowID, _ := seedWorkflowRun(t, s, it.ID, orch.RootItemID, orch.ID, coder.ID, "build", "coder", 1)
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "round 1 evidence",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatal(err)
@@ -1871,7 +1871,7 @@ func TestTDDGateRoundEvidenceDoesNotCarryForward(t *testing.T) {
 	}
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatalf("fresh round-2 evidence should satisfy it: %v", err)
@@ -1908,7 +1908,7 @@ func TestTDDGateMultiLoopFirstRunNeedsEveryUnit(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}}); err != nil {
 		t.Fatal(err)
@@ -1946,7 +1946,7 @@ func TestTDDGateReviewStepPassedOnlyNeedsEveryUnit(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}}); err != nil {
 		t.Fatal(err)
@@ -1985,7 +1985,7 @@ func TestTDDGateFixRoundMergesFindingsFromBothReviewers(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}}); err != nil {
 		t.Fatal(err)
@@ -2302,7 +2302,7 @@ func TestVerifySinceSurfacesUnmarshalErrors(t *testing.T) {
 
 	_, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}})
 	if err == nil {
@@ -2516,7 +2516,7 @@ func TestTDDGateMergesAcrossMultipleReviewStepsForSameBuildStep(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}}); err != nil {
 		t.Fatal(err)
@@ -2555,7 +2555,7 @@ func TestTDDGateBlockedWithZeroFindingsStillNeedsAPair(t *testing.T) {
 
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "resumed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatalf("one pair should satisfy it: %v", err)
@@ -2596,7 +2596,7 @@ func TestTDDGateUnitTaggedFindingOnNonBatchedTaskIsPackageWide(t *testing.T) {
 	// An UNTAGGED pair (not "unit 5") satisfies it.
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatalf("an untagged pair should satisfy a package-wide requirement: %v", err)
@@ -3047,7 +3047,7 @@ func TestTDDGateFixRoundMixedFindingsNeedOnlyTaggedUnits(t *testing.T) {
 	})
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 2},
 		}}); err != nil {
 		t.Fatalf("only unit 2 is named; units 1 and 3 carry over: %v", err)
@@ -3061,7 +3061,7 @@ func TestTDDGateRoundOneStillNeedsEveryUnit(t *testing.T) {
 	setItemUnits(t, s, "TASK-1", "one", "two")
 	_, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 1},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1},
 		}})
 	if err == nil {
@@ -3076,7 +3076,7 @@ func TestProgressOnWorkflowRunStepReturnsKeepWorkingNext(t *testing.T) {
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
 	res, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1 red",
-		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}})
+		Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3138,7 +3138,7 @@ func TestTDDGateFixRoundIgnoresMinorAndNitUnits(t *testing.T) {
 	})
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 2},
 		}}); err != nil {
 		t.Fatalf("minor/nit units 1, 3, 4 need no pair: %v", err)
@@ -3210,7 +3210,7 @@ func seedPriorWorkflow(t *testing.T, s *Store, state string, units ...int) {
 	var vs []Verify
 	for _, u := range units {
 		vs = append(vs,
-			Verify{Cmd: "go test ./x", Phase: "red", OK: false, Unit: u},
+			Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: u},
 			Verify{Cmd: "go test ./x", Phase: "green", OK: true, Unit: u})
 	}
 	if _, err := s.WriteCheckpoint(ctx, aSes.ID, CheckpointInput{Kind: Progress, Summary: "earlier units", Verification: vs}); err != nil {
@@ -3228,7 +3228,7 @@ func TestTDDGateCarriesUnitsFromPriorSucceededWorkflow(t *testing.T) {
 	seedPriorWorkflow(t, s, "succeeded", 1, 2, 3)
 	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 4},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 4},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 4},
 		}}); err != nil {
 		t.Fatalf("units 1-3 carry from the succeeded workflow: %v", err)
@@ -3244,7 +3244,7 @@ func TestTDDGateDoesNotCarryFromFailedWorkflow(t *testing.T) {
 	seedPriorWorkflow(t, s, "failed", 1, 2, 3)
 	_, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 4},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 4},
 			{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 4},
 		}})
 	want := `TDD evidence missing for unit(s) 1,2,3: record red then green with "unit": <n>.` + hintCopy

@@ -2041,6 +2041,67 @@ func TestSwarmItemsAcceptsWorkflowUnitsVerify(t *testing.T) {
 	}
 }
 
+// TestSwarmItemsRoundTripsProof: a unit's proof and reason, and a task-level
+// proof, come back from swarm_items; a render unit with no reason and an
+// unknown proof are refused with the reason named.
+func TestSwarmItemsRoundTripsProof(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	out, err := s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"create","type":"task","parent":"`+seed.StoryKey+`","title":"Mixed",
+		"workflow":{"template":"tdd-reviewed"},
+		"units":[{"title":"code","steps":["write a test"]},
+			{"title":"docs","steps":["edit"],"proof":"check","proof_reason":"docs only"}]}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var it struct {
+		Units []struct {
+			Proof       string `json:"proof"`
+			ProofReason string `json:"proof_reason"`
+		} `json:"units"`
+	}
+	if err := json.Unmarshal(mustJSON(out), &it); err != nil {
+		t.Fatal(err)
+	}
+	if len(it.Units) != 2 || it.Units[0].Proof != "" || it.Units[1].Proof != "check" || it.Units[1].ProofReason != "docs only" {
+		t.Fatalf("units = %+v, want [legacy, check/docs only]", it.Units)
+	}
+
+	out, err = s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"create","type":"task","parent":"`+seed.StoryKey+`","title":"Single",
+		"workflow":{"template":"tdd-reviewed"},"steps":["restyle"],
+		"proof":"render","proof_reason":"layout only"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var single struct {
+		Proof       string `json:"proof"`
+		ProofReason string `json:"proof_reason"`
+	}
+	if err := json.Unmarshal(mustJSON(out), &single); err != nil {
+		t.Fatal(err)
+	}
+	if single.Proof != "render" || single.ProofReason != "layout only" {
+		t.Fatalf("task proof = %+v, want render/layout only", single)
+	}
+
+	_, err = s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"create","type":"task","parent":"`+seed.StoryKey+`","title":"Bad",
+		"workflow":{"template":"tdd-reviewed"},
+		"units":[{"title":"look","steps":["s"],"proof":"render"}]}`)
+	if err == nil || !strings.Contains(err.Error(), "unit 1: proof render needs a proof_reason") {
+		t.Fatalf("err = %v, want the missing-reason refusal", err)
+	}
+	_, err = s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"create","type":"task","parent":"`+seed.StoryKey+`","title":"Worse",
+		"workflow":{"template":"tdd-reviewed"},
+		"units":[{"title":"x","steps":["s"],"proof":"vibes","proof_reason":"r"}]}`)
+	if err == nil || !strings.Contains(err.Error(), "proof must be one of test, render, check") {
+		t.Fatalf("err = %v, want the unknown-proof refusal", err)
+	}
+}
+
 // TestSwarmReadReturnsWorkflowFields is spec B3: swarm_read's item output
 // includes workflow/steps/verify (units too, via the same items.Item shape).
 func TestSwarmReadReturnsWorkflowFields(t *testing.T) {
@@ -3123,5 +3184,24 @@ func TestItemsToolDescriptionListsCreateOnlyFields(t *testing.T) {
 		if !strings.Contains(d, want) {
 			t.Errorf("swarm_items description missing %q: %q", want, d)
 		}
+	}
+}
+
+// swarm_artifact register returns the plan's non-test units with their reasons, for the approval brief.
+func TestSwarmArtifactReturnsExemptions(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	body := "## Work breakdown\n```swarm-tree\n" + `{"root":{"type":"epic","title":"Epic"},"children":[{"ref":"s","type":"story","title":"Story","children":[{"ref":"t","type":"task","title":"Build feature","workflow":{"template":"tdd-reviewed"},"units":[{"title":"logic","steps":["Write test"]},{"title":"docs","steps":["Edit"],"proof":"check","proof_reason":"docs only"}],"verify":["go test ./..."]}]}]}` + "\n```\n"
+	out, err := s.call(context.Background(), seed.Caller, "swarm_artifact", `{"op":"register","item":"`+seed.RootKey+`","kind":"plan","path":"`+writeSpec(t, body)+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Exemptions []string `json:"exemptions"`
+	}
+	if err := json.Unmarshal(mustJSON(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Exemptions) != 1 || result.Exemptions[0] != "Task t unit 2 (check): docs only" {
+		t.Fatalf("exemptions=%v", result.Exemptions)
 	}
 }

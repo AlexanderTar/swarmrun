@@ -367,7 +367,7 @@ func TestProgressNextDiffersForSelfWakingKinds(t *testing.T) {
 			}
 			res, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress,
 				Summary:      "unit 1 red",
-				Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false}}})
+				Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}}})
 			if err != nil {
 				t.Fatal(err)
 			}

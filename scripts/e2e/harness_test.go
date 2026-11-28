@@ -1095,6 +1095,7 @@ func (h *harness) checkpointProgressTDD(t *testing.T, agentName, cmd string, uni
 		"cmd":   cmd,
 		"phase": "red",
 		"ok":    false,
+		"note":  "got 1, want 2",
 	}
 	if unit > 0 {
 		v["unit"] = unit

@@ -31,7 +31,7 @@ A plan's workflow may be explicit, such as `{"steps":[{"id":"change","run":"mech
 
 ## Worked package
 
-This example is a complete plan block. The task has three related units, one coder assignment and one review after all three commits.
+This example is a complete plan block. The task has three related test units and one docs unit with a `check` proof (its reason is shown at plan approval), one coder assignment and one review after all four commits.
 
 ```swarm-tree
 {"root":{"type":"epic","title":"Reliable uploads","brief":"Keep retries safe","acceptance":["Uploads recover"],"workflow":{"integration":{"verify":["go test ./..."],"final_review":["reviewer"]}}},
@@ -39,7 +39,8 @@ This example is a complete plan block. The task has three related units, one cod
   {"ref":"t-upload","type":"task","title":"Make uploads retry safely","brief":"Persist attempts and recover interrupted uploads","acceptance":["Attempts are idempotent","Recovery succeeds"],"repos":["swarmrun"],"workflow":{"template":"tdd-reviewed"},"units":[
    {"title":"Attempt model","steps":["Write a failing attempt persistence test; record red for unit 1","Implement attempt storage; record green","Commit unit 1"]},
    {"title":"Retry behavior","steps":["Write a failing retry test; record red for unit 2","Implement idempotent retry; record green","Commit unit 2"]},
-   {"title":"Recovery","steps":["Write a failing recovery test; record red for unit 3","Implement recovery; record green","Commit unit 3"]}],"verify":["go test ./internal/upload/..."]}]}],"deps":[]}
+   {"title":"Recovery","steps":["Write a failing recovery test; record red for unit 3","Implement recovery; record green","Commit unit 3"]},
+   {"title":"Retry docs","steps":["Update the retry section of the uploads page; the docs drift check passes in verify","Commit unit 4"],"proof":"check","proof_reason":"docs only; the docs drift check in verify covers it"}],"verify":["go test ./internal/upload/..."]}]}],"deps":[]}
 ```
 
-Plan registration returns errors for missing or invalid workflows and warnings for split TDD tasks, missing test steps and weak batching. Resolve or explain each warning before requesting approval: fix the plan, or record the intentional exception in `solo`.
+Plan registration returns errors for missing or invalid workflows and warnings for split TDD tasks, missing test steps and weak batching. Resolve or explain each warning before requesting approval: fix the plan, or record the intentional exception in `solo`. A `render` unit in a workflow with no `ui_reviewer` warns, and a `render` or `check` proof without `proof_reason` is an error. Registration also returns `exemptions`, one line per non-test unit with its reason; copy them into the approval brief.
