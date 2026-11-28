@@ -23,6 +23,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/items"
+	"github.com/AlexanderTar/swarmrun/internal/kinds"
 	"github.com/AlexanderTar/swarmrun/internal/notifyrules"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
 	"github.com/AlexanderTar/swarmrun/internal/worktree"
@@ -415,6 +416,28 @@ func TestStartSpikeWithAttachmentsSavesFilesAndRewritesTheBriefAndObjective(t *t
 	}
 	if !strings.Contains(payload, wantPath) {
 		t.Fatalf("kickoff objective missing the attachment path: %s", payload)
+	}
+}
+
+// Every agent kind's brief carries the saved attachment paths, whether or not
+// that kind can open an image itself (see the attachments package doc).
+func TestAgentBriefCarriesAttachmentPathsForEveryAgentKind(t *testing.T) {
+	for _, k := range kinds.AgentKinds {
+		t.Run(string(k), func(t *testing.T) {
+			s, _, fake := newStore(t)
+			s.Adapters[k] = fake
+			ctx := context.Background()
+			files := []attachments.File{{Name: "Login bug.png", Ext: ".png", Body: onePNG}}
+			key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "With a picture",
+				Intent: "debug", Kind: k, Model: "fake-1", Request: "See attached.", Attachments: files})
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantPath := attachmentPath(t, s.Home, key, "01-login-bug.png")
+			if !strings.Contains(a.Brief, wantPath) {
+				t.Fatalf("%s agent's brief is missing the attachment path %s: %s", k, wantPath, a.Brief)
+			}
+		})
 	}
 }
 

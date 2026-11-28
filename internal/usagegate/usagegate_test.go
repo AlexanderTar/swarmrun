@@ -17,97 +17,34 @@ import (
 
 var now = time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC)
 
-func TestExhaustedAtCap(t *testing.T) {
-	later := now.Add(time.Hour)
-	snap := usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100, ResetsAt: &later}}}
-	if !Exhausted(snap, now) {
-		t.Fatal("want exhausted at UsedPct 100")
-	}
-}
-
-func TestNotExhaustedBelowCap(t *testing.T) {
-	snap := usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 99.9}}}
-	if Exhausted(snap, now) {
-		t.Fatal("99.9%% must not count as exhausted")
-	}
-}
-
-func TestNotExhaustedWhenStale(t *testing.T) {
-	snap := usage.Snapshot{Stale: true, Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100}}}
-	if Exhausted(snap, now) {
-		t.Fatal("a stale snapshot must never count as exhausted")
-	}
-}
-
-func TestNotExhaustedOnFetchError(t *testing.T) {
-	snap := usage.Snapshot{Error: "network blip", Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100}}}
-	if Exhausted(snap, now) {
-		t.Fatal("a fetch error must never count as exhausted, even alongside a 100%% meter")
-	}
-}
-
-func TestNotExhaustedNoMeters(t *testing.T) {
-	if Exhausted(usage.Snapshot{}, now) {
-		t.Fatal("no meters at all must not count as exhausted")
-	}
-}
-
-func TestNotExhaustedResetAlreadyPassed(t *testing.T) {
-	past := now.Add(-time.Hour)
-	snap := usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100, ResetsAt: &past}}}
-	if Exhausted(snap, now) {
-		t.Fatal("a 100%% meter whose reset time has already passed must not count as a live block")
-	}
-}
-
-// TestNonHeadlineMeterAtCapDoesNotCount was originally written the other way
-// (asserting that any meter at 100% -- headline or not -- counts as
-// exhausted). That was wrong for a real source's shape: internal/usage's
-// Claude source (claude.go) emits per-model weekly meters like
-// seven_day_opus and seven_day_<model> alongside the all-models headline;
-// hitting one of those does not block every other model on that same agent
-// kind. Rewritten (not deleted -- see CLAUDE.md's test discipline) to assert
-// the corrected contract: only the headline meter's reading counts, so a
-// per-model cap being hit while the headline reads low must NOT be treated
-// as the whole agent kind being exhausted, or a spawn that would actually
-// succeed (e.g. a Sonnet-based role while only the Opus weekly cap is hit)
-// gets wrongly refused or redirected.
-func TestNonHeadlineMeterAtCapDoesNotCount(t *testing.T) {
-	snap := usage.Snapshot{
-		HeadlineID: "five_hour",
-		Meters: []usage.Meter{
-			{ID: "five_hour", UsedPct: 20},
-			{ID: "seven_day_opus", UsedPct: 100},
-		},
-	}
-	if Exhausted(snap, now) {
-		t.Fatal("a non-headline (per-model) meter at 100%% must not count as the kind being exhausted")
-	}
-}
-
-// TestExhaustedWhenTheHeadlineMeterIsAtCap is the positive counterpart: the
-// headline meter itself at 100%% does count, regardless of other meters.
-func TestExhaustedWhenTheHeadlineMeterIsAtCap(t *testing.T) {
-	snap := usage.Snapshot{
-		HeadlineID: "five_hour",
-		Meters: []usage.Meter{
-			{ID: "five_hour", UsedPct: 100},
-			{ID: "seven_day_opus", UsedPct: 10},
-		},
-	}
-	if !Exhausted(snap, now) {
-		t.Fatal("the headline meter at 100%% must count as exhausted")
-	}
-}
-
-// TestHeadlineIDMissingFallsBackToFirstMeter mirrors the menubar's own
-// UsageSnapshot.headline convention: an empty or non-matching HeadlineID
-// falls back to the first meter, rather than being treated as "no headline
-// at all".
-func TestHeadlineIDMissingFallsBackToFirstMeter(t *testing.T) {
-	snap := usage.Snapshot{Meters: []usage.Meter{{ID: "only", UsedPct: 100}}}
-	if !Exhausted(snap, now) {
-		t.Fatal("a single meter with no HeadlineID set must still be read as the headline")
+// Exhausted reads only the headline meter. A per-model meter at its cap (e.g.
+// seven_day_opus) does not block every other model on that kind, so counting
+// it would wrongly refuse or redirect a spawn that would succeed.
+func TestExhausted(t *testing.T) {
+	later, past := now.Add(time.Hour), now.Add(-time.Hour)
+	for _, tc := range []struct {
+		name string
+		snap usage.Snapshot
+		want bool
+	}{
+		{"headline at the cap with a reset ahead", usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100, ResetsAt: &later}}}, true},
+		{"just below the cap", usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 99.9}}}, false},
+		{"stale snapshot", usage.Snapshot{Stale: true, Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100}}}, false},
+		{"fetch error beside a 100% meter", usage.Snapshot{Error: "network blip", Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100}}}, false},
+		{"no meters", usage.Snapshot{}, false},
+		{"100% but the reset already passed", usage.Snapshot{Meters: []usage.Meter{{ID: "five_hour", UsedPct: 100, ResetsAt: &past}}}, false},
+		{"per-model meter at the cap, headline low", usage.Snapshot{HeadlineID: "five_hour", Meters: []usage.Meter{
+			{ID: "five_hour", UsedPct: 20}, {ID: "seven_day_opus", UsedPct: 100}}}, false},
+		{"headline at the cap, others low", usage.Snapshot{HeadlineID: "five_hour", Meters: []usage.Meter{
+			{ID: "five_hour", UsedPct: 100}, {ID: "seven_day_opus", UsedPct: 10}}}, true},
+		// An empty or non-matching HeadlineID falls back to the first meter, as the menu bar does.
+		{"no headline id: the first meter is the headline", usage.Snapshot{Meters: []usage.Meter{{ID: "only", UsedPct: 100}}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Exhausted(tc.snap, now); got != tc.want {
+				t.Fatalf("Exhausted = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 

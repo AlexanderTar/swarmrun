@@ -1130,77 +1130,99 @@ var museFixtureRecordedAt = map[string]time.Time{
 	"session-user-input-note-1.4.0.jsonl": time.UnixMicro(1790579193020490),
 }
 
-// TestMuseObservedAnswerNoNote covers the no-note fixture: the settled
-// answer's selected_label alone becomes the label, with no note.
-func TestMuseObservedAnswerNoNote(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-1.4.0.jsonl", "sess-1")
-	label, note, ok := newMuse(d).ObservedAnswer("sess-1", "req_01PROBE0000000000000000000", "", time.Time{})
-	if !ok || label != "French" || note != "" {
-		t.Fatalf("ObservedAnswer = %q, %q, %v; want %q, %q, true", label, note, ok, "French", "")
-	}
-}
-
-// TestMuseObservedAnswerWithNote covers the note fixture: selected_label and
-// the free-text note both come back.
-func TestMuseObservedAnswerWithNote(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-note-1.4.0.jsonl", "sess-2")
-	label, note, ok := newMuse(d).ObservedAnswer("sess-2", "req_01PROBE0000000000000000002", "", time.Time{})
-	if !ok || label != "Request changes" || note != "use German instead" {
-		t.Fatalf("ObservedAnswer = %q, %q, %v; want %q, %q, true", label, note, ok,
-			"Request changes", "use German instead")
-	}
-}
-
-// TestMuseObservedAnswerUnknownRef: the file exists, but no question in it
-// carries the ref's token.
-func TestMuseObservedAnswerUnknownRef(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-1.4.0.jsonl", "sess-3")
-	_, _, ok := newMuse(d).ObservedAnswer("sess-3", "req_doesNotExist", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must not match an absent ref token")
-	}
-}
-
-// TestMuseObservedAnswerUnsettled: only the requested line is present (the
-// settled line never arrived, e.g. mid-answer or a crash) -- must not match.
-func TestMuseObservedAnswerUnsettled(t *testing.T) {
-	d := testDeps(t)
-	raw, err := os.ReadFile(filepath.Join("testdata", "muse", "session-user-input-1.4.0.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-	dir := filepath.Join(d.UserHome, ".local", "share", "muse", "sessions", "2026", "09", "28", "sess-4")
+// writeMuseLog writes body as a dated session.jsonl for providerSessionID under
+// userHome, the real live path.
+func writeMuseLog(t *testing.T, userHome, date, providerSessionID, body string) {
+	t.Helper()
+	dir := filepath.Join(userHome, ".local", "share", "muse", "sessions", "2026", "09", date, providerSessionID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "session.jsonl"), []byte(lines[0]+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "session.jsonl"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	_, _, ok := newMuse(d).ObservedAnswer("sess-4", "req_01PROBE0000000000000000000", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must not match an unsettled prompt")
+}
+
+func museFixtureLines(t *testing.T, fixture string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("testdata", "muse", fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+}
+
+// ObservedAnswer reads what the user actually picked from Muse's own session
+// log: only a settled prompt for exactly this ref (or, with no token in the
+// log, this question text), found in exactly one log, recorded no earlier than
+// since, binds.
+func TestMuseObservedAnswer(t *testing.T) {
+	const plain, noted = "session-user-input-1.4.0.jsonl", "session-user-input-note-1.4.0.jsonl"
+	const ref = "req_01PROBE0000000000000000000"
+	recorded := museFixtureRecordedAt[plain]
+	for _, tc := range []struct {
+		name      string
+		setup     func(t *testing.T, home string)
+		sessionID string
+		ref       string
+		question  string
+		since     time.Time
+		want      bool
+		label     string
+		note      string
+	}{
+		{name: "label without a note", sessionID: "sess-1", ref: ref, want: true, label: "French",
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, plain, "sess-1") }},
+		{name: "label and free-text note", sessionID: "sess-2", ref: "req_01PROBE0000000000000000002", want: true,
+			label: "Request changes", note: "use German instead",
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, noted, "sess-2") }},
+		{name: "no question carries the ref", sessionID: "sess-3", ref: "req_doesNotExist",
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, plain, "sess-3") }},
+		{name: "prompt asked but never settled", sessionID: "sess-4", ref: ref,
+			setup: func(t *testing.T, h string) {
+				writeMuseLog(t, h, "28", "sess-4", museFixtureLines(t, plain)[0]+"\n")
+			}},
+		{name: "no session log at all", sessionID: "sess-does-not-exist", ref: ref, setup: func(*testing.T, string) {}},
+		{name: "empty provider session id", sessionID: "", ref: ref,
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, plain, "sess-1") }},
+		{name: "two dated logs for one session id", sessionID: "sess-dup", ref: ref,
+			setup: func(t *testing.T, h string) {
+				museSessionLogFixture(t, h, plain, "sess-dup")
+				writeMuseLog(t, h, "29", "sess-dup", strings.Join(museFixtureLines(t, plain), "\n")+"\n")
+			}},
+		{name: "prompt recorded before since", sessionID: "sess-old", ref: ref, since: recorded.Add(time.Microsecond),
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, plain, "sess-old") }},
+		{name: "prompt recorded exactly at since", sessionID: "sess-old", ref: ref, since: recorded, want: true, label: "French",
+			setup: func(t *testing.T, h string) { museSessionLogFixture(t, h, plain, "sess-old") }},
+		{name: "a newer unsettled ask of the same ref supersedes the answer", sessionID: "sess-reask", ref: ref,
+			setup: func(t *testing.T, h string) {
+				lines := museFixtureLines(t, plain)
+				reAsk := strings.Replace(lines[0], `"recorded_at":1790578308261665`, `"recorded_at":1790578400000000`, 1)
+				writeMuseLog(t, h, "28", "sess-reask", strings.Join([]string{lines[0], lines[1], reAsk}, "\n")+"\n")
+			}},
+		{name: "a token-free question matches by normalized text", sessionID: "sess-text", ref: "req_ANYTHING",
+			question: "  Which  language\nfor greeting.txt?  ", want: true, label: "French",
+			setup: func(t *testing.T, h string) {
+				museSessionLogFixture(t, h, "session-user-input-no-token.jsonl", "sess-text")
+			}},
+		{name: "an unrelated question text does not bind", sessionID: "sess-text2", ref: "req_ANYTHING", question: "Approve the plan?",
+			setup: func(t *testing.T, h string) {
+				museSessionLogFixture(t, h, "session-user-input-no-token.jsonl", "sess-text2")
+			}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := testDeps(t)
+			tc.setup(t, d.UserHome)
+			label, note, ok := newMuse(d).ObservedAnswer(tc.sessionID, tc.ref, tc.question, tc.since)
+			if ok != tc.want || label != tc.label || note != tc.note {
+				t.Fatalf("ObservedAnswer = %q, %q, %v; want %q, %q, %v", label, note, ok, tc.label, tc.note, tc.want)
+			}
+		})
 	}
 }
 
-// TestMuseObservedAnswerMissingFile: no session.jsonl for that provider
-// session id at all (glob finds nothing).
-func TestMuseObservedAnswerMissingFile(t *testing.T) {
-	d := testDeps(t)
-	_, _, ok := newMuse(d).ObservedAnswer("sess-does-not-exist", "req_01PROBE0000000000000000000", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must not match when no session.jsonl exists")
-	}
-}
-
-// TestMuseObservedAnswerIgnoresXDGDataHomeEnv is I1: Launch always pins
-// Muse's own XDG_DATA_HOME to UserHome/.local/share (muse.go setupEnv), so
-// ObservedAnswer must read that real path regardless of what the daemon's
-// own process env happens to have set -- a stale or unrelated
-// XDG_DATA_HOME in the daemon's env must not steer it anywhere else.
+// Launch pins Muse's own XDG_DATA_HOME to UserHome/.local/share, so a stale or
+// unrelated XDG_DATA_HOME in the daemon's env must not steer the lookup.
 func TestMuseObservedAnswerIgnoresXDGDataHomeEnv(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/nonexistent")
 	d := testDeps(t)
@@ -1208,114 +1230,6 @@ func TestMuseObservedAnswerIgnoresXDGDataHomeEnv(t *testing.T) {
 	label, _, ok := newMuse(d).ObservedAnswer("sess-env", "req_01PROBE0000000000000000000", "", time.Time{})
 	if !ok || label != "French" {
 		t.Fatalf("ObservedAnswer = %q, %v; want %q, true (env must be ignored)", label, ok, "French")
-	}
-}
-
-// TestMuseObservedAnswerEmptyProviderSessionID is I3: an empty
-// providerSessionID (session discovery hasn't run yet) must refuse before
-// ever globbing, not match some accidental empty-path listing.
-func TestMuseObservedAnswerEmptyProviderSessionID(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-1.4.0.jsonl", "sess-1")
-	_, _, ok := newMuse(d).ObservedAnswer("", "req_01PROBE0000000000000000000", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must refuse an empty providerSessionID")
-	}
-}
-
-// TestMuseObservedAnswerAmbiguousMultipleFiles is I4: two dated session logs
-// for the same provider session id (e.g. a clock-skewed retry, or a forged
-// sibling) is ambiguous, not "pick one" -- must not match.
-func TestMuseObservedAnswerAmbiguousMultipleFiles(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-1.4.0.jsonl", "sess-dup")
-	raw, err := os.ReadFile(filepath.Join("testdata", "muse", "session-user-input-1.4.0.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir2 := filepath.Join(d.UserHome, ".local", "share", "muse", "sessions", "2026", "09", "29", "sess-dup")
-	if err := os.MkdirAll(dir2, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir2, "session.jsonl"), raw, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, _, ok := newMuse(d).ObservedAnswer("sess-dup", "req_01PROBE0000000000000000000", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must not match when more than one session.jsonl exists for the id")
-	}
-}
-
-// TestMuseObservedAnswerIgnoresPromptOlderThanSince is I4's other half: a
-// settled prompt recorded strictly before since (the ref's own created_at)
-// is a stale or replayed log entry, not this ref's real answer.
-func TestMuseObservedAnswerIgnoresPromptOlderThanSince(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-1.4.0.jsonl", "sess-old")
-	after := museFixtureRecordedAt["session-user-input-1.4.0.jsonl"].Add(time.Microsecond)
-	_, _, ok := newMuse(d).ObservedAnswer("sess-old", "req_01PROBE0000000000000000000", "", after)
-	if ok {
-		t.Fatal("ObservedAnswer must ignore a prompt recorded before since")
-	}
-	// Sanity: the same since minus a microsecond still matches, proving the
-	// refusal above is really about the boundary, not something else broken.
-	label, _, ok := newMuse(d).ObservedAnswer("sess-old", "req_01PROBE0000000000000000000", "",
-		museFixtureRecordedAt["session-user-input-1.4.0.jsonl"])
-	if !ok || label != "French" {
-		t.Fatalf("ObservedAnswer at the exact boundary = %q, %v; want match", label, ok)
-	}
-}
-
-// TestMuseObservedAnswerResetsOnNewerAskWithSameRef is M1: a second
-// request_user_input asking the exact same ref token again (a re-ask after
-// the first was somehow abandoned) must supersede the first ask's settled
-// answer -- an unsettled re-ask must not resolve to the earlier answer.
-func TestMuseObservedAnswerResetsOnNewerAskWithSameRef(t *testing.T) {
-	d := testDeps(t)
-	raw, err := os.ReadFile(filepath.Join("testdata", "muse", "session-user-input-1.4.0.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
-	// lines[0] is the requested event, lines[1] the matching settled/answered
-	// event (French); reappend a fresh requested line with a later
-	// recorded_at and the same ref token, with no settled line after it.
-	reAsk := strings.Replace(lines[0], `"recorded_at":1790578308261665`, `"recorded_at":1790578400000000`, 1)
-	body := strings.Join([]string{lines[0], lines[1], reAsk}, "\n") + "\n"
-	dir := filepath.Join(d.UserHome, ".local", "share", "muse", "sessions", "2026", "09", "28", "sess-reask")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "session.jsonl"), []byte(body), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, _, ok := newMuse(d).ObservedAnswer("sess-reask", "req_01PROBE0000000000000000000", "", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must reset once a newer ask reuses the same ref, not return the stale answer")
-	}
-}
-
-// TestMuseObservedAnswerMatchesByNormalizedQuestionText is 2026-09-28-
-// approval-summary-enforced Task 9: a logged question with no ref token at
-// all still matches when its normalized text equals the caller's question.
-func TestMuseObservedAnswerMatchesByNormalizedQuestionText(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-no-token.jsonl", "sess-text")
-	label, _, ok := newMuse(d).ObservedAnswer("sess-text", "req_ANYTHING",
-		"  Which  language\nfor greeting.txt?  ", time.Time{})
-	if !ok || label != "French" {
-		t.Fatalf("ObservedAnswer = %q, %v; want %q, true (text match, reflowed whitespace)", label, ok, "French")
-	}
-}
-
-// TestMuseObservedAnswerTextMismatchDoesNotBind confirms an unrelated
-// question text does not match a token-free logged question.
-func TestMuseObservedAnswerTextMismatchDoesNotBind(t *testing.T) {
-	d := testDeps(t)
-	museSessionLogFixture(t, d.UserHome, "session-user-input-no-token.jsonl", "sess-text2")
-	_, _, ok := newMuse(d).ObservedAnswer("sess-text2", "req_ANYTHING", "Approve the plan?", time.Time{})
-	if ok {
-		t.Fatal("ObservedAnswer must not match unrelated question text")
 	}
 }
 

@@ -831,13 +831,6 @@ func TestPathForWithoutASlashUsesTheWholeBranch(t *testing.T) {
 	}
 }
 
-func TestBranchNameWithNoTitleOmitsTheSlug(t *testing.T) {
-	got := BranchName("bug", "BUG-1", "")
-	if got != "bug/bug-1" {
-		t.Fatalf("BranchName = %q, want bug/bug-1", got)
-	}
-}
-
 func TestSigningOK(t *testing.T) {
 	repo := gitRepo(t)
 	s, _ := newService(t, repo)
@@ -879,9 +872,13 @@ func TestSigningOKHonoursTheEffectiveGlobalConfig(t *testing.T) {
 // fit whole, so "now" survives and "please" does not. Verified against
 // internal/ids/ids.go; do not shorten it to make a guess pass.
 func TestBranchName(t *testing.T) {
-	got := BranchName("epic", "EPIC-12", "Ship the login form now please")
-	if got != "epic/epic-12-ship-the-login-form-now" {
-		t.Fatalf("BranchName = %q", got)
+	for _, tc := range []struct{ typ, key, title, want string }{
+		{"epic", "EPIC-12", "Ship the login form now please", "epic/epic-12-ship-the-login-form-now"},
+		{"bug", "BUG-1", "", "bug/bug-1"},
+	} {
+		if got := BranchName(tc.typ, tc.key, tc.title); got != tc.want {
+			t.Errorf("BranchName(%q, %q, %q) = %q, want %q", tc.typ, tc.key, tc.title, got, tc.want)
+		}
 	}
 }
 

@@ -51,126 +51,72 @@ func writeClaudePluginsDoc(t *testing.T, home string, plugins map[string]any) {
 	writeClaudePlugins(t, home, string(body))
 }
 
-func TestClaudePluginDirsReturnsQualifyingUserScopePlugin(t *testing.T) {
-	home := t.TempDir()
-	dir := mkPluginDir(t, home, "sp")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": dir},
-		},
-	})
-	writeClaudeSettings(t, home, `{"enabledPlugins":{"superpowers@superpowers-marketplace":true}}`)
-	want := []string{dir}
-	if got := install.ClaudePluginDirs(home); !reflect.DeepEqual(got, want) {
-		t.Fatalf("ClaudePluginDirs() = %q, want %q", got, want)
-	}
-}
-
-func TestClaudePluginDirsExcludesOtherMarketplaces(t *testing.T) {
-	home := t.TempDir()
-	sp := mkPluginDir(t, home, "sp")
-	cx := mkPluginDir(t, home, "cx")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": sp},
-		},
-		"context7@claude-plugins-official": []any{
-			map[string]any{"scope": "user", "installPath": cx},
-		},
-	})
-	got := install.ClaudePluginDirs(home)
-	want := []string{sp}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ClaudePluginDirs() = %q, want %q (other marketplaces out)", got, want)
-	}
-}
-
-func TestClaudePluginDirsExcludesSkipAlways(t *testing.T) {
-	home := t.TempDir()
-	dev := mkPluginDir(t, home, "dev")
-	sp := mkPluginDir(t, home, "sp")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers-dev@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": dev},
-		},
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": sp},
-		},
-	})
-	got := install.ClaudePluginDirs(home)
-	want := []string{sp}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ClaudePluginDirs() = %q, want %q (SkipAlways out)", got, want)
-	}
-}
-
-func TestClaudePluginDirsExcludesExplicitlyDisabledPlugin(t *testing.T) {
-	home := t.TempDir()
-	sp := mkPluginDir(t, home, "sp")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": sp},
-		},
-	})
-	writeClaudeSettings(t, home, `{"enabledPlugins":{"superpowers@superpowers-marketplace":false}}`)
-	if got := install.ClaudePluginDirs(home); len(got) != 0 {
-		t.Fatalf("ClaudePluginDirs() = %q, want empty (explicitly disabled)", got)
-	}
-}
-
-func TestClaudePluginDirsExcludesNonUserScope(t *testing.T) {
-	home := t.TempDir()
-	sp := mkPluginDir(t, home, "sp")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "project", "installPath": sp},
-		},
-	})
-	if got := install.ClaudePluginDirs(home); len(got) != 0 {
-		t.Fatalf("ClaudePluginDirs() = %q, want empty (non-user scope)", got)
-	}
-}
-
-func TestClaudePluginDirsMissingFilesAreEmpty(t *testing.T) {
-	if got := install.ClaudePluginDirs(t.TempDir()); len(got) != 0 {
-		t.Fatalf("ClaudePluginDirs() = %q, want empty (missing files)", got)
-	}
-}
-
-func TestClaudePluginDirsMalformedFileIsEmpty(t *testing.T) {
-	home := t.TempDir()
-	writeClaudePlugins(t, home, `{"version":2,"plugins":`)
-	if got := install.ClaudePluginDirs(home); len(got) != 0 {
-		t.Fatalf("ClaudePluginDirs() = %q, want empty (malformed file)", got)
-	}
-}
-
-func TestClaudePluginDirsKeepsOnlyAllKindPlugins(t *testing.T) {
-	home := t.TempDir()
-	sp := mkPluginDir(t, home, "sp")
-	es := mkPluginDir(t, home, "es")
-	dsl := mkPluginDir(t, home, "dsl")
-	em := mkPluginDir(t, home, "em")
-	writeClaudePluginsDoc(t, home, map[string]any{
-		"superpowers@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": sp},
-		},
-		"elements-of-style@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": es},
-		},
-		"double-shot-latte@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": dsl},
-		},
-		"episodic-memory@superpowers-marketplace": []any{
-			map[string]any{"scope": "user", "installPath": em},
-		},
-	})
-	got := install.ClaudePluginDirs(home)
-	// want is sorted (ClaudePluginDirs sorts output)
-	want := []string{es, sp}
-	sort.Strings(want)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("ClaudePluginDirs() = %q, want %q (only all-kind plugins)", got, want)
+// ClaudePluginDirs returns the install dir of each user-scope plugin from the
+// superpowers marketplace that suits every agent kind and is not disabled.
+func TestClaudePluginDirs(t *testing.T) {
+	user := func(dir string) []any { return []any{map[string]any{"scope": "user", "installPath": dir}} }
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, home string) (want []string)
+	}{
+		{"a user-scope plugin from the marketplace qualifies", func(t *testing.T, home string) []string {
+			dir := mkPluginDir(t, home, "sp")
+			writeClaudePluginsDoc(t, home, map[string]any{"superpowers@superpowers-marketplace": user(dir)})
+			writeClaudeSettings(t, home, `{"enabledPlugins":{"superpowers@superpowers-marketplace":true}}`)
+			return []string{dir}
+		}},
+		{"other marketplaces are left out", func(t *testing.T, home string) []string {
+			sp, cx := mkPluginDir(t, home, "sp"), mkPluginDir(t, home, "cx")
+			writeClaudePluginsDoc(t, home, map[string]any{
+				"superpowers@superpowers-marketplace": user(sp),
+				"context7@claude-plugins-official":    user(cx),
+			})
+			return []string{sp}
+		}},
+		{"a skip-always plugin is left out", func(t *testing.T, home string) []string {
+			dev, sp := mkPluginDir(t, home, "dev"), mkPluginDir(t, home, "sp")
+			writeClaudePluginsDoc(t, home, map[string]any{
+				"superpowers-dev@superpowers-marketplace": user(dev),
+				"superpowers@superpowers-marketplace":     user(sp),
+			})
+			return []string{sp}
+		}},
+		{"an explicitly disabled plugin is left out", func(t *testing.T, home string) []string {
+			writeClaudePluginsDoc(t, home, map[string]any{"superpowers@superpowers-marketplace": user(mkPluginDir(t, home, "sp"))})
+			writeClaudeSettings(t, home, `{"enabledPlugins":{"superpowers@superpowers-marketplace":false}}`)
+			return nil
+		}},
+		{"a non-user scope is left out", func(t *testing.T, home string) []string {
+			sp := mkPluginDir(t, home, "sp")
+			writeClaudePluginsDoc(t, home, map[string]any{"superpowers@superpowers-marketplace": []any{
+				map[string]any{"scope": "project", "installPath": sp}}})
+			return nil
+		}},
+		{"missing files give nothing", func(*testing.T, string) []string { return nil }},
+		{"a malformed plugins file gives nothing", func(t *testing.T, home string) []string {
+			writeClaudePlugins(t, home, `{"version":2,"plugins":`)
+			return nil
+		}},
+		{"only the plugins that suit every agent kind are kept", func(t *testing.T, home string) []string {
+			sp, es := mkPluginDir(t, home, "sp"), mkPluginDir(t, home, "es")
+			writeClaudePluginsDoc(t, home, map[string]any{
+				"superpowers@superpowers-marketplace":       user(sp),
+				"elements-of-style@superpowers-marketplace": user(es),
+				"double-shot-latte@superpowers-marketplace": user(mkPluginDir(t, home, "dsl")),
+				"episodic-memory@superpowers-marketplace":   user(mkPluginDir(t, home, "em")),
+			})
+			want := []string{es, sp}
+			sort.Strings(want) // ClaudePluginDirs sorts its output
+			return want
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			want := tc.setup(t, home)
+			if got := install.ClaudePluginDirs(home); !(len(got) == 0 && len(want) == 0) && !reflect.DeepEqual(got, want) {
+				t.Fatalf("ClaudePluginDirs() = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
