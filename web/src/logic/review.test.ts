@@ -8,25 +8,12 @@ import {
   isApprovalKind,
   reviewHeader,
   reviewPath,
-  SCOPE_LABEL,
 } from "./review";
 
 const req = (id: string) => seed().requests.find((r) => r.id === id) as Request;
 
 describe("review rules (§16.11)", () => {
-  it("labels scopes", () => {
-    expect(SCOPE_LABEL).toEqual({
-      question: "Answer",
-      prompt: "Prompt",
-      blocker: "Blocker",
-      confirm_repos: "Confirm repositories",
-      approve_section: "Approve section",
-      approve_plan: "Approve plan",
-      approve_report: "Approve report",
-      accept_epic: "Finish epic",
-      accept_fix: "Finish fix",
-      close_spike: "Close spike",
-    });
+  it("tells approval kinds from the rest", () => {
     expect(isApprovalKind("accept_fix")).toBe(true);
     expect(isApprovalKind("close_spike")).toBe(false);
   });

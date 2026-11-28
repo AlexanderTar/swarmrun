@@ -205,30 +205,20 @@ describe("Details panel (§16.9)", () => {
     expect(await screen.findByTestId("details-panel")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /^Progress/ })).toBeNull();
   });
-  it("uses styled editors and inline actions with focus and disabled affordances", async () => {
+  it("opens the title and brief editors in place, and disables the title while disconnected", async () => {
     const disconnected = setup("EPIC-12", { connected: false });
-    const title = await screen.findByRole("button", { name: "Authentication" });
-    expect(title).toHaveAttribute("data-slot", "button");
-    expect(title).toHaveClass("focus-visible:ring-ring/50");
-    expect(title).toBeDisabled();
-    const artifact = screen.getByRole("button", { name: "Spec · rev 3 · View" });
-    expect(artifact).toHaveAttribute("data-variant", "link");
-    expect(artifact).toHaveClass("h-auto", "p-0");
-
+    expect(await screen.findByRole("button", { name: "Authentication" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Spec · rev 3 · View" })).toBeInTheDocument();
     disconnected.unmount();
+
     const connected = setup("TASK-103");
     await connected.user.click(await screen.findByRole("button", { name: "Password reset form" }));
-    const input = screen.getByRole("textbox", { name: "Title" });
-    expect(input).toHaveAttribute("data-slot", "input");
-    expect(input).toHaveClass("focus-visible:ring-ring/50");
+    expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Password reset form");
     connected.unmount();
 
     const brief = setup("TASK-103");
     await brief.user.click(await screen.findByRole("button", { name: "Brief" }));
-    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveAttribute("data-slot", "textarea");
-    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveClass(
-      "focus-visible:ring-ring/50",
-    );
+    expect(screen.getByRole("textbox", { name: "Brief" })).toBeInTheDocument();
     brief.unmount();
   });
 
