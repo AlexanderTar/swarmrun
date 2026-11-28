@@ -16,6 +16,7 @@ import (
 // to every gate caller, with no usage poller at all (BUG-110: muse's weekly
 // cap read 99% in the poller while the pane said "Usage limit reached").
 func TestNotedUsageLimitDivertsSpawnsUntilReset(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
 	ctx := context.Background()
@@ -125,6 +126,7 @@ func failedRelay(t *testing.T, s *Store, parentID string) map[string]any {
 // prompt, before the first checkpoint. watchStartup used to read that as a
 // healthy start and the parent heard only no_ack.
 func TestStartupUsageLimitEndsTheSessionAndMarksTheKind(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, true)
 	ctx := context.Background()
 	orch, w, reset := limitedWorker(t, s, tm, false)
@@ -157,6 +159,7 @@ func TestStartupUsageLimitEndsTheSessionAndMarksTheKind(t *testing.T) {
 // Without a usable fallback the relay still names the usage limit, and says no
 // other agent is available.
 func TestStartupUsageLimitWithoutFallbackRelaysTheLimit(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	orch, _, _ := limitedWorker(t, s, tm, true)
@@ -198,6 +201,7 @@ func reconcileLimited(t *testing.T, s *Store, tm *fakeTmux, capture string) (Age
 // The limit line can draw after the session was already marked running: the
 // reconcile tick ends it while it has no checkpoint.
 func TestReconcileEndsARunningSessionThatShowsTheUsageLimitBeforeItsFirstCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	w, _ := reconcileLimited(t, s, tm, limitCurrentPane)
@@ -216,6 +220,7 @@ func TestReconcileEndsARunningSessionThatShowsTheUsageLimitBeforeItsFirstCheckpo
 // test fixture): with output after them the limit is not the current state and
 // the session is left alone.
 func TestReconcileLeavesACheckpointedSessionAloneWhenItQuotesTheUsageLimitText(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	quoted := "◆ " + fakeLimitLine + "\n\n◆ That is the line the adapter matches.\n─────\n❯ \n─────\n"
@@ -234,6 +239,7 @@ func TestReconcileLeavesACheckpointedSessionAloneWhenItQuotesTheUsageLimitText(t
 // A pane still working (the limit line scrolled up, a spinner under it) is not
 // the current state either, even with the limit text last above a prompt.
 func TestReconcileLeavesACheckpointedBusySessionAloneWhenTheUsageLimitTextIsOnScreen(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	busy := "◆ " + fakeLimitLine + "\n✻ Working… (4s · esc to interrupt)\n─────\n❯ \n─────\n"
@@ -252,6 +258,7 @@ func TestReconcileLeavesACheckpointedBusySessionAloneWhenTheUsageLimitTextIsOnSc
 // A hook that says a turn is open (a recent hook, so not stale) wins over an
 // idle-looking pane: the agent is not blocked on the limit while it works.
 func TestReconcileLeavesACheckpointedSessionAloneWhileAHookTurnIsOpen(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	w, wSes := reconcileLimited(t, s, tm, limitCurrentPane)
@@ -270,6 +277,7 @@ func TestReconcileLeavesACheckpointedSessionAloneWhileAHookTurnIsOpen(t *testing
 // The same pane as a healthy-looking idle one ends a checkpointed session:
 // the reconcile tick alone, no workflow, fails it and marks the kind exhausted.
 func TestReconcileEndsACheckpointedSessionWhoseIdlePaneEndsOnTheUsageLimit(t *testing.T) {
+	t.Parallel()
 	s, tm := limitStore(t, false)
 	ctx := context.Background()
 	w, wSes := reconcileLimited(t, s, tm, "◆ Working on unit 3.\n\n"+limitCurrentPane)
@@ -288,6 +296,7 @@ func TestReconcileEndsACheckpointedSessionWhoseIdlePaneEndsOnTheUsageLimit(t *te
 // ended, the run is auto-retried, and Retry re-resolves the kind through the
 // usage fallback because the limited kind is still exhausted.
 func TestWorkflowStepRespawnsOnTheFallbackAfterAUsageLimit(t *testing.T) {
+	t.Parallel()
 	workflowStepRespawnsAfterUsageLimit(t, false)
 }
 
@@ -295,6 +304,7 @@ func TestWorkflowStepRespawnsOnTheFallbackAfterAUsageLimit(t *testing.T) {
 // when its pane settles on the limit line above an idle prompt; it is ended and
 // retried on the fallback instead of sitting "running" until a human cancels it.
 func TestWorkflowStepRespawnsOnTheFallbackWhenTheLimitHitsAfterCheckpoints(t *testing.T) {
+	t.Parallel()
 	workflowStepRespawnsAfterUsageLimit(t, true)
 }
 
@@ -365,6 +375,7 @@ func workflowStepRespawnsAfterUsageLimit(t *testing.T, checkpointed bool) {
 // UsageLimitResets hands the daemon's quota-reset loop every pane-noted reset,
 // so the relays held for that kind are flushed once it passes.
 func TestUsageLimitResetsListsNotedLimits(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	if got := s.UsageLimitResets(); len(got) != 0 {
 		t.Fatalf("resets = %v, want none before any limit is noted", got)

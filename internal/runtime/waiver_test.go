@@ -36,6 +36,7 @@ func seedWaiver(t *testing.T, s *Store, key string, gates ...string) {
 }
 
 func TestWaivedGateRefusalsCarryTheHint(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, c := range map[string]struct {
 		gate workflow.Gate
@@ -56,6 +57,7 @@ func TestWaivedGateRefusalsCarryTheHint(t *testing.T) {
 }
 
 func TestWaivedTddAndVerifyLetCompletedPass(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	_, ses, _ := buildOnly(t, s, workflow.GateTDD, workflow.GateVerify)
@@ -72,6 +74,7 @@ func TestWaivedTddAndVerifyLetCompletedPass(t *testing.T) {
 }
 
 func TestWaivedCommitGateStillRecordsHead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	coder, ses, workflowID := buildOnly(t, s, workflow.GateCommit)
@@ -96,6 +99,7 @@ func TestWaivedCommitGateStillRecordsHead(t *testing.T) {
 }
 
 func TestWaivedDesignArtifactGate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	seedEpicWithTask(t, s)
@@ -132,6 +136,7 @@ func TestWaivedDesignArtifactGate(t *testing.T) {
 }
 
 func TestWaivedOpenQuestionsAndRequiredArtifact(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	it := seedTopLevelItem(t, s, items.Epic)
@@ -166,6 +171,7 @@ func TestWaivedOpenQuestionsAndRequiredArtifact(t *testing.T) {
 }
 
 func TestIntegratedHonoursRootWaiversAndWaiveInput(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	setup := func() (*Store, Session) {
 		s, _, _ := newStore(t)
@@ -229,6 +235,7 @@ func TestIntegratedHonoursRootWaiversAndWaiveInput(t *testing.T) {
 // A task with no workflow run falls back to verifyOK, the verify-recorded check:
 // only a verify waiver lifts it. A tdd waiver alone must not relax it.
 func TestLegacyCompletedWaiversAreIndependent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	_, _, ses := worker(t, s)
@@ -247,6 +254,7 @@ func TestLegacyCompletedWaiversAreIndependent(t *testing.T) {
 }
 
 func TestWaiveOnlyOnIntegrated(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, _, ses := worker(t, s)
 	_, err := s.WriteCheckpoint(context.Background(), ses.ID, CheckpointInput{Kind: Progress, Summary: "x",

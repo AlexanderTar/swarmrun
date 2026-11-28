@@ -24,6 +24,7 @@ func golden(t *testing.T, name string) string {
 }
 
 func TestNoticesMatchGoldens(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, got string
 	}{
@@ -44,6 +45,7 @@ func TestNoticesMatchGoldens(t *testing.T) {
 // §9.2: "Notices never ask for an exact reply phrase" (P0-3: an advisor called
 // 'reply with X' texts classic injection signatures).
 func TestNoticesNeverAskForAReplyPhrase(t *testing.T) {
+	t.Parallel()
 	banned := regexp.MustCompile(`(?i)reply with|respond with|say exactly|answer with the (exact|word)|the exact phrase`)
 	all := []string{
 		PendingNotice(1, "a", "TASK-1"), PausePreservationNotice("a", "TASK-1"), CompactionNotice(),
@@ -58,6 +60,7 @@ func TestNoticesNeverAskForAReplyPhrase(t *testing.T) {
 
 // Every injected string names its sender, so a model can tell it from a user turn.
 func TestEveryNoticeCarriesThePreamble(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{
 		PendingNotice(1, "a", "TASK-1"), PausePreservationNotice("a", "TASK-1"), CompactionNotice(),
 		Kickoff("a", RoleCoder, items.Task, "TASK-1", "t"), ResumeKickoff("a", RoleCoder, items.Task, "TASK-1", "t"),
@@ -74,6 +77,7 @@ func TestEveryNoticeCarriesThePreamble(t *testing.T) {
 // orchestrator's. This replaces TestOrchestratorKickoffMandatesSkillWorkflows,
 // whose "workers keep the advisory form" assertion no longer holds.
 func TestKickoffMandateForEveryRole(t *testing.T) {
+	t.Parallel()
 	for _, r := range []Role{RoleOrchestrator, RoleCoder, RoleReviewer, RoleUIReviewer,
 		RoleDesigner, RoleDebugger, RoleMechanical, RoleResearcher} {
 		if got := Kickoff("a", r, items.Task, "TASK-1", "t"); !strings.Contains(got, "MUST follow") || !strings.Contains(got, "superpowers") {
@@ -88,6 +92,7 @@ func TestKickoffMandateForEveryRole(t *testing.T) {
 // P4 A3: RoleSkills is the kickoff/role-skill table. The orchestrator gets a
 // different list for a spike item (swarm-spike instead of swarm-orchestrator).
 func TestKickoffNamesRoleSkill(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		role     Role
 		itemType items.Type
@@ -129,6 +134,7 @@ func TestKickoffNamesRoleSkill(t *testing.T) {
 // P4 acceptance: every name RoleSkills returns exists in install.Skills() —
 // including the swarm-spike and swarm-workflows stubs this unit creates.
 func TestRoleSkillsExist(t *testing.T) {
+	t.Parallel()
 	sk, err := install.Skills()
 	if err != nil {
 		t.Fatal(err)
@@ -153,12 +159,14 @@ func TestRoleSkillsExist(t *testing.T) {
 
 // §9.2: the token names the tool, because a model without the skill invented an inbox (P0-3).
 func TestIdleTokenNamesTheTool(t *testing.T) {
+	t.Parallel()
 	if IdleToken != "swarm: inbox (call swarm_sync)" {
 		t.Fatalf("IdleToken = %q", IdleToken)
 	}
 }
 
 func TestRenderBriefMatchesTheTemplate(t *testing.T) {
+	t.Parallel()
 	got, err := RenderBrief(BriefInput{
 		Key: "TASK-101", Title: "Build the login form", Name: "login-form-coder",
 		Role: RoleCoder, ParentName: "auth-epic-orchestrator", RootKey: "EPIC-12",
@@ -182,6 +190,7 @@ func TestRenderBriefMatchesTheTemplate(t *testing.T) {
 }
 
 func TestRenderBriefRefusesOverLongBriefs(t *testing.T) {
+	t.Parallel()
 	_, err := RenderBrief(BriefInput{Key: "TASK-1", Title: "t", Name: "a", Role: RoleCoder,
 		RootKey: "TASK-1", Objective: strings.Repeat("x", 6100)})
 	if err == nil || err.Error() != "Brief too long (max 6000 characters). Move detail into an artifact and reference it." {
@@ -191,6 +200,7 @@ func TestRenderBriefRefusesOverLongBriefs(t *testing.T) {
 
 // An empty section is left out rather than printed with an empty bullet.
 func TestRenderBriefOmitsEmptySections(t *testing.T) {
+	t.Parallel()
 	got, err := RenderBrief(BriefInput{Key: "TASK-1", Title: "t", Name: "a", Role: RoleCoder,
 		RootKey: "TASK-1", Objective: "do it", StopWhen: []string{"done"}})
 	if err != nil {
@@ -214,6 +224,7 @@ func TestRenderBriefOmitsEmptySections(t *testing.T) {
 // collapses each unit's steps to its title plus a swarm_read pointer instead
 // of refusing outright.
 func TestRenderBriefUnitsAndWorkflowSections(t *testing.T) {
+	t.Parallel()
 	base := BriefInput{Key: "TASK-1", Title: "t", Name: "a", Role: RoleCoder, RootKey: "TASK-1",
 		Objective: "do it", Workflow: "## Workflow\nYou are step \"build\" (coder), round 1 of at most 3."}
 
@@ -298,6 +309,7 @@ func TestRenderBriefUnitsAndWorkflowSections(t *testing.T) {
 }
 
 func TestIsDaemonPrompt(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{
 		IdleToken, " " + IdleToken + "\n",
 		Kickoff("a", RoleOrchestrator, items.Epic, "EPIC-1", "T"), ResumeKickoff("a", RoleOrchestrator, items.Epic, "EPIC-1", "T"),
@@ -318,6 +330,7 @@ func TestIsDaemonPrompt(t *testing.T) {
 }
 
 func TestSanitizeOneLineStripsNewlinesAndControls(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, in, want string }{
 		{"newline", "line one\nline two", "line one line two"},
 		{"tab and multiple spaces", "a\t\tb   c", "a b c"},
@@ -338,6 +351,7 @@ func TestSanitizeOneLineStripsNewlinesAndControls(t *testing.T) {
 }
 
 func TestInboxRendersMultiLineWithRealNewlinesBetweenItems(t *testing.T) {
+	t.Parallel()
 	items := []InboxItem{
 		{ID: "msg_1", Kind: "question", From: "orchestrator", Summary: `"Run before or after?"`},
 		{ID: "msg_2", Kind: "relay", From: "s3-fix-b", Summary: `"accepted: starting"`},
@@ -375,6 +389,7 @@ func TestInboxRendersMultiLineWithRealNewlinesBetweenItems(t *testing.T) {
 }
 
 func TestInboxTruncatesLongSummaryRuneSafeWithMarker(t *testing.T) {
+	t.Parallel()
 	// A summary whose 400th rune lands mid multi-byte character (em dash)
 	// if sliced by byte offset -- this is the same bug class v1's review
 	// caught in InboxPasteSummary and missed in summarizeFor's fallback.
@@ -390,6 +405,7 @@ func TestInboxTruncatesLongSummaryRuneSafeWithMarker(t *testing.T) {
 }
 
 func TestInboxTruncatesTrailingItemsAtNoticeBudgetWithMoreCount(t *testing.T) {
+	t.Parallel()
 	var items []InboxItem
 	for i := 0; i < 20; i++ {
 		items = append(items, InboxItem{ID: fmt.Sprintf("msg_%d", i), Kind: "question",
@@ -405,6 +421,7 @@ func TestInboxTruncatesTrailingItemsAtNoticeBudgetWithMoreCount(t *testing.T) {
 }
 
 func TestInboxHeaderStillSatisfiesIsDaemonPrompt(t *testing.T) {
+	t.Parallel()
 	got := Inbox(nil, 0, "s3-fix-a", "TASK-42")
 	if !IsDaemonPrompt(got) {
 		t.Errorf("new Inbox header must still satisfy IsDaemonPrompt: %q", got)
@@ -414,6 +431,7 @@ func TestInboxHeaderStillSatisfiesIsDaemonPrompt(t *testing.T) {
 // The daemon assembles the handoff manifest from the handoff checkpoint, so
 // the checklist must not tell the agent to write the manifest itself.
 func TestPreservationChecklistLeavesTheManifestToTheDaemon(t *testing.T) {
+	t.Parallel()
 	if strings.Contains(PreservationChecklist, "Write the handoff manifest") {
 		t.Fatalf("checklist tells the agent to write the manifest: %s", PreservationChecklist)
 	}
@@ -423,6 +441,7 @@ func TestPreservationChecklistLeavesTheManifestToTheDaemon(t *testing.T) {
 }
 
 func TestGraphifyHint(t *testing.T) {
+	t.Parallel()
 	ready := "[swarm] graphify: /a has a code graph — query it before grepping (see the `swarm` skill)."
 	notReady := "[swarm] graphify: /b has no code graph yet — build it before exploring: cd /b && graphify extract . --code-only"
 	cases := []struct {
@@ -444,6 +463,7 @@ func TestGraphifyHint(t *testing.T) {
 }
 
 func TestInboxNoticeCapIs2000(t *testing.T) {
+	t.Parallel()
 	var items []InboxItem
 	for i := 0; i < 20; i++ {
 		items = append(items, InboxItem{ID: fmt.Sprintf("msg_%d", i), Kind: "question",
@@ -455,6 +475,7 @@ func TestInboxNoticeCapIs2000(t *testing.T) {
 }
 
 func TestInboxWithoutTrailerEndsWithTheSyncPointerWhenTruncated(t *testing.T) {
+	t.Parallel()
 	var items []InboxItem
 	for i := 0; i < 20; i++ {
 		items = append(items, InboxItem{ID: fmt.Sprintf("msg_%d", i), Kind: "question",
@@ -478,6 +499,7 @@ func TestInboxWithoutTrailerEndsWithTheSyncPointerWhenTruncated(t *testing.T) {
 // Every role that writes or judges tests is told, in its rendered kickoff, to
 // follow swarm-testing; a designer or researcher is not.
 func TestKickoffNamesSwarmTestingForTestingRolesOnly(t *testing.T) {
+	t.Parallel()
 	for _, role := range []Role{RoleCoder, RoleReviewer, RoleUIReviewer, RoleDebugger, RoleMechanical} {
 		if k := Kickoff("a", role, items.Task, "KEY-1", "t"); !strings.Contains(k, "`swarm-testing`") {
 			t.Errorf("kickoff for %s does not name swarm-testing: %q", role, k)

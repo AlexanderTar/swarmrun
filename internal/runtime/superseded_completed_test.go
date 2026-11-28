@@ -63,6 +63,7 @@ func replaySpike82(t *testing.T, s *Store, at *testClock) (Agent, Session) {
 }
 
 func TestSupersededCompletedIsNotKilledByTheIdleKill(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replaySpike82(t, s, at)
@@ -80,6 +81,7 @@ func TestSupersededCompletedIsNotKilledByTheIdleKill(t *testing.T) {
 }
 
 func TestSupersededCompletedIsNotKilledAtTheBusyCap(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replaySpike82(t, s, at)
@@ -116,6 +118,7 @@ func deadPaneReconcile(t *testing.T, s *Store, tm *fakeTmux, at *testClock, ses 
 // A dead pane after a superseded completed is a crash: crashed session,
 // agent.crashed notification, relay to the live parent, agent left active.
 func TestDeadPaneAfterASupersededCompletedIsCrashed(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -153,6 +156,7 @@ func TestDeadPaneAfterASupersededCompletedIsCrashed(t *testing.T) {
 
 // The SPIKE-82 case itself: a top-level orchestrator whose pane dies.
 func TestDeadOrchestratorAfterASupersededCompletedIsCrashed(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replaySpike82(t, s, at)
@@ -183,6 +187,7 @@ func TestDeadOrchestratorAfterASupersededCompletedIsCrashed(t *testing.T) {
 // agent.crashed notification, no crash relay, the workflow run stays completed
 // and no retry agent is spawned.
 func TestStrayCheckpointAfterAGenuineCompletedStaysCompleted(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -268,6 +273,7 @@ func replayOpenClose(t *testing.T, s *Store, at *testClock) (Agent, Session) {
 // the 60 s idle kill and the 2 h busy cap still fire, and the session still
 // reads as completed (so the progress nudge, final note and slot stay off).
 func TestStrayCheckpointAfterAGenuineCompletedIsStillKilledWhenIdle(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replayStrayNote(t, s, at)
@@ -285,6 +291,7 @@ func TestStrayCheckpointAfterAGenuineCompletedIsStillKilledWhenIdle(t *testing.T
 }
 
 func TestStrayCheckpointAfterAGenuineCompletedIsStillKilledAtTheBusyCap(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replayStrayNote(t, s, at)
@@ -304,6 +311,7 @@ func TestStrayCheckpointAfterAGenuineCompletedIsStillKilledAtTheBusyCap(t *testi
 // The progress nudge, final note and slot count all read the completed
 // marker: a stray note must leave it set, a declined close must clear it.
 func TestCompletedMarkerSurvivesAStrayNoteButNotADeclinedClose(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		replay func(*testing.T, *Store, *testClock) (Agent, Session)
@@ -338,6 +346,7 @@ func TestCompletedMarkerSurvivesAStrayNoteButNotADeclinedClose(t *testing.T) {
 // end; this pins the orchestrator variant against the new predicate: its own
 // agent-written completed with a later checkpoint on a CHILD item only.
 func TestDeadOrchestratorWithAGenuineCompletedAndOnlyChildNotesAfterIsCompleted(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -359,6 +368,7 @@ func TestDeadOrchestratorWithAGenuineCompletedAndOnlyChildNotesAfterIsCompleted(
 // The completed marker must clear (a declined close), and come back when the
 // agent completes again afterwards.
 func TestDeclinedCloseSpikeClearsTheCompletedMarkerUntilItCompletesAgain(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Retry", Intent: "feature", Kind: Fake, Model: "fake-1"})

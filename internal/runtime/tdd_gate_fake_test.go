@@ -114,6 +114,7 @@ func missingUnits(list string) string {
 }
 
 func TestTDDGateRules(t *testing.T) {
+	t.Parallel()
 	major := func(unit int) workflow.Finding {
 		return workflow.Finding{Severity: "major", File: "a.go", Summary: "fix it", Unit: unit}
 	}

@@ -13,6 +13,7 @@ import (
 // A daemon paste that submits a prompt opens the turn before any hook lands,
 // including when the turn was already closed.
 func TestDaemonPasteOpensTheTurn(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane}
 	r := wakeRow{SessionID: ses.ID, AgentID: a.ID, AgentName: a.Name, TmuxName: ses.TmuxName, PaneCommand: "swarm-fake-agent"}
@@ -44,6 +45,7 @@ func (a leaderAd) LeaderBusy(string) bool { return a.busy }
 // spoken, and an idle pane when the open turn's last hook is stale. A grok
 // leader that still has a turn running is never idle.
 func TestSessionIdleTrustsTheHookThenThePane(t *testing.T) {
+	t.Parallel()
 	s, tm, _, ses := museWakeSetup(t)
 	ad := s.Adapters[Fake]
 	const (
@@ -121,6 +123,7 @@ func completeWorker(t *testing.T, s *Store, kind AgentKind) (Agent, Session) {
 // grace even when the pane text would not read idle. Muse's placeholder
 // prompt is the case that used to live for the whole busy cap.
 func TestCompletedHookClosedSessionIsReapedDespiteThePane(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Claude, Codex, Grok, Cursor, Muse, Agy} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at := clockStore(t)
@@ -150,6 +153,7 @@ func TestCompletedHookClosedSessionIsReapedDespiteThePane(t *testing.T) {
 // A daemon paste reopens the turn. The completed session stays up until that
 // turn ends, even though the pane still shows an idle prompt.
 func TestWokenCompletedSessionIsNotReapedMidTurn(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	withRealAdapters(t, s)
 	ctx := context.Background()
@@ -188,6 +192,7 @@ func ackInbox(t *testing.T, s *Store, agentID string) {
 // waiting even when the pane looks busy; an open turn is not, even when the
 // pane shows a prompt.
 func TestWaitingTitleFollowsTheHookTurn(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Waiting", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -226,6 +231,7 @@ func TestWaitingTitleFollowsTheHookTurn(t *testing.T) {
 // Quota-reset paste follows the hook: a closed turn is woken even when the
 // pane looks busy, and an open turn is left alone even when the pane is idle.
 func TestQuotaResetWakeFollowsTheHookTurn(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Quota", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -267,6 +273,7 @@ func TestQuotaResetWakeFollowsTheHookTurn(t *testing.T) {
 // accepts one, because the paste that opened the turn has to be repeatable
 // until the notice lands.
 func TestPasteGateFollowsTheHookTurnAndRefusesADialog(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	withRealAdapters(t, s)
 	ctx := context.Background()
@@ -323,6 +330,7 @@ func TestPasteGateFollowsTheHookTurnAndRefusesADialog(t *testing.T) {
 // fields under the same lock). Run with -race: before the fix the detector
 // reports a write at setTurn racing a read at HookTurn.
 func TestHookTurnConcurrentWithNoteHookTurn(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Race", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -358,6 +366,7 @@ func TestHookTurnConcurrentWithNoteHookTurn(t *testing.T) {
 // the row must agree with memory, or a restart would read the row and reap a
 // woken session mid-turn.
 func TestTurnRowMatchesMemoryAfterConcurrentCloseOpen(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Order", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -396,6 +405,7 @@ func TestTurnRowMatchesMemoryAfterConcurrentCloseOpen(t *testing.T) {
 // A muse reading is an end of turn when the hook closed it, even if the pane
 // has no idle prompt. The placeholder prompt is the pane fallback's job.
 func TestMuseTurnEndedFollowsAClosedHook(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	withRealAdapters(t, s)
 	ctx := context.Background()

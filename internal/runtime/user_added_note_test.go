@@ -18,6 +18,7 @@ func userAddedPrefix(t *testing.T, note string) string {
 }
 
 func TestHandoffNoteOpensWithUserAddedLine(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -48,6 +49,7 @@ func TestHandoffNoteOpensWithUserAddedLine(t *testing.T) {
 }
 
 func TestHandoffNoteKeepsExistingNoteFirst(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)
@@ -70,6 +72,7 @@ func TestHandoffNoteKeepsExistingNoteFirst(t *testing.T) {
 }
 
 func TestRestartNoteOpensWithUserAddedLine(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -98,6 +101,7 @@ func TestRestartNoteOpensWithUserAddedLine(t *testing.T) {
 }
 
 func TestPlainNoteUnchangedWhenNoAddition(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch := liveOrchestrator(t, s)

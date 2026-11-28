@@ -27,6 +27,7 @@ Your orchestrator runs in low-token mode. These rules override the skill steps t
 - Researchers: answer in eight tool calls or fewer.`
 
 func TestLowTokenBlockText(t *testing.T) {
+	t.Parallel()
 	if got := LowTokenBlock(RoleOrchestrator, "claude"); got != wantOrchBlock {
 		t.Fatalf("orchestrator block:\n%s", got)
 	}
@@ -50,6 +51,7 @@ func TestLowTokenBlockText(t *testing.T) {
 }
 
 func TestStartSessionAppendsLowTokenBlock(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -90,6 +92,7 @@ func TestStartSessionAppendsLowTokenBlock(t *testing.T) {
 }
 
 func TestMuseResumeGetsBlockAsNote(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)

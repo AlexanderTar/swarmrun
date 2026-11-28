@@ -132,6 +132,7 @@ func completeUnit3(t *testing.T, s *Store, ses Session, head string, extra ...Ve
 // Units 1-2 were proven by the cancelled first agent, each committed right
 // after its green; the fresh agent only owes the unit it did itself.
 func TestTDDGateCarriesEarlierAgentUnitsInHistory(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	commitAt(t, e.dir, "u1", e.endSec())
@@ -145,6 +146,7 @@ func TestTDDGateCarriesEarlierAgentUnitsInHistory(t *testing.T) {
 
 // A unit the fresh agent started again (a red with no green) needs its own.
 func TestTDDGateDoesNotCarryUnitChangedThisRound(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	commitAt(t, e.dir, "u1", e.endSec())
@@ -161,6 +163,7 @@ func TestTDDGateDoesNotCarryUnitChangedThisRound(t *testing.T) {
 // The fresh agent rewrote a carried unit's file and recorded nothing for it:
 // the unit changed in this round, so its old evidence no longer counts.
 func TestTDDGateDoesNotCarryUnitRewrittenSilently(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	commitAt(t, e.dir, "u1", e.endSec())
@@ -178,6 +181,7 @@ func TestTDDGateDoesNotCarryUnitRewrittenSilently(t *testing.T) {
 // The earlier agent proved unit 2 but never committed it; the fresh agent's
 // own commit later in history must not vouch for it.
 func TestTDDGateDoesNotCarryUncommittedEarlierUnit(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	commitAt(t, e.dir, "u1", e.endSec())
@@ -193,6 +197,7 @@ func TestTDDGateDoesNotCarryUncommittedEarlierUnit(t *testing.T) {
 
 // A commit merged in from another branch is not the earlier agent's unit.
 func TestTDDGateDoesNotCarryFromMergedInCommit(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	run := func(args ...string) {
@@ -219,6 +224,7 @@ func TestTDDGateDoesNotCarryFromMergedInCommit(t *testing.T) {
 // Evidence with no commit after it in the new sha's history is not proof the
 // work is there.
 func TestTDDGateDoesNotCarryWithoutCommitsInHistory(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	e.record(2)
@@ -233,6 +239,7 @@ func TestTDDGateDoesNotCarryWithoutCommitsInHistory(t *testing.T) {
 // Two greens recorded before a single commit anchor to the same HEAD, so the
 // first commit after it cannot say which unit it holds: neither carries.
 func TestTDDGateDoesNotCarryUnitsSharingAnAnchor(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	e.record(2)
@@ -249,6 +256,7 @@ func TestTDDGateDoesNotCarryUnitsSharingAnAnchor(t *testing.T) {
 // A carried unit's file with a non-ASCII name, rewritten this round, still
 // counts as changed.
 func TestTDDGateDoesNotCarryUnitRewrittenWithNonASCIIName(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	e.record(1)
 	commitAt(t, e.dir, "é1", e.endSec())
@@ -267,6 +275,7 @@ func TestTDDGateDoesNotCarryUnitRewrittenWithNonASCIIName(t *testing.T) {
 // inherits its red/green pairs: unit 1 (render) and unit 2 (test) were done and
 // committed by the earlier agent, so only unit 3 is the fresh agent's.
 func TestTDDGateCarriesEarlierAgentRenderUnit(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	setProofUnits(t, e.s, "TASK-1",
 		items.Unit{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
