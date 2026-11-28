@@ -15,7 +15,13 @@ Walk the package unit by unit, commit by commit (`swarm-batching` "Reviewing a p
 ## Review order
 Borrow `superpowers:requesting-code-review`'s reviewer template and severity scale. Check, in this order:
 1. **Spec/acceptance compliance** — every bullet in the task's acceptance is actually covered by the diff.
-2. **Tests** — a test exists for each acceptance criterion, and would fail without the change. Read the coder's red evidence in the task's checkpoints (`swarm_read`) rather than taking the green run on faith; a test that was never actually red proves nothing.
+2. **Test value** (`swarm-testing`) — a test exists for each acceptance criterion and would fail without the change. Read the coder's red evidence in the task's checkpoints (`swarm_read`) rather than taking the green run on faith. Each of these is a `major` finding:
+   - a test that matches a never-write pattern: it reads source, Markdown, CSS or config as text, checks a constant against its own literals, pins class names or style values instead of a layout, asserts calls to a collaborator the repo owns, has no assertion on an outcome, is a scripted eval that writes its own answer, or copies a near-identical test instead of extending the table;
+   - a red entry with no `cmd`, or whose `note` shows no quoted failure message: rerun it;
+   - a red that failed for a compile, import or typo reason rather than the missing behaviour;
+   - a `render` or `check` proof whose `proof_reason` doesn't hold (behaviour hiding in a unit declared `render` or `check`), or a `render` entry without screenshots or output at the committed sha;
+   - a wiring guard that fails on rewording, restyling or reformatting rather than real breakage;
+   - a test that was weakened, skipped, loosened or retried to get green.
 3. **Correctness** — does the code do what it claims, including edge cases the unit's steps imply.
 4. **Security** — injected input, secrets, auth, unsafe defaults.
 5. **Simplicity / YAGNI** — then run `ponytail-review` as your second lens, specifically hunting reinvented stdlib, unneeded dependencies, and speculative abstractions the ladder in `ponytail` would have skipped.
