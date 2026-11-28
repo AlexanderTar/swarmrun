@@ -27,6 +27,7 @@ func startedWorkflow(t *testing.T, s *Store, spec workflow.Spec) (orch Agent, ta
 }
 
 func TestStartWorkflowRefusesForeignAndUnknownItems(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -50,6 +51,7 @@ func TestStartWorkflowRefusesForeignAndUnknownItems(t *testing.T) {
 }
 
 func TestStartWorkflowStoryNeedsOwnedWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -70,6 +72,7 @@ func TestStartWorkflowStoryNeedsOwnedWorktree(t *testing.T) {
 }
 
 func TestResumeAndCancelRefuseWithoutLiveWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -90,6 +93,7 @@ func TestResumeAndCancelRefuseWithoutLiveWorkflow(t *testing.T) {
 }
 
 func TestResumeWorkflowRejectsUnknownDecision(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 1))
@@ -106,6 +110,7 @@ func TestResumeWorkflowRejectsUnknownDecision(t *testing.T) {
 }
 
 func TestCancelWorkflowFromEscalatedThenRefusesSecondCancel(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 1))
@@ -131,6 +136,7 @@ func TestCancelWorkflowFromEscalatedThenRefusesSecondCancel(t *testing.T) {
 }
 
 func TestStepForAgentFormatsRound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 2))
@@ -164,6 +170,7 @@ func TestStepForAgentFormatsRound(t *testing.T) {
 }
 
 func TestAppendWorkflowContextAndDeliverNote(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -201,6 +208,7 @@ func TestAppendWorkflowContextAndDeliverNote(t *testing.T) {
 }
 
 func TestBriefWorktreesResolvesRepoAndMode(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -221,6 +229,7 @@ func TestBriefWorktreesResolvesRepoAndMode(t *testing.T) {
 // DB-error propagation out of these helpers is swept by TestFaultSweepStartWorkflow
 // and its siblings; what is left here is what the helpers answer.
 func TestWorkflowOwnershipSkipsReadOnlyAndUnknownWorktrees(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, _, wtID, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
 
@@ -240,6 +249,7 @@ func TestWorkflowOwnershipSkipsReadOnlyAndUnknownWorktrees(t *testing.T) {
 }
 
 func TestEngineSpecHelpersRefuseMissingPieces(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -278,6 +288,7 @@ func TestEngineSpecHelpersRefuseMissingPieces(t *testing.T) {
 }
 
 func TestAdvanceRefusesBrokenWorkflowState(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, taskKey, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -297,6 +308,7 @@ func TestAdvanceRefusesBrokenWorkflowState(t *testing.T) {
 }
 
 func TestApplySucceedAndEscalateAreNoOpsOnceWorkflowResolved(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -329,6 +341,7 @@ func TestApplySucceedAndEscalateAreNoOpsOnceWorkflowResolved(t *testing.T) {
 }
 
 func TestHealStrandedActiveRunIgnoresPreStartCompletedSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -346,6 +359,7 @@ func TestHealStrandedActiveRunIgnoresPreStartCompletedSession(t *testing.T) {
 }
 
 func TestStepBriefCarriesDesignArtifactsAndRefusesUnknownStep(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -399,6 +413,7 @@ func TestStepBriefCarriesDesignArtifactsAndRefusesUnknownStep(t *testing.T) {
 }
 
 func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -464,6 +479,7 @@ func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
 }
 
 func TestRunAgentIDAtFindsTheAgentOfARound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -478,6 +494,7 @@ func TestRunAgentIDAtFindsTheAgentOfARound(t *testing.T) {
 }
 
 func TestCloseSessionForRetryEndsTheLiveSessionOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, _ := startedWorkflow(t, s, buildReviewSpec(t))
@@ -500,6 +517,7 @@ func TestCloseSessionForRetryEndsTheLiveSessionOnce(t *testing.T) {
 }
 
 func TestRenderFindingsAndLastFindings(t *testing.T) {
+	t.Parallel()
 	if got := renderFindings(nil); !strings.Contains(got, "Changes requested") {
 		t.Fatalf("empty findings = %q", got)
 	}
@@ -524,6 +542,7 @@ func TestRenderFindingsAndLastFindings(t *testing.T) {
 }
 
 func TestRunViewsCarryAVerdictOnlyWhereOneIsSet(t *testing.T) {
+	t.Parallel()
 	views := runViews([]wfRunRow{{StepID: "build", Round: 1, Role: "coder", AgentID: "a", State: "done", Verdict: "pass"},
 		{StepID: "review", Round: 1, Role: "reviewer", State: "done"}})
 	if views[0]["step"] != "build" || views[0]["state"] != "done" || views[0]["verdict"] != "pass" {
@@ -538,6 +557,7 @@ func TestRunViewsCarryAVerdictOnlyWhereOneIsSet(t *testing.T) {
 }
 
 func TestOnStoryReadyForReviewRelayRules(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

@@ -24,6 +24,7 @@ func mkWorkDir(t *testing.T, s *Store, name string) string {
 func exists(p string) bool { _, err := os.Lstat(p); return err == nil }
 
 func TestReclaimWorkDirsRemovesFinishedAgentPastGrace(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "owner_a", ep.ID, "")
@@ -43,6 +44,7 @@ func TestReclaimWorkDirsRemovesFinishedAgentPastGrace(t *testing.T) {
 }
 
 func TestReclaimWorkDirsKeepsLiveSessionWithinGraceAndSymlink(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	for _, id := range []string{"live", "fresh", "linked"} {
@@ -84,6 +86,7 @@ func TestReclaimWorkDirsKeepsLiveSessionWithinGraceAndSymlink(t *testing.T) {
 }
 
 func TestReclaimWorkDirsDryRunDeletesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "owner_a", ep.ID, "")
@@ -100,6 +103,7 @@ func TestReclaimWorkDirsDryRunDeletesNothing(t *testing.T) {
 }
 
 func TestReclaimWorkDirsRemovesOldOrphansKeepsFreshOnes(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	old := mkWorkDir(t, s, "ghost_old")
 	// dirs' mtimes come from the real clock; age the old one explicitly.
@@ -136,6 +140,7 @@ func seedCwdSession(t *testing.T, s *Store, id, agentID string, state SessionSta
 }
 
 func TestReclaimWorkDirsKeepsRenamedRunningAgentCwd(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "auto-clean-swarm-work", ep.ID, "")
@@ -154,6 +159,7 @@ func TestReclaimWorkDirsKeepsRenamedRunningAgentCwd(t *testing.T) {
 }
 
 func TestReclaimWorkDirsKeepsNonFinishedAgentCwdWithoutLiveSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "renamed", ep.ID, "") // state 'active'
@@ -168,6 +174,7 @@ func TestReclaimWorkDirsKeepsNonFinishedAgentCwdWithoutLiveSession(t *testing.T)
 }
 
 func TestReclaimWorkDirsRemovesFinishedAgentOldSessionCwd(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "renamed", ep.ID, "")
@@ -184,6 +191,7 @@ func TestReclaimWorkDirsRemovesFinishedAgentOldSessionCwd(t *testing.T) {
 }
 
 func TestReclaimWorkDirsRefusesSymlinkedRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	outside := t.TempDir()
 	victim := filepath.Join(outside, "victim")

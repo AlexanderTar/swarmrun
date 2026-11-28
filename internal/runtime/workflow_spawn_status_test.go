@@ -10,6 +10,7 @@ import (
 // A workflow task stays Ready until its first step's agent accepts; the engine's
 // own spawn-time attempt to move it used to be denied and logged as "stays put".
 func TestWorkflowSpawnDoesNotLogADeniedMoveToInProgress(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	var logs []string

@@ -39,6 +39,7 @@ func newestBuildAgent(t *testing.T, s *Store, wfID string) string {
 // builder whose session already finished: it gets a fresh agent, so current
 // role overrides and settings apply.
 func TestResumeRetryAfterExhaustedRoundsSpawnsFreshAgentForFinishedBuilder(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, wfID, builderID := exhaustedFixture(t)
 	ctx := context.Background()
 	ses, err := s.LatestSession(ctx, builderID)
@@ -87,6 +88,7 @@ func TestResumeRetryAfterExhaustedRoundsSpawnsFreshAgentForFinishedBuilder(t *te
 
 // A builder whose session is still live keeps it across the same resume.
 func TestResumeRetryAfterExhaustedRoundsKeepsLiveBuilder(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, wfID, builderID := exhaustedFixture(t)
 	ctx := context.Background()
 	if _, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: taskKey, Decision: "retry", Note: "one more"}); err != nil {
