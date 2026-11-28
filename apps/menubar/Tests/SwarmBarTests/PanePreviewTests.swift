@@ -131,52 +131,27 @@ final class PanePreviewModelTests: XCTestCase {
 
     // MARK: - error mapping (decision 9's table)
 
-    func testDaemonErrorUnreachableShowsDaemonUnavailable() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .unreachable
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed(DaemonError.unreachable.message))
-    }
-
     func testDisconnectedShowsDaemonUnavailableEvenWithoutAThrownError() async {
         let mock = MockDaemonClient()
         let status = await statusAfterOneCapture(client: mock, connected: { false })
         XCTAssertEqual(status, .failed(DaemonError.unreachable.message))
     }
 
-    func testTimedOutShowsThePaneSlowCopy() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .timedOut
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed(Copy.paneSlow))
-    }
-
-    func test404ShowsUnknownAgentCopy() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .api(status: 404, code: "not_found", message: "No agent named agent-1.")
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed(Copy.paneUnknownAgent))
-    }
-
-    func test409ShowsNoSessionCopy() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .api(status: 409, code: "conflict", message: "That agent has no session.")
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed(Copy.paneNoSession))
-    }
-
-    func test502TmuxUnreachableShowsCantReachTmuxCopy() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .api(status: 502, code: "tmux_unreachable", message: "Can't reach tmux.")
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed(Copy.paneTmuxUnreachable))
-    }
-
-    func testAnyOtherAPIErrorShowsTheDaemonsOwnMessage() async {
-        let mock = MockDaemonClient()
-        mock.failNext = .api(status: 500, code: "internal", message: "Something went wrong.")
-        let status = await statusAfterOneCapture(client: mock)
-        XCTAssertEqual(status, .failed("Something went wrong."))
+    func testEachDaemonErrorShowsItsOwnMessage() async {
+        let table: [(DaemonError, String)] = [
+            (.unreachable, "Daemon unavailable."),
+            (.timedOut, "The pane didn't answer in time."),
+            (.api(status: 404, code: "not_found", message: "No agent named agent-1."), "That agent is gone."),
+            (.api(status: 409, code: "conflict", message: "That agent has no session."), "No session yet."),
+            (.api(status: 502, code: "tmux_unreachable", message: "Can't reach tmux."), "Can't reach tmux."),
+            (.api(status: 500, code: "internal", message: "Something went wrong."), "Something went wrong."),
+        ]
+        for (error, message) in table {
+            let mock = MockDaemonClient()
+            mock.failNext = error
+            let status = await statusAfterOneCapture(client: mock)
+            XCTAssertEqual(status, .failed(message), "\(error)")
+        }
     }
 
     func testCancellationErrorDropsSilentlyWithoutOverwritingStatus() async {

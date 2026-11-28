@@ -72,11 +72,7 @@ final class BoardHandoffTests: XCTestCase {
     func testTitleAndDetail() {
         let rows = BoardHandoffRules.rows(client.boardItemList, agents: state.agents)
         XCTAssertEqual(BoardHandoffRules.title(rows[1]), "EPIC-12 · Authentication")
-        let o = rows[1].orchestrator!
-        let entry = CatalogRules.entry(catalog, o.kind)
-        let parts = [o.name, CatalogRules.modelLabel(entry, o.model), CatalogRules.previewEffortLabel(entry, o.model, o.effort),
-                     AgentTree.handoffStatus(o) ?? DisplayState(o).label ?? Copy.runningLabel].compactMap { $0 }
-        XCTAssertEqual(BoardHandoffRules.detail(rows[1], catalog: catalog), parts.joined(separator: " · "))
+        XCTAssertEqual(BoardHandoffRules.detail(rows[1], catalog: catalog), "auth-epic-orchestrator · Opus 5 (latest) · High · Running")
         XCTAssertEqual(BoardHandoffRules.detail(rows[2], catalog: catalog), "Bug · Ready")
         XCTAssertEqual(BoardHandoffRules.detail(rows[3], catalog: catalog), "Chore · Ready")
     }

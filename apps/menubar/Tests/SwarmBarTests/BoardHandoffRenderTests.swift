@@ -542,26 +542,84 @@ final class BoardHandoffRenderTests: XCTestCase {
     }
 }
 
-/// Offscreen SwiftUI buttons expose no measurable NSButton or accessibility frame, so the contract is pinned at
-/// source level: footer action buttons stay plain native buttons (equal size); real-window screencaptures
-/// verify the rendered result.
+/// Offscreen SwiftUI buttons expose no NSButton or accessibility frame, so the footer is measured in the
+/// rendered pixels. The default action is the accent-filled button at the right edge and Cancel is the chrome
+/// just left of it. Native bordered buttons draw at one height; a custom style on either (plain, glass,
+/// prominent) changes its height or fills it with the accent colour.
+@MainActor
 final class DialogFooterButtonTests: XCTestCase {
-    private func footer(_ file: String) throws -> String {
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/SwarmBarUI/\(file)")
-        let src = try String(contentsOf: url, encoding: .utf8)
-        let start = try XCTUnwrap(src.range(of: "Button(Copy.cancel, action: onCancel)"))
-        let end = try XCTUnwrap(src.range(of: ".padding(.horizontal, 22)", range: start.upperBound..<src.endIndex))
-        return String(src[start.lowerBound..<end.lowerBound])
+    private struct PixelBox {
+        var minX = Int.max, minY = Int.max, maxX = Int.min, maxY = Int.min
+        var isEmpty: Bool { minX > maxX }
+        var height: Int { isEmpty ? 0 : maxY - minY + 1 }
+        mutating func add(_ x: Int, _ y: Int) { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
     }
 
-    func testFooterActionButtonsCarryNoCustomStyle() throws {
-        for file in ["NewOrchestratorView.swift", "BoardHandoffView.swift"] {
-            let f = try footer(file)
-            for banned in ["glassButtons", "prominentDefaultAction", "buttonStyle"] {
-                XCTAssertFalse(f.contains(banned), "\(file) footer must use native buttons, found \(banned)")
-            }
-            XCTAssertTrue(f.contains(".keyboardShortcut(.cancelAction)") && f.contains(".keyboardShortcut(.defaultAction)"), file)
+    private struct Footer {
+        var primary: PixelBox
+        var cancel: PixelBox
+        var cancelHasAccent: Bool
+    }
+
+    private func measureFooter(_ bitmap: NSBitmapImageRep) throws -> Footer {
+        let data = try XCTUnwrap(bitmap.bitmapData)
+        let bytesPerPixel = bitmap.bitsPerPixel / 8, bytesPerRow = bitmap.bytesPerRow
+        func px(_ x: Int, _ y: Int) -> (r: Int, g: Int, b: Int) {
+            let o = y * bytesPerRow + x * bytesPerPixel
+            return (Int(data[o]), Int(data[o + 1]), Int(data[o + 2]))
         }
+        func accent(_ c: (r: Int, g: Int, b: Int)) -> Bool {
+            let hi = max(c.r, c.g, c.b), lo = min(c.r, c.g, c.b)
+            return hi > 130 && (hi - lo) * 2 > hi
+        }
+        var primary = PixelBox()
+        for y in 0..<bitmap.pixelsHigh {
+            for x in (bitmap.pixelsWide * 6 / 10)..<bitmap.pixelsWide where accent(px(x, y)) { primary.add(x, y) }
+        }
+        XCTAssertFalse(primary.isEmpty, "an accent-filled default button at the footer's right edge")
+        guard !primary.isEmpty else { return Footer(primary: primary, cancel: PixelBox(), cancelHasAccent: false) }
+        let gap = px(primary.minX - 6, (primary.minY + primary.maxY) / 2)
+        var cancel = PixelBox()
+        var cancelHasAccent = false
+        for y in max(0, primary.minY - 8)...min(bitmap.pixelsHigh - 1, primary.maxY + 8) {
+            for x in max(0, primary.minX - 300)..<(primary.minX - 3) {
+                let c = px(x, y)
+                if abs(c.r - gap.r) > 12 || abs(c.g - gap.g) > 12 || abs(c.b - gap.b) > 12 { cancel.add(x, y) }
+                if accent(c) { cancelHasAccent = true }
+            }
+        }
+        return Footer(primary: primary, cancel: cancel, cancelHasAccent: cancelHasAccent)
+    }
+
+    private func assertNativeFooter(_ bitmap: NSBitmapImageRep, _ name: String) throws {
+        let footer = try measureFooter(bitmap)
+        XCTAssertFalse(footer.cancel.isEmpty, "\(name): Cancel draws chrome beside the default button")
+        XCTAssertGreaterThanOrEqual(footer.primary.height, 40, "\(name): default button is a regular-size bordered button (2x pixels)")
+        XCTAssertEqual(Double(footer.cancel.height), Double(footer.primary.height), accuracy: 2,
+                       "\(name): Cancel and the default button draw at one height")
+        XCTAssertFalse(footer.cancelHasAccent, "\(name): only the default action carries the accent fill")
+    }
+
+    func testBoardHandoffFooterButtonsRenderAsEqualNativeButtons() async throws {
+        let client = try MockDaemonClient(fixtures: Fixture.dir)
+        let model = makeAppModel(client)
+        await model.refresh()
+        let form = model.makeBoardHandoffForm()
+        await form.load()
+        form.selectedKey = "EPIC-12"
+        form.request = "read this"
+        let (_, bitmap) = try ocrCapture(BoardHandoffView(form: form, onDone: {}, onCancel: {}), size: CGSize(width: 820, height: 700))
+        try assertNativeFooter(bitmap, "board handoff")
+    }
+
+    func testNewOrchestratorFooterButtonsRenderAsEqualNativeButtons() async throws {
+        let client = try MockDaemonClient(fixtures: Fixture.dir)
+        let model = makeAppModel(client)
+        await model.refresh()
+        let form = model.makeNewOrchestratorForm()
+        await form.load()
+        form.name = "x"
+        let (_, bitmap) = try ocrCapture(NewOrchestratorView(form: form, onStarted: { _ in }, onCancel: {}), size: CGSize(width: 820, height: 800))
+        try assertNativeFooter(bitmap, "new orchestrator")
     }
 }
