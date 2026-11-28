@@ -50,7 +50,7 @@ func TestAgentsRemovesTheV1IntegrationsBeforeWritingTheNewOnes(t *testing.T) {
 		"claude mcp remove swarm -s user":                                                                      {},
 		"claude mcp add swarm -s user -- " + c.Bin + " mcp":                                                    {},
 		"claude plugin marketplace list":                                                                       {Out: install.MarketplaceName},
-		"claude plugin list --json":                                                                            {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                                                                            {Out: `[]`},
 		"claude plugin install superpowers@superpowers-marketplace --scope user -y":                            {Out: "ok"},
 		"claude plugin install elements-of-style@superpowers-marketplace --scope user -y":                      {Out: "ok"},
 		"claude plugin install episodic-memory@superpowers-marketplace --scope user -y":                        {Out: "ok"},
@@ -144,7 +144,7 @@ func TestAgentsReportsPluginFailuresWithoutFailing(t *testing.T) {
 		"claude mcp remove swarm -s user":                   {},
 		"claude mcp add swarm -s user -- " + c.Bin + " mcp": {},
 		"claude plugin marketplace list":                    {Out: install.MarketplaceName},
-		"claude plugin list --json":                         {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                         {Out: `[]`},
 	}} // every install command is missing → every one fails
 	out := &bytes.Buffer{}
 	o := agentsOpts(t, c, f, install.KindClaude)
@@ -162,7 +162,7 @@ func TestAgentsWithPluginsOnlyWritesNoConfiguration(t *testing.T) {
 	c := fakeHome(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
 		"claude plugin marketplace list": {Out: install.MarketplaceName},
-		"claude plugin list --json":      {Out: `{"plugins":[]}`},
+		"claude plugin list --json":      {Out: `[]`},
 	}}
 	o := agentsOpts(t, c, f, install.KindClaude)
 	o.PluginsOnly = true
@@ -321,7 +321,7 @@ func TestAgentsReportsAGraphifyFailureWithoutFailing(t *testing.T) {
 		"claude mcp remove swarm -s user":                   {},
 		"claude mcp add swarm -s user -- " + c.Bin + " mcp": {},
 		"claude plugin marketplace list":                    {Out: install.MarketplaceName},
-		"claude plugin list --json":                         {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                         {Out: `[]`},
 		"graphify --version":                                {Err: errors.New("not found")},
 		"uv tool install graphifyy==0.9.71":                 {Out: "error: boom\nmore", Err: errors.New("exit status 1")},
 	}}

@@ -21,7 +21,7 @@ func TestAgentsDisablesTheClaudePluginsItInstalledInGrok(t *testing.T) {
 		"claude mcp remove swarm -s user":                   {},
 		"claude mcp add swarm -s user -- " + c.Bin + " mcp": {},
 		"claude plugin marketplace list":                    {Out: install.MarketplaceName},
-		"claude plugin list --json":                         {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                         {Out: `[]`},
 	}
 	for _, name := range []string{"superpowers", "elements-of-style", "episodic-memory", "superpowers-chrome", "superpowers-lab",
 		"superpowers-developing-for-claude-code", "claude-session-driver", "double-shot-latte", "private-journal-mcp", "brand-new-plugin"} {

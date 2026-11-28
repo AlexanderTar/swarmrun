@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -87,7 +88,7 @@ func TestSyncRunsTheExactPerAgentCommands(t *testing.T) {
 		"claude plugin marketplace list":                                            {Out: "no marketplaces\n"},
 		"claude plugin marketplace add obra/superpowers-marketplace":                {Out: "added"},
 		"claude plugin install superpowers@superpowers-marketplace --scope user -y": {Out: "ok"},
-		"claude plugin list --json":                                                 {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                                                 {Out: `[]`},
 	}}
 	var log bytes.Buffer
 	p := install.Plugins{Cfg: c, Run: f.Runner(), HTTP: srv.Client(), MarketplaceURL: srv.URL, Log: &log}
@@ -120,6 +121,40 @@ func TestSyncRunsTheExactPerAgentCommands(t *testing.T) {
 	}
 	if log.Len() == 0 {
 		t.Error("nothing was written to the install log (§12.4)")
+	}
+}
+
+// `claude plugin list --json` prints a bare array of {id: "name@marketplace",
+// version, ...}; testdata/claude-plugin-list.json is a real capture (paths
+// stripped) that lists superpowers 6.3.0. An installed plugin must be updated,
+// never "installed" again, which is a no-op that leaves it on the old version.
+func TestSyncUpdatesAClaudePluginThatTheRealPluginListShowsAsInstalled(t *testing.T) {
+	c := fakeHome(t)
+	srv := marketplaceServer(t)
+	list, err := os.ReadFile("testdata/claude-plugin-list.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &execx.Fake{Responses: map[string]execx.Result{
+		"claude plugin marketplace list":                                            {Out: "superpowers-marketplace\n"},
+		"claude plugin list --json":                                                 {Out: string(list)},
+		"claude plugin update superpowers@superpowers-marketplace":                  {Out: "ok"},
+		"claude plugin update elements-of-style@superpowers-marketplace":            {Out: "ok"},
+		"claude plugin install superpowers@superpowers-marketplace --scope user -y": {Err: errors.New("must not run: superpowers is installed")},
+	}}
+	p := install.Plugins{Cfg: c, Run: f.Runner(), HTTP: srv.Client(), MarketplaceURL: srv.URL, Log: &bytes.Buffer{}}
+	got := p.Sync(context.Background(), []install.Kind{install.KindClaude})
+	var sp *install.PluginResult
+	for i := range got {
+		if got[i].Plugin == "superpowers" {
+			sp = &got[i]
+		}
+	}
+	if sp == nil || sp.Action != "update" || sp.Err != nil {
+		t.Fatalf("superpowers result = %+v, want a successful update; calls = %v", sp, f.Calls())
+	}
+	if !slices.Contains(f.Calls(), "claude plugin update superpowers@superpowers-marketplace") {
+		t.Errorf("no update command for superpowers; calls = %v", f.Calls())
 	}
 }
 
@@ -233,9 +268,9 @@ func TestSyncSkipsSuperpowersWhenSuperpowersDevIsAlreadyInstalled(t *testing.T) 
 	c := fakeHome(t)
 	srv := marketplaceServer(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
-		"claude plugin marketplace list":            {Out: "superpowers-marketplace\n"},
-		"claude plugin list --json":                 {Out: `{"plugins":[{"name":"superpowers-dev"}]}`},
-		"claude plugin update elements-of-style -y": {Out: "ok"},
+		"claude plugin marketplace list":                                                  {Out: "superpowers-marketplace\n"},
+		"claude plugin list --json":                                                       {Out: `[{"id":"superpowers-dev@superpowers-marketplace","version":"1.0.0"}]`},
+		"claude plugin update elements-of-style@superpowers-marketplace":                  {Out: "ok"},
 		"claude plugin install elements-of-style@superpowers-marketplace --scope user -y": {Out: "ok"},
 	}}
 	p := install.Plugins{Cfg: c, Run: f.Runner(), HTTP: srv.Client(), MarketplaceURL: srv.URL, Log: &bytes.Buffer{}}
@@ -318,7 +353,7 @@ func TestSyncKeepsGoingAfterAFailureAndReportsIt(t *testing.T) {
 	srv := marketplaceServer(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
 		"claude plugin marketplace list": {Out: "superpowers-marketplace"},
-		"claude plugin list --json":      {Out: `{"plugins":[]}`},
+		"claude plugin list --json":      {Out: `[]`},
 		"claude plugin install superpowers@superpowers-marketplace --scope user -y":       {Err: os.ErrPermission},
 		"claude plugin install elements-of-style@superpowers-marketplace --scope user -y": {Out: "ok"},
 	}}

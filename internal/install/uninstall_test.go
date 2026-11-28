@@ -26,7 +26,7 @@ func TestUninstallRemovesSwarmsOwnEntriesAndKeepsEverythingElse(t *testing.T) {
 		"claude mcp add swarm -s user -- " + c.Bin + " mcp":         {},
 		"agy plugin list":                                           {Out: `{"imports":[]}`},
 		"claude plugin marketplace list":                            {Out: install.MarketplaceName},
-		"claude plugin list --json":                                 {Out: `{"plugins":[]}`},
+		"claude plugin list --json":                                 {Out: `[]`},
 		"codex plugin marketplace add obra/superpowers-marketplace": {},
 		"codex plugin list":                                         {Out: ""},
 		"cursor-agent plugin marketplace add https://github.com/obra/superpowers-marketplace": {},

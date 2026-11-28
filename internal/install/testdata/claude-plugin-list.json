@@ -1,0 +1,274 @@
+[
+  {
+    "id": "claude-code-setup@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:32.533Z",
+    "lastUpdated": "2026-08-22T09:29:32.533Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "claude-session-driver@superpowers-marketplace",
+    "version": "4.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:25.651Z",
+    "lastUpdated": "2026-09-19T10:57:25.651Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "code-review@claude-plugins-official",
+    "version": "41f619d61b99",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:28.851Z",
+    "lastUpdated": "2026-10-27T00:48:45.944Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "code-simplifier@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:28.930Z",
+    "lastUpdated": "2026-08-22T09:29:28.930Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "commit-commands@claude-plugins-official",
+    "version": "41f619d61b99",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:32.562Z",
+    "lastUpdated": "2026-10-27T00:48:45.946Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "context7@claude-plugins-official",
+    "version": "41f619d61b99",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:28.891Z",
+    "lastUpdated": "2026-10-27T00:48:45.930Z",
+    "mcpServers": {
+      "context7": {
+        "type": "http",
+        "url": "https://mcp.context7.com/mcp?client=claude-code-plugin"
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "double-shot-latte@superpowers-marketplace",
+    "version": "1.2.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:58:33.197Z",
+    "lastUpdated": "2026-09-19T10:58:33.197Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "elements-of-style@superpowers-marketplace",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:14.584Z",
+    "lastUpdated": "2026-09-19T10:57:14.584Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "episodic-memory@superpowers-marketplace",
+    "version": "1.6.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:17.624Z",
+    "lastUpdated": "2026-09-19T10:57:17.624Z",
+    "mcpServers": {
+      "episodic-memory": {
+        "command": "node",
+        "args": [
+          "${CLAUDE_PLUGIN_ROOT}/cli/mcp-server-wrapper.js"
+        ],
+        "env": {}
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "github@claude-plugins-official",
+    "version": "41f619d61b99",
+    "scope": "user",
+    "enabled": false,
+    "installedAt": "2026-08-22T09:29:28.970Z",
+    "lastUpdated": "2026-10-27T00:48:45.927Z",
+    "mcpServers": {
+      "github": {
+        "type": "http",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "headers": {
+          "Authorization": "Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}"
+        }
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "i-have-adhd@i-have-adhd",
+    "version": "0.3.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T09:17:59.982Z",
+    "lastUpdated": "2026-09-19T09:17:59.982Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "neon@claude-plugins-official",
+    "version": "2.0.1",
+    "scope": "user",
+    "enabled": false,
+    "installedAt": "2026-08-22T09:29:40.155Z",
+    "lastUpdated": "2026-09-22T18:04:19.621Z",
+    "mcpServers": {
+      "neon": {
+        "type": "http",
+        "url": "https://mcp.neon.tech/mcp"
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "ponytail@ponytail",
+    "version": "4.9.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-01T10:18:06.282Z",
+    "lastUpdated": "2026-09-01T10:18:06.282Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "pr-review-toolkit@claude-plugins-official",
+    "version": "41f619d61b99",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:32.607Z",
+    "lastUpdated": "2026-10-27T00:48:45.949Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "private-journal-mcp@superpowers-marketplace",
+    "version": "2.0.1",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:28.176Z",
+    "lastUpdated": "2026-09-19T10:57:28.176Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "revenuecat@claude-plugins-official",
+    "version": "2.3.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:43.339Z",
+    "lastUpdated": "2026-09-22T18:04:16.561Z",
+    "mcpServers": {
+      "RevenueCat": {
+        "type": "http",
+        "url": "https://mcp.revenuecat.ai/mcp"
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers-chrome@superpowers-marketplace",
+    "version": "3.0.5",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:10.130Z",
+    "lastUpdated": "2026-09-19T10:57:10.130Z",
+    "mcpServers": {
+      "chrome": {
+        "command": "node",
+        "args": [
+          "${CLAUDE_PLUGIN_ROOT}/mcp/dist/index.js"
+        ]
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers-developing-for-claude-code@superpowers-marketplace",
+    "version": "0.3.1",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:22.843Z",
+    "lastUpdated": "2026-09-19T10:57:22.843Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers-lab@superpowers-marketplace",
+    "version": "0.5.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T10:57:20.018Z",
+    "lastUpdated": "2026-09-19T10:57:20.018Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers@superpowers-marketplace",
+    "version": "6.3.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:25:47.860Z",
+    "lastUpdated": "2026-08-22T09:25:47.860Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "typesafe@typesafe-ai",
+    "version": "0.5.7",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-09-19T11:11:16.282Z",
+    "lastUpdated": "2026-09-19T11:11:16.282Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "typescript-lsp@claude-plugins-official",
+    "version": "1.0.0",
+    "scope": "user",
+    "enabled": true,
+    "installedAt": "2026-08-22T09:29:32.501Z",
+    "lastUpdated": "2026-08-22T09:29:32.501Z",
+    "projectEnabled": false
+  },
+  {
+    "id": "vercel@claude-plugins-official",
+    "version": "0.50.0",
+    "scope": "user",
+    "enabled": false,
+    "installedAt": "2026-08-22T09:29:32.468Z",
+    "lastUpdated": "2026-09-22T18:04:17.255Z",
+    "mcpServers": {
+      "vercel": {
+        "type": "http",
+        "url": "https://mcp.vercel.com"
+      }
+    },
+    "projectEnabled": false
+  },
+  {
+    "id": "superpowers@synced",
+    "version": "unknown",
+    "scope": "synced",
+    "enabled": true,
+    "notes": [
+      "\"superpowers@synced\" from claude.ai not loaded \u2014 \"superpowers@superpowers-marketplace\" on this machine has the same name and takes precedence"
+    ],
+    "noteDetails": [
+      {
+        "type": "synced-plugin-shadowed",
+        "related": "superpowers@superpowers-marketplace"
+      }
+    ]
+  }
+]

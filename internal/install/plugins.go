@@ -208,12 +208,11 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		var f struct {
-			Plugins []struct{ Name string } `json:"plugins"`
-		}
-		if json.Unmarshal(out, &f) == nil {
-			for _, pl := range f.Plugins {
-				have[pl.Name] = true
+		// A bare array of {id: "name@marketplace", version, ...}.
+		var list []struct{ ID string }
+		if json.Unmarshal(out, &list) == nil {
+			for _, pl := range list {
+				have[strings.SplitN(pl.ID, "@", 2)[0]] = true
 			}
 		}
 	case KindCodex:
@@ -321,7 +320,7 @@ func (p Plugins) apply(ctx context.Context, k Kind, m MarketplacePlugin, action 
 	switch k {
 	case KindClaude:
 		if action == "update" {
-			_, err := p.run(ctx, "claude", "plugin", "update", m.Name, "-y")
+			_, err := p.run(ctx, "claude", "plugin", "update", m.Name+"@"+MarketplaceName)
 			return err
 		}
 		_, err := p.run(ctx, "claude", "plugin", "install", m.Name+"@"+MarketplaceName, "--scope", "user", "-y")
