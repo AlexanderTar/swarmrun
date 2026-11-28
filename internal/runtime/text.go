@@ -264,17 +264,17 @@ func RoleSkills(role Role, itemType items.Type) []string {
 		}
 		return []string{"swarm", "swarm-orchestrator", "swarm-workflows", "swarm-batching"}
 	case RoleCoder:
-		return []string{"swarm", "swarm-coder"}
+		return []string{"swarm", "swarm-coder", "swarm-testing"}
 	case RoleReviewer:
-		return []string{"swarm", "swarm-reviewer"}
+		return []string{"swarm", "swarm-reviewer", "swarm-testing"}
 	case RoleUIReviewer:
-		return []string{"swarm", "swarm-ui-reviewer"}
+		return []string{"swarm", "swarm-ui-reviewer", "swarm-testing"}
 	case RoleDesigner:
 		return []string{"swarm", "swarm-designer"}
 	case RoleDebugger:
-		return []string{"swarm", "swarm-debugger"}
+		return []string{"swarm", "swarm-debugger", "swarm-testing"}
 	case RoleMechanical:
-		return []string{"swarm", "swarm-mechanical"}
+		return []string{"swarm", "swarm-mechanical", "swarm-testing"}
 	case RoleResearcher:
 		return []string{"swarm", "swarm-researcher"}
 	}

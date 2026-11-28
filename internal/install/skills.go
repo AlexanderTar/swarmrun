@@ -491,8 +491,13 @@ func LinkSkills(root, skillsHome string, mode LinkMode) (skipped []string, err e
 	return skipped, err
 }
 
+// testingRoles are the roles that write, fix or judge tests, so they also get
+// swarm-testing. A designer or a researcher writes none.
+var testingRoles = map[string]bool{"coder": true, "reviewer": true, "ui_reviewer": true, "debugger": true, "mechanical": true}
+
 // SwarmSkillsFor is the swarm-* skills an agent of role needs: "swarm" plus
-// "swarm-<role>" (underscores become dashes) for a worker, every swarm-* skill
+// "swarm-<role>" (underscores become dashes) for a worker, plus
+// "swarm-testing" for a testingRoles role, every swarm-* skill
 // for an orchestrator, and also for an empty role, where nothing is known to
 // trim. Names the registry lacks are dropped.
 func SwarmSkillsFor(role string) []string {
@@ -501,7 +506,8 @@ func SwarmSkillsFor(role string) []string {
 		if !isSwarmSkill(n) {
 			continue
 		}
-		if role == "" || role == "orchestrator" || n == "swarm" || n == "swarm-"+strings.ReplaceAll(role, "_", "-") {
+		if role == "" || role == "orchestrator" || n == "swarm" || n == "swarm-"+strings.ReplaceAll(role, "_", "-") ||
+			(n == "swarm-testing" && testingRoles[role]) {
 			out = append(out, n)
 		}
 	}

@@ -95,12 +95,12 @@ func TestKickoffNamesRoleSkill(t *testing.T) {
 	}{
 		{RoleOrchestrator, items.Epic, []string{"swarm", "swarm-orchestrator", "swarm-workflows", "swarm-batching"}},
 		{RoleOrchestrator, items.Spike, []string{"swarm", "swarm-spike", "swarm-workflows", "swarm-batching"}},
-		{RoleCoder, items.Task, []string{"swarm", "swarm-coder"}},
-		{RoleReviewer, items.Task, []string{"swarm", "swarm-reviewer"}},
-		{RoleUIReviewer, items.Task, []string{"swarm", "swarm-ui-reviewer"}},
+		{RoleCoder, items.Task, []string{"swarm", "swarm-coder", "swarm-testing"}},
+		{RoleReviewer, items.Task, []string{"swarm", "swarm-reviewer", "swarm-testing"}},
+		{RoleUIReviewer, items.Task, []string{"swarm", "swarm-ui-reviewer", "swarm-testing"}},
 		{RoleDesigner, items.Task, []string{"swarm", "swarm-designer"}},
-		{RoleDebugger, items.Task, []string{"swarm", "swarm-debugger"}},
-		{RoleMechanical, items.Task, []string{"swarm", "swarm-mechanical"}},
+		{RoleDebugger, items.Task, []string{"swarm", "swarm-debugger", "swarm-testing"}},
+		{RoleMechanical, items.Task, []string{"swarm", "swarm-mechanical", "swarm-testing"}},
 		{RoleResearcher, items.Task, []string{"swarm", "swarm-researcher"}},
 	}
 	for _, tc := range cases {
@@ -475,5 +475,20 @@ func TestInboxWithoutTrailerEndsWithTheSyncPointerWhenTruncated(t *testing.T) {
 	}
 	if !strings.Contains(InboxWith(items, 0, "s3-fix-a", "TASK-42", true), inboxTrailer) {
 		t.Error("trailer missing though trailer=true")
+	}
+}
+
+// Every role that writes or judges tests is told, in its rendered kickoff, to
+// follow swarm-testing; a designer or researcher is not.
+func TestKickoffNamesSwarmTestingForTestingRolesOnly(t *testing.T) {
+	for _, role := range []Role{RoleCoder, RoleReviewer, RoleUIReviewer, RoleDebugger, RoleMechanical} {
+		if k := Kickoff("a", role, items.Task, "KEY-1", "t"); !strings.Contains(k, "`swarm-testing`") {
+			t.Errorf("kickoff for %s does not name swarm-testing: %q", role, k)
+		}
+	}
+	for _, role := range []Role{RoleDesigner, RoleResearcher} {
+		if k := Kickoff("a", role, items.Task, "KEY-1", "t"); strings.Contains(k, "swarm-testing") {
+			t.Errorf("kickoff for %s names swarm-testing: %q", role, k)
+		}
 	}
 }

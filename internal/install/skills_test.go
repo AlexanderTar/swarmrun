@@ -1185,10 +1185,10 @@ func TestSwarmSkillsFor(t *testing.T) {
 		}
 		return true
 	}
-	if got := install.SwarmSkillsFor("coder"); !eq(got, []string{"swarm", "swarm-coder"}) {
+	if got := install.SwarmSkillsFor("coder"); !eq(got, []string{"swarm", "swarm-coder", "swarm-testing"}) {
 		t.Errorf("coder = %v", got)
 	}
-	if got := install.SwarmSkillsFor("ui_reviewer"); !eq(got, []string{"swarm", "swarm-ui-reviewer"}) {
+	if got := install.SwarmSkillsFor("ui_reviewer"); !eq(got, []string{"swarm", "swarm-testing", "swarm-ui-reviewer"}) {
 		t.Errorf("ui_reviewer = %v", got)
 	}
 	var all []string
@@ -1199,5 +1199,48 @@ func TestSwarmSkillsFor(t *testing.T) {
 	}
 	if got := install.SwarmSkillsFor("orchestrator"); !eq(got, all) {
 		t.Errorf("orchestrator = %v, want %v", got, all)
+	}
+}
+
+// Builders, reviewers and debuggers write or judge tests, so every one of
+// them gets swarm-testing linked into its skills root; a designer or a
+// researcher writes no tests and gets only "swarm" and its own role skill.
+func TestLinkSkillsForLinksSwarmTestingForTestingRolesOnly(t *testing.T) {
+	skillsHome := t.TempDir()
+	for _, name := range install.SkillNames() {
+		p := filepath.Join(skillsHome, name, "SKILL.md")
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, install.SkillBody(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linked := func(role string) []string {
+		root := t.TempDir()
+		if _, err := install.LinkSkillsFor(root, skillsHome, install.Symlink, role); err != nil {
+			t.Fatal(err)
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var swarm []string
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "swarm") {
+				swarm = append(swarm, e.Name())
+			}
+		}
+		return swarm
+	}
+	for _, role := range []string{"coder", "reviewer", "ui_reviewer", "debugger", "mechanical"} {
+		if got := linked(role); !slices.Contains(got, "swarm-testing") {
+			t.Errorf("%s skills root = %v, want swarm-testing linked", role, got)
+		}
+	}
+	for _, role := range []string{"designer", "researcher"} {
+		if got := linked(role); slices.Contains(got, "swarm-testing") {
+			t.Errorf("%s skills root = %v, must not link swarm-testing", role, got)
+		}
 	}
 }
