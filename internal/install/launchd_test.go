@@ -104,6 +104,7 @@ func TestInstallDryRunWritesNothing(t *testing.T) {
 }
 
 func TestInstallWritesPlistAndBootstraps(t *testing.T) {
+	noSleep(t)
 	c := testConfig(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
 		"launchctl bootout gui/501/dev.swarm.daemon":  {Err: errors.New("exit 3: no such process")},
