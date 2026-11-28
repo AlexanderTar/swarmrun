@@ -204,7 +204,7 @@ func TestFinishChatBlock(t *testing.T) {
 	}
 }
 
-func TestFinishNextStepDecisions(t *testing.T) {
+func TestNativePromptNextStepMapsEachOptionToItsDecision(t *testing.T) {
 	finishOpts := []string{"Create PR, auto-merge when checks pass", "Create PR, I'll merge it myself", "Request changes"}
 	got := NativePromptNextStep("req_A", finishOpts, []string{"auto_merge", "manual_merge", "request_changes"})
 	if !strings.HasPrefix(got, "Ask this now with your native question tool:") {
@@ -218,12 +218,18 @@ func TestFinishNextStepDecisions(t *testing.T) {
 	if ask := got[:strings.Index(got, "After the user answers")]; strings.Contains(ask, "auto_merge") || strings.Contains(ask, "manual_merge") {
 		t.Fatalf("codes listed beside the ask instruction: %s", ask)
 	}
+}
+
+func TestPromptDecisionsFollowTheRequestKind(t *testing.T) {
 	if d := PromptDecisions(KindAcceptEpic, NativePrompt{Options: []string{"Merge into main locally", "Request changes"}}); !reflect.DeepEqual(d, []string{"merge_locally", "request_changes"}) {
 		t.Fatalf("local decisions = %v", d)
 	}
 	if d := PromptDecisions(KindApprovePlan, NativePrompt{Options: approveOptions}); !reflect.DeepEqual(d, approvePair) {
 		t.Fatalf("plan decisions = %v", d)
 	}
+}
+
+func TestFinishDecisionForReadsTheOptionText(t *testing.T) {
 	for text, want := range map[string]string{
 		"Create PR, auto-merge when checks pass":            "auto_merge",
 		"Create PR, I'll merge it myself: go":               "manual_merge",
@@ -236,6 +242,9 @@ func TestFinishNextStepDecisions(t *testing.T) {
 			t.Errorf("finishDecisionFor(%q) = %q, want %q", text, got, want)
 		}
 	}
+}
+
+func TestNativeAnswerNextStepForwardsTheRecordedDecision(t *testing.T) {
 	r := Request{Binding: []byte(`{"ref":"req_A"}`), ResponseText: "Create PR, I'll merge it myself"}
 	if got := NativeAnswerNextStep(r); got != `[swarm] Recorded "Create PR, I'll merge it myself" for req_A. Forward it now: swarm_ask kind:"native_answer", ref:"req_A", decision:"manual_merge"` {
 		t.Fatalf("answer next = %s", got)

@@ -227,18 +227,22 @@ func TestTryPasteSendsNoExtraEnterWhenTheComposerIsClear(t *testing.T) {
 	}
 }
 
-// An adapter that cannot read its composer has nothing to check after a paste,
-// so tryPaste hands back no func for the tick to run.
-func TestTryPasteReturnsNoCheckWithoutComposerHolds(t *testing.T) {
-	s, tm, a, ses := museWakeSetup(t)
-	tm.captures[ses.TmuxName] = []string{museBusyPane}
+// An adapter that cannot read its composer is pasted once and then left alone:
+// the tick sends no Enter for it, even when the pane later shows what looks
+// like the held notice.
+func TestWakeDueSendsNoExtraEnterForAnAdapterThatCannotReadItsComposer(t *testing.T) {
+	s, tm, _, ses := museWakeSetup(t)
+	tm.captures[ses.TmuxName] = []string{museBusyPane, "HELD", "HELD", "HELD"}
 	s.Adapters[Fake] = pasteReadyFake{s.Adapters[Fake].(museLikeFake).Fake}
-	r := wakeRow{SessionID: ses.ID, AgentID: a.ID, AgentName: a.Name, TmuxName: ses.TmuxName, PaneCommand: "swarm-fake-agent"}
-	if check := s.tryPaste(context.Background(), s.Adapters[Fake], r, "notice", false); check != nil {
-		t.Fatal("tryPaste returned a post-paste check for an adapter without ComposerHolds")
+	tm.clk.Advance(pasteDelay + time.Second)
+	if err := s.WakeDue(context.Background()); err != nil {
+		t.Fatal(err)
 	}
 	if len(tm.pasted) != 1 {
 		t.Fatalf("pasted = %v, want the paste itself to go out", tm.pasted)
+	}
+	if got := countEnters(tm); got != 0 {
+		t.Fatalf("Enter re-sent %d times for an adapter that cannot read its composer (keys %v)", got, tm.keys)
 	}
 }
 

@@ -3094,102 +3094,91 @@ func TestStoryWithoutAfterTasksUnchanged(t *testing.T) {
 	}
 }
 
-func TestWorkflowIdempotencyStartResumeCancel(t *testing.T) {
-	s, _, _ := newStore(t)
-	ctx := context.Background()
-
-	// 1. Start idempotency
-	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
+// startedForReplay is a started gated workflow plus the caller identity every
+// replay test sends its requests under.
+func startedForReplay(t *testing.T, s *Store, requestID string) (orch Agent, taskKey string, st WorkflowState, head string) {
+	t.Helper()
+	orch, taskKey = seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
 	wtID, _, _, head := seedOwnedRepoWorktree(t, s, orch)
-	sessID := "sess-idem-1"
-	reqStart := "req-wf-start-1"
-
-	st1, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{
-		ItemKey:   taskKey,
-		Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}},
-		SessionID: sessID,
-		RequestID: reqStart,
-	})
+	st, err := s.StartWorkflow(context.Background(), orch, StartWorkflowInput{ItemKey: taskKey,
+		Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}, SessionID: "sess-idem-1", RequestID: requestID})
 	if err != nil {
 		t.Fatalf("StartWorkflow err = %v", err)
 	}
+	return orch, taskKey, st, head
+}
 
-	// Idempotency row must exist in DB
-	var tool string
-	err = s.DB.QueryRowContext(ctx, `SELECT tool FROM idempotency WHERE caller = ? AND request_id = ?`,
-		sessID, reqStart).Scan(&tool)
+// A replayed start returns the same workflow instead of refusing with "already
+// has a running workflow".
+func TestStartWorkflowReplayReturnsTheSameWorkflow(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
+	wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+	in := StartWorkflowInput{ItemKey: taskKey, Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}},
+		SessionID: "sess-idem-1", RequestID: "req-wf-start-1"}
+
+	first, err := s.StartWorkflow(ctx, orch, in)
 	if err != nil {
-		t.Fatalf("idempotency row missing for start: %v", err)
+		t.Fatalf("StartWorkflow err = %v", err)
 	}
-	if tool != "swarm_workflow" {
-		t.Fatalf("idempotency tool = %q, want 'swarm_workflow'", tool)
-	}
-
-	// Replay must return the identical workflow state and NOT error with "already has a running workflow"
-	st2, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{
-		ItemKey:   taskKey,
-		Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}},
-		SessionID: sessID,
-		RequestID: reqStart,
-	})
+	replay, err := s.StartWorkflow(ctx, orch, in)
 	if err != nil {
 		t.Fatalf("StartWorkflow replay err = %v", err)
 	}
-	if st1.ID != st2.ID || st1.State != st2.State {
-		t.Fatalf("StartWorkflow replay mismatch: %+v vs %+v", st1, st2)
+	if first.ID != replay.ID || first.State != replay.State {
+		t.Fatalf("StartWorkflow replay mismatch: %+v vs %+v", first, replay)
 	}
+	if err := wantCount(s, `SELECT COUNT(*) FROM workflows`, 1); err != nil {
+		t.Fatal(err)
+	}
+}
 
-	// 2. Resume idempotency
-	// Escalate the workflow first
-	escalateViaRoundsExhausted(t, s, orch, taskKey, st1.ID, head)
+// A replayed resume returns the state the first resume produced instead of
+// refusing because the workflow no longer waits on the caller.
+func TestResumeWorkflowReplayReturnsTheSameState(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	orch, taskKey, st, head := startedForReplay(t, s, "req-wf-start-1")
+	escalateViaRoundsExhausted(t, s, orch, taskKey, st.ID, head)
+	in := ResumeWorkflowInput{ItemKey: taskKey, Decision: "retry", Note: "try again", SessionID: "sess-idem-1", RequestID: "req-wf-resume-1"}
 
-	reqResume := "req-wf-resume-1"
-	resSt1, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: taskKey, Decision: "retry", Note: "try again", SessionID: sessID, RequestID: reqResume})
+	first, err := s.ResumeWorkflow(ctx, orch, in)
 	if err != nil {
 		t.Fatalf("ResumeWorkflow err = %v", err)
 	}
-	if resSt1.State != "running" {
-		t.Fatalf("ResumeWorkflow state = %q, want 'running'", resSt1.State)
+	if first.State != "running" {
+		t.Fatalf("ResumeWorkflow state = %q, want 'running'", first.State)
 	}
-
-	err = s.DB.QueryRowContext(ctx, `SELECT tool FROM idempotency WHERE caller = ? AND request_id = ?`,
-		sessID, reqResume).Scan(&tool)
-	if err != nil {
-		t.Fatalf("idempotency row missing for resume: %v", err)
-	}
-
-	// Replay must succeed and return same state, not fail with "isn't waiting on you"
-	resSt2, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: taskKey, Decision: "retry", Note: "try again", SessionID: sessID, RequestID: reqResume})
+	replay, err := s.ResumeWorkflow(ctx, orch, in)
 	if err != nil {
 		t.Fatalf("ResumeWorkflow replay err = %v", err)
 	}
-	if resSt1.ID != resSt2.ID || resSt1.State != resSt2.State || resSt1.Round != resSt2.Round {
-		t.Fatalf("ResumeWorkflow replay mismatch: %+v vs %+v", resSt1, resSt2)
+	if first.ID != replay.ID || first.State != replay.State || first.Round != replay.Round {
+		t.Fatalf("ResumeWorkflow replay mismatch: %+v vs %+v", first, replay)
 	}
+}
 
-	// 3. Cancel idempotency
-	reqCancel := "req-wf-cancel-1"
-	canSt1, err := s.CancelWorkflow(ctx, orch, taskKey, sessID, reqCancel)
+// A replayed cancel returns the cancelled workflow instead of refusing because
+// nothing is left to cancel.
+func TestCancelWorkflowReplayReturnsTheSameState(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	orch, taskKey, _, _ := startedForReplay(t, s, "req-wf-start-1")
+
+	first, err := s.CancelWorkflow(ctx, orch, taskKey, "sess-idem-1", "req-wf-cancel-1")
 	if err != nil {
 		t.Fatalf("CancelWorkflow err = %v", err)
 	}
-	if canSt1.State != "cancelled" {
-		t.Fatalf("CancelWorkflow state = %q, want 'cancelled'", canSt1.State)
+	if first.State != "cancelled" {
+		t.Fatalf("CancelWorkflow state = %q, want 'cancelled'", first.State)
 	}
-
-	err = s.DB.QueryRowContext(ctx, `SELECT tool FROM idempotency WHERE caller = ? AND request_id = ?`,
-		sessID, reqCancel).Scan(&tool)
-	if err != nil {
-		t.Fatalf("idempotency row missing for cancel: %v", err)
-	}
-
-	// Replay must succeed and return same state, not fail with "isn't waiting on you"
-	canSt2, err := s.CancelWorkflow(ctx, orch, taskKey, sessID, reqCancel)
+	replay, err := s.CancelWorkflow(ctx, orch, taskKey, "sess-idem-1", "req-wf-cancel-1")
 	if err != nil {
 		t.Fatalf("CancelWorkflow replay err = %v", err)
 	}
-	if canSt1.ID != canSt2.ID || canSt1.State != canSt2.State {
-		t.Fatalf("CancelWorkflow replay mismatch: %+v vs %+v", canSt1, canSt2)
+	if first.ID != replay.ID || first.State != replay.State {
+		t.Fatalf("CancelWorkflow replay mismatch: %+v vs %+v", first, replay)
 	}
 }
 

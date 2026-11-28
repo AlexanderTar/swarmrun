@@ -113,15 +113,47 @@ func TestStartWorkflowRefusesBriefOnlyTheReviewerOverflows(t *testing.T) {
 	}
 }
 
-// TASK-1206 (BUG-106): one cap for item writes and kickoff builders, and a task
-// whose brief is already over it (written before the write-time check) is
-// refused at Start, before any step spawns.
+// TASK-1206 (BUG-106): one cap for item writes and kickoff builders. A brief at
+// the cap is written, one over is refused at write, and a task whose brief is already over it
+// (written before the write-time check) is refused at Start with the same text.
 func TestBriefLimitIsSharedWithItems(t *testing.T) {
-	if ErrBriefTooLong != items.ErrBriefTooLong {
-		t.Fatalf("runtime and items disagree on the brief-too-long message")
+	ctx := context.Background()
+	s, _, _ := newStore(t)
+	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
+	wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+	// A story carries no workflow, so the plain write cap is the only check on it.
+	write := func(brief string) error {
+		t.Helper()
+		cur, err := s.Items.Get(ctx, "STORY-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = s.Items.Update(ctx, "STORY-1", items.Patch{Revision: cur.Revision, Brief: &brief},
+			items.Orchestrator(orch.ID, orch.RootItemID))
+		return err
 	}
-	if items.BriefFits(strings.Repeat("x", items.MaxBrief+1)) || !items.BriefFits(strings.Repeat("x", items.MaxBrief)) {
-		t.Fatalf("BriefFits must accept exactly MaxBrief bytes")
+
+	if err := write(strings.Repeat("x", items.MaxBrief)); err != nil {
+		t.Fatalf("a brief of exactly %d characters was refused at write: %v", items.MaxBrief, err)
+	}
+	var wrote *items.Error
+	if err := write(strings.Repeat("x", items.MaxBrief+1)); !errors.As(err, &wrote) || !strings.Contains(wrote.Message, ErrBriefTooLong) {
+		t.Fatalf("write one over the cap err = %v, want %q", err, ErrBriefTooLong)
+	}
+
+	// The same over-cap brief already stored is refused at Start, in the same words.
+	if _, err := s.DB.ExecContext(ctx, `UPDATE items SET brief = ? WHERE key = ?`,
+		strings.Repeat("x", items.MaxBrief+1), taskKey); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey,
+		Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+	var started *items.Error
+	if !errors.As(err, &started) || !strings.Contains(started.Message, ErrBriefTooLong) {
+		t.Fatalf("Start of an over-cap brief err = %v, want %q", err, ErrBriefTooLong)
+	}
+	if err := wantCount(s, `SELECT COUNT(*) FROM workflows`, 0); err != nil {
+		t.Fatal(err)
 	}
 }
 

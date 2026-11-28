@@ -444,9 +444,6 @@ func TestGraphifyHint(t *testing.T) {
 }
 
 func TestInboxNoticeCapIs2000(t *testing.T) {
-	if maxInboxNotice != 2000 {
-		t.Fatalf("maxInboxNotice = %d, want 2000", maxInboxNotice)
-	}
 	var items []InboxItem
 	for i := 0; i < 20; i++ {
 		items = append(items, InboxItem{ID: fmt.Sprintf("msg_%d", i), Kind: "question",
