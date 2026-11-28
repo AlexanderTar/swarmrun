@@ -31,6 +31,7 @@ func renameSpike(t *testing.T, busy bool) (*Store, *fakeTmux, Agent, Session) {
 // TASK-769: the first idle tick after launch pastes the rename command and
 // clears the pending name.
 func TestIdlePaneGetsTheRenameCommandPastedOnce(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := renameSpike(t, false)
 	ctx := context.Background()
 	if err := s.WakeDue(ctx); err != nil {
@@ -52,6 +53,7 @@ func TestIdlePaneGetsTheRenameCommandPastedOnce(t *testing.T) {
 
 // A busy pane keeps the pending name, and the skip is not a wake failure.
 func TestBusyPaneKeepsTheRenamePendingWithoutWakeBackoff(t *testing.T) {
+	t.Parallel()
 	s, tm, _, ses := renameSpike(t, true)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
@@ -80,6 +82,7 @@ func TestBusyPaneKeepsTheRenamePendingWithoutWakeBackoff(t *testing.T) {
 
 // The rename goes before the wake notice, and a tick pastes once per pane.
 func TestRenameIsPastedBeforeTheWakeNoticeOnePerTick(t *testing.T) {
+	t.Parallel()
 	s, tm, a, _ := renameSpike(t, false)
 	ctx := context.Background()
 	tm.clk.Advance(25 * time.Second) // the kickoff message is now due for an idle paste
@@ -113,6 +116,7 @@ func (l *leaderRenamer) RenameViaLeader(_ context.Context, sessionID, providerID
 // A kind with a leader renames its session over the socket: nothing is pasted,
 // the pending name clears, and the pane stays free for the wake notice.
 func TestRenameGoesOverTheLeaderSocketWhenItIsUp(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := renameSpike(t, true) // a busy pane: only the socket can rename it
 	lr := &leaderRenamer{Fake: s.Adapters[Fake].(*adapter.Fake), up: true}
 	s.Adapters[Fake] = lr
@@ -132,6 +136,7 @@ func TestRenameGoesOverTheLeaderSocketWhenItIsUp(t *testing.T) {
 
 // With the leader down the rename waits for the idle pane and pastes, as before.
 func TestRenameFallsBackToThePasteWhenTheLeaderIsDown(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := renameSpike(t, false)
 	lr := &leaderRenamer{Fake: s.Adapters[Fake].(*adapter.Fake), up: false}
 	s.Adapters[Fake] = lr

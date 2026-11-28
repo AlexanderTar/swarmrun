@@ -13,6 +13,7 @@ import (
 // completed and the agent finished. The user's restart then minted a suffixed
 // agent, so the still-open request stayed bound to the old agent id.
 func TestStartRestartsASupersededCompletedOrchestratorInPlace(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, ses := replaySpike82(t, s, at)

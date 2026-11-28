@@ -16,6 +16,7 @@ import (
 // build-it-orchestrator-2 -- with its children still attached.
 // auto_restart only gates daemon-driven restarts, not an explicit Start.
 func TestCancelThenStartRecoversSameOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTwoTasks(t, s)
@@ -97,6 +98,7 @@ func TestCancelThenStartRecoversSameOrchestrator(t *testing.T) {
 // IMPORTANT 2: Start never races an in-flight replacement: it refuses naming
 // the operation instead of launching beside it.
 func TestStartRefusesWhileReplacementInFlight(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -136,6 +138,7 @@ func TestStartRefusesWhileReplacementInFlight(t *testing.T) {
 // user-cancelled agent re-enables auto_restart, so a walk that parks is
 // resumed by the reconciler instead of stranded behind the Cancel flag.
 func TestReplacementAfterCancelIsResumedByReconcile(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -165,6 +168,7 @@ func TestReplacementAfterCancelIsResumedByReconcile(t *testing.T) {
 // state: no Escape/kill to a dead pane, no crashed->interrupted rewrite, and
 // no interrupted notice or relay for a stop that never happened.
 func TestRecoverKeepsTerminalPredecessorAuditState(t *testing.T) {
+	t.Parallel()
 	for _, st := range []SessionState{Crashed, Cancelled} {
 		s, tm, _ := newStore(t)
 		ctx := context.Background()

@@ -16,6 +16,7 @@ func conflictOrNotFound(err error, code string) bool {
 }
 
 func TestCancelOperationEndsInFlightOnceAndLeavesTerminalAlone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -62,6 +63,7 @@ func TestCancelOperationEndsInFlightOnceAndLeavesTerminalAlone(t *testing.T) {
 }
 
 func TestRetryDuringStoppingConflictsWithOtherInFlightOperation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -89,6 +91,7 @@ func TestRetryDuringStoppingConflictsWithOtherInFlightOperation(t *testing.T) {
 }
 
 func TestRequestHandoffToRefusesWorkersAndFinishedOrchestrators(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
