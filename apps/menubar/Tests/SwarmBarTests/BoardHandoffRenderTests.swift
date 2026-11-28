@@ -591,6 +591,14 @@ final class DialogFooterButtonTests: XCTestCase {
         return Footer(primary: primary, cancel: cancel, cancelHasAccent: cancelHasAccent)
     }
 
+    /// The default button's fill is found by its saturation, so under the graphite system accent (a grey
+    /// fill) the measurement could not find it and would fail for the wrong reason. Skip with that reason.
+    private func requireColouredAccent() throws {
+        let accent = try XCTUnwrap(NSColor.controlAccentColor.usingColorSpace(.sRGB))
+        try XCTSkipIf(accent.saturationComponent < 0.4,
+                      "the default button is found by its accent fill; the graphite system accent has none")
+    }
+
     private func assertNativeFooter(_ bitmap: NSBitmapImageRep, _ name: String) throws {
         let footer = try measureFooter(bitmap)
         XCTAssertFalse(footer.cancel.isEmpty, "\(name): Cancel draws chrome beside the default button")
@@ -608,6 +616,7 @@ final class DialogFooterButtonTests: XCTestCase {
         await form.load()
         form.selectedKey = "EPIC-12"
         form.request = "read this"
+        try requireColouredAccent()
         let (_, bitmap) = try ocrCapture(BoardHandoffView(form: form, onDone: {}, onCancel: {}), size: CGSize(width: 820, height: 700))
         try assertNativeFooter(bitmap, "board handoff")
     }
@@ -619,7 +628,48 @@ final class DialogFooterButtonTests: XCTestCase {
         let form = model.makeNewOrchestratorForm()
         await form.load()
         form.name = "x"
+        try requireColouredAccent()
         let (_, bitmap) = try ocrCapture(NewOrchestratorView(form: form, onStarted: { _ in }, onCancel: {}), size: CGSize(width: 820, height: 800))
         try assertNativeFooter(bitmap, "new orchestrator")
+    }
+
+    /// Sends a real Escape key event to a window hosting `view`: only a Cancel button that carries the
+    /// cancel-action shortcut handles it.
+    private func escapeCancels<V: View>(_ view: (@escaping () -> Void) -> V) async throws -> Bool {
+        var cancelled = false
+        let controller = NSHostingController(rootView: view { cancelled = true })
+        controller.sizingOptions = [.minSize, .intrinsicContentSize, .maxSize]
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable, .resizable]
+        defer { window.close() }
+        window.makeKeyAndOrderFront(nil)
+        try await taskSleep(.milliseconds(300))
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                                                    timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil,
+                                                    characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                                                    isARepeat: false, keyCode: 53))
+        _ = window.performKeyEquivalent(with: escape)
+        return cancelled
+    }
+
+    func testEscapeCancelsTheBoardHandoffDialog() async throws {
+        let client = try MockDaemonClient(fixtures: Fixture.dir)
+        let model = makeAppModel(client)
+        await model.refresh()
+        let form = model.makeBoardHandoffForm()
+        await form.load()
+        let cancelled = try await escapeCancels { BoardHandoffView(form: form, onDone: {}, onCancel: $0) }
+        XCTAssertTrue(cancelled, "Escape reaches the Cancel button of the board handoff dialog")
+    }
+
+    func testEscapeCancelsTheNewOrchestratorDialog() async throws {
+        let client = try MockDaemonClient(fixtures: Fixture.dir)
+        let model = makeAppModel(client)
+        await model.refresh()
+        let form = model.makeNewOrchestratorForm()
+        await form.load()
+        let cancelled = try await escapeCancels { NewOrchestratorView(form: form, onStarted: { _ in }, onCancel: $0) }
+        XCTAssertTrue(cancelled, "Escape reaches the Cancel button of the new orchestrator dialog")
     }
 }
