@@ -12,6 +12,7 @@ import (
 )
 
 func TestLowTokenOverrideSurvivesHandoff(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -56,6 +57,7 @@ func addAgent(t *testing.T, s *Store, parent Agent, name string, role Role, low 
 }
 
 func TestLowTokenFor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	one, zero := 1, 0
 	cases := []struct {
@@ -108,6 +110,7 @@ func lowTokenNotes(t *testing.T, s *Store, agentID, prefix string) int {
 }
 
 func TestSetLowTokenNotifiesChangedOnly(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -141,6 +144,7 @@ func TestSetLowTokenNotifiesChangedOnly(t *testing.T) {
 }
 
 func TestSetLowTokenRejectsWorkerAndFinished(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -163,6 +167,7 @@ func TestSetLowTokenRejectsWorkerAndFinished(t *testing.T) {
 }
 
 func TestSetLowTokenAllClearsOverrides(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -194,6 +199,7 @@ func TestSetLowTokenAllClearsOverrides(t *testing.T) {
 }
 
 func TestSetLowTokenAllIsAtomic(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)

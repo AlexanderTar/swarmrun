@@ -61,6 +61,7 @@ func waitAgentsActive(t *testing.T, s *Store, within time.Duration, names ...str
 // once, not at its next timer tick: Kick wakes the loop (TASK-1325). The
 // injected After never fires, so only Kick can start a tick here.
 func TestKickRunsAReconcileTickBeforeTheTimer(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	s.After = func(time.Duration) <-chan time.Time { return make(chan time.Time) }
 	a2, a3 := spawnThreeAtLimitOne(t, s)

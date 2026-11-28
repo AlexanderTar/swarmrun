@@ -31,6 +31,7 @@ func setLimits(t *testing.T, s *Store, agents int) {
 // separate max_orchestrators pool, so starting one now holds a slot in the
 // same shared max_concurrent_agents pool every other role counts against.
 func TestAdmitOrchestratorsShareTheGlobalLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -51,6 +52,7 @@ func TestAdmitOrchestratorsShareTheGlobalLimit(t *testing.T) {
 }
 
 func TestAdmitQueuesTheSecondWorkerAndStartsItWhenASlotFrees(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -90,6 +92,7 @@ func TestAdmitQueuesTheSecondWorkerAndStartsItWhenASlotFrees(t *testing.T) {
 }
 
 func TestDrainQueueIsFIFO(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -115,6 +118,7 @@ func TestDrainQueueIsFIFO(t *testing.T) {
 // Spec 2026-09-27-single-agent-limit-live: there is one limit. A stale
 // max_agents_per_root row (even 1) no longer queues a second worker in a root.
 func TestAdmitHasNoPerRootLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -141,6 +145,7 @@ func TestAdmitHasNoPerRootLimit(t *testing.T) {
 // Pausing agents over a lowered limit is EnforceCapacity's job
 // (capacity_test.go).
 func TestLoweringALimitQueuesTheNextSpawn(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -177,6 +182,7 @@ func TestLoweringALimitQueuesTheNextSpawn(t *testing.T) {
 
 // D32: a queued agent that cannot be started must not be re-selected forever.
 func TestDrainQueueGivesUpOnAnAgentItCannotStart(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -209,6 +215,7 @@ func TestDrainQueueGivesUpOnAnAgentItCannotStart(t *testing.T) {
 // §11.3: a queued agent that fails preflight on drain creates a failed session,
 // relays spawn_failed to its parent, and notifies agent.preflight_failed.
 func TestDrainQueuePreflightFailureRelaysToParent(t *testing.T) {
+	t.Parallel()
 	s, _, f := newStore(t)
 	ctx := context.Background()
 	// agents=2: the orchestrator and the first child share the pool now, so
@@ -272,6 +279,7 @@ func TestDrainQueuePreflightFailureRelaysToParent(t *testing.T) {
 // is the same shape as the other three -- without it, pausing an agent never
 // actually freed the capacity pausing exists to free.
 func TestAdmitIgnoresZombiesWhenCountingSlots(t *testing.T) {
+	t.Parallel()
 	for _, zombieState := range []SessionState{Interrupted, Crashed, Failed, Paused} {
 		t.Run(string(zombieState), func(t *testing.T) {
 			s, _, _ := newStore(t)
@@ -325,6 +333,7 @@ func TestAdmitIgnoresZombiesWhenCountingSlots(t *testing.T) {
 // (`kind IN ('completed', 'failed')`), the same way
 // TestAdmitIgnoresZombiesWhenCountingSlots tables over its three states.
 func TestAdmitIgnoresASelfTerminalCheckpointWhenCountingSlots(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []CheckpointKind{CompletedCkp, FailedCkp} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, _, _ := newStore(t)
@@ -391,6 +400,7 @@ func TestAdmitIgnoresASelfTerminalCheckpointWhenCountingSlots(t *testing.T) {
 // completed/failed checkpoint -- the orchestrator's own slot has to stay
 // held exactly as if no checkpoint had been written at all.
 func TestAdmitCountsOrchestratorsOwnSlotDespiteChildItemCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -449,6 +459,7 @@ func TestAdmitCountsOrchestratorsOwnSlotDespiteChildItemCheckpoint(t *testing.T)
 // pane is confirmed dead, then Resume starts generation 2 of the same
 // attempt.
 func TestAdmitCountsAResumedAgentAfterItsOwnFailedCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -502,6 +513,7 @@ func TestAdmitCountsAResumedAgentAfterItsOwnFailedCheckpoint(t *testing.T) {
 // shared max_concurrent_agents count every other role uses, and the crashed
 // orchestrator's slot must still be excluded from it.
 func TestAdmitIgnoresZombiesForOrchestratorLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -539,6 +551,7 @@ func mustExec(t *testing.T, d *db.DB, query string, args ...any) {
 // TestAdmitConcurrentSpawnsNeverExceedLimit verifies that concurrent spawns hitting
 // the limit never over-admit agents due to a TOCTOU race.
 func TestAdmitConcurrentSpawnsNeverExceedLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 2)

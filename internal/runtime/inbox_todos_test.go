@@ -7,6 +7,7 @@ import (
 )
 
 func TestSyncSendsTodosOnlyWhenTheListChanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -56,6 +57,7 @@ func TestSyncSendsTodosOnlyWhenTheListChanged(t *testing.T) {
 }
 
 func TestWorkerSyncNeverCarriesTodos(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, _, wSes := worker(t, s)
 	res, err := s.Sync(context.Background(), wSes.ID, nil, 0)
@@ -68,6 +70,7 @@ func TestWorkerSyncNeverCarriesTodos(t *testing.T) {
 }
 
 func TestSyncPairsTodosWithAKindSpecificTodosNext(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

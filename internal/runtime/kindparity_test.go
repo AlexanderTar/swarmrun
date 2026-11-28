@@ -86,6 +86,7 @@ var superpowersFixture = map[kinds.AgentKind]struct {
 }
 
 func TestKindParity(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..")
 	webCopy := readFile(t, filepath.Join(root, "web/src/copy.ts"))
 	swiftCopy := readFile(t, filepath.Join(root, "apps/menubar/Sources/SwarmBarKit/Copy.swift"))

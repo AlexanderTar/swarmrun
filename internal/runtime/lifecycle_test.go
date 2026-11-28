@@ -18,6 +18,7 @@ import (
 // transitions — the same revision WriteCheckpoint reports — so the
 // observing parent sees current state without a revision:latest shortcut.
 func TestRelayCarriesFinalItemRevision(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -66,6 +67,7 @@ func TestRelayCarriesFinalItemRevision(t *testing.T) {
 // refuses it naming the request. Answering unblocks; other kinds (progress)
 // are never gated.
 func TestCompletedBlockedByOpenQuestion(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "BlockedQ", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -98,6 +100,7 @@ func TestCompletedBlockedByOpenQuestion(t *testing.T) {
 // workspace itself or an ancestor is refused; ordinary subdir cleanup,
 // file removal and unrelated trees stay allowed.
 func TestPreservationRefusesDestructiveCwd(t *testing.T) {
+	t.Parallel()
 	cwd := "/tmp/w/login-coder"
 	refused := []struct{ cmd, dir string }{
 		{"rm -rf /", ""},
@@ -140,6 +143,7 @@ func TestPreservationRefusesDestructiveCwd(t *testing.T) {
 // TestCommandHandleRetentionContract (F5): declared command handles must be
 // non-blank, unique and bounded; an empty list (nothing to retain) is valid.
 func TestCommandHandleRetentionContract(t *testing.T) {
+	t.Parallel()
 	if err := ValidateCommandHandles(nil); err != nil {
 		t.Fatalf("ValidateCommandHandles(nil) = %v, want nil", err)
 	}
@@ -165,6 +169,7 @@ func TestCommandHandleRetentionContract(t *testing.T) {
 // exact IDs the agent owns in this session. Predecessor-session, shared,
 // unlabelled and task-data IDs are never touched.
 func TestScratchCleanupTargetsExactIDs(t *testing.T) {
+	t.Parallel()
 	owned := []ScratchResource{
 		{ID: "ctr_a", AgentID: "ag1", SessionID: "ses2"},
 		{ID: "ctr_b", AgentID: "ag1", SessionID: "ses2"},

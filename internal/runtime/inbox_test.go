@@ -32,6 +32,7 @@ func enq(t *testing.T, s *Store, toAgentID, rootItemID string, kind MessageKind,
 }
 
 func TestSyncReturnsMessagesByPriorityThenSeq(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Inbox", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -65,6 +66,7 @@ func TestSyncReturnsMessagesByPriorityThenSeq(t *testing.T) {
 }
 
 func TestSyncRedeliversUntilAcked(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Redeliver", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -91,6 +93,7 @@ func TestSyncRedeliversUntilAcked(t *testing.T) {
 // BUG-64: a stale notice (a paste queued while the agent was busy) can make
 // it ack an id it already acked. That is a harmless no-op, not an error.
 func TestSyncReAckOfAnAckedMessageIsANoOp(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "ReAck", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -114,6 +117,7 @@ func TestSyncReAckOfAnAckedMessageIsANoOp(t *testing.T) {
 // The hook and wake notice list only messages still pending: once acked, a
 // message never appears in InboxNotice again (BUG-64 guard).
 func TestInboxNoticeOmitsAnAckedMessage(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "NoticeAck", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -134,6 +138,7 @@ func TestInboxNoticeOmitsAnAckedMessage(t *testing.T) {
 }
 
 func TestSyncRefusesAckingSomeoneElsesMessage(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Mine", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -154,6 +159,7 @@ func TestSyncRefusesAckingSomeoneElsesMessage(t *testing.T) {
 }
 
 func TestSyncLimitAndMore(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Many", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -183,6 +189,7 @@ func TestSyncLimitAndMore(t *testing.T) {
 // foldDigest mechanism itself (kept, per spec, as out-of-scope-to-remove)
 // stays covered.
 func TestDeferredRelaysAreFoldedIntoOneDigest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Digest", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -233,6 +240,7 @@ func TestDeferredRelaysAreFoldedIntoOneDigest(t *testing.T) {
 }
 
 func TestSyncRefusesAnUnknownSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	if _, err := s.Sync(context.Background(), "ses_nope", nil, 20); err == nil {
 		t.Fatal("an unknown session must be refused")
@@ -240,6 +248,7 @@ func TestSyncRefusesAnUnknownSession(t *testing.T) {
 }
 
 func TestIdempotentEdgeCases(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Idem2", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -272,6 +281,7 @@ func TestIdempotentEdgeCases(t *testing.T) {
 }
 
 func TestPendingCountCountsUnackedMessages(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Pending", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -300,6 +310,7 @@ func TestPendingCountCountsUnackedMessages(t *testing.T) {
 // progress and handoff (historically deferred, folded into a digest) moved
 // into the immediate case along with the events that were always immediate.
 func TestWakeClassFor(t *testing.T) {
+	t.Parallel()
 	immediate := []MessageKind{"control", "question", "answer", "finding",
 		"approval_result", "user_answer", "repos_confirmed",
 		"assignment_update", "advice", "assignment", "relay"}
@@ -318,6 +329,7 @@ func TestWakeClassFor(t *testing.T) {
 // the same swarm_sync, since acks used to land before the fetch and the
 // never-delivered message was swallowed.
 func TestSyncAckOfUndeliveredMessageStillReturnsFullBody(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -362,6 +374,7 @@ func TestSyncAckOfUndeliveredMessageStillReturnsFullBody(t *testing.T) {
 
 // §8.1 swarm_send: "parent" resolves, and cross-root sends are refused.
 func TestSendResolvesParentAndRefusesCrossRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -405,6 +418,7 @@ func TestSendResolvesParentAndRefusesCrossRoot(t *testing.T) {
 // production incident this covers: an orchestrator relayed to a child whose
 // session had already crashed/completed/failed).
 func TestSendRefusesATargetWithNoLiveSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -444,6 +458,7 @@ func TestSendRefusesATargetWithNoLiveSession(t *testing.T) {
 // the "no live session" black hole Send()'s check exists to catch, so all
 // three must succeed, and Reconcile must never raise no_recipient for them.
 func TestSendSucceedsToPausedInterruptedAndQueuedTargets(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -517,6 +532,7 @@ func TestSendSucceedsToPausedInterruptedAndQueuedTargets(t *testing.T) {
 
 // I11: a replayed request_id returns the first result, also after a restart.
 func TestIdempotentReplaysTheStoredResult(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Idem", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -564,6 +580,7 @@ func TestIdempotentReplaysTheStoredResult(t *testing.T) {
 }
 
 func TestSyncStopsReturningABodyAfterThreeDeliveries(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Bounded", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -604,6 +621,7 @@ func TestSyncStopsReturningABodyAfterThreeDeliveries(t *testing.T) {
 }
 
 func TestSyncAlwaysReturnsControlMessagesInFull(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "ControlFull", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -625,6 +643,7 @@ func TestSyncAlwaysReturnsControlMessagesInFull(t *testing.T) {
 // delivered maxFullDeliveries times without ever being acked must actively
 // escalate, not just fall silently into SyncResult.Unacked.
 func TestUnackedMessageEscalatesAtThirdDelivery(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -671,6 +690,7 @@ func clearInbox(t *testing.T, s *Store, agentID string) {
 // A live parent above the non-acking recipient gets the relay, same pattern
 // notifyNoAck/OnDepUnblocked use for a silent child.
 func TestUnackedMessageEscalationRelaysToLiveAncestor(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -720,6 +740,7 @@ func TestUnackedMessageEscalationRelaysToLiveAncestor(t *testing.T) {
 // A top-level orchestrator has no ancestor to relay to: only the
 // notification fires, silently, no error.
 func TestUnackedMessageEscalationSkipsRelayForTopLevelOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -751,6 +772,7 @@ func TestUnackedMessageEscalationSkipsRelayForTopLevelOrchestrator(t *testing.T)
 // Acking on/before the 2nd delivery must suppress the escalation entirely --
 // it never has a 3rd delivery to fire on.
 func TestAckingBeforeThirdDeliverySuppressesEscalation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -793,6 +815,7 @@ func TestAckingBeforeThirdDeliverySuppressesEscalation(t *testing.T) {
 // control-kind messages are exempt from maxFullDeliveries capping everywhere
 // else in this file; the escalation must respect the same exemption.
 func TestControlMessagesNeverEscalate(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "ControlNoEscalate", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -814,6 +837,7 @@ func TestControlMessagesNeverEscalate(t *testing.T) {
 // still-unacked message (now surfaced only via SyncResult.Unacked) must not
 // raise a second notification or a second relay.
 func TestUnackedEscalationFiresExactlyOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -844,6 +868,7 @@ func TestUnackedEscalationFiresExactlyOnce(t *testing.T) {
 
 // Stale unacked messages must not eat the limit and hide new work.
 func TestStaleUnackedMessagesDoNotStarveNewOnes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "NoStarve", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -865,6 +890,7 @@ func TestStaleUnackedMessagesDoNotStarveNewOnes(t *testing.T) {
 }
 
 func TestSummarizeForEveryKind(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		kind    MessageKind
@@ -942,6 +968,7 @@ func TestSummarizeForEveryKind(t *testing.T) {
 // (verified against the pre-fix code: n=102 and n=103 both produced
 // U+FFFD; n=101 landed on a clean boundary and did not).
 func TestSummarizeForFallbackTruncatesRuneSafe(t *testing.T) {
+	t.Parallel()
 	for n := 95; n <= 120; n++ {
 		longVal := strings.Repeat("x", n) + "—" + "yyy"
 		payload, _ := json.Marshal(map[string]string{"weird_field": longVal})
@@ -956,6 +983,7 @@ func TestSummarizeForFallbackTruncatesRuneSafe(t *testing.T) {
 }
 
 func TestInboxNoticeListsPendingMessagesOldestFirst(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Inbox", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -979,6 +1007,7 @@ func TestInboxNoticeListsPendingMessagesOldestFirst(t *testing.T) {
 }
 
 func TestInboxNoticeCapsAtEightItemsWithMoreCount(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Inbox", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1012,6 +1041,7 @@ func TestInboxNoticeCapsAtEightItemsWithMoreCount(t *testing.T) {
 // While the target's kind is confirmed exhausted, a daemon relay must be held
 // (one suppressed_relays row), not enqueued; a repeat hold bumps the same row.
 func TestHoldIfExhaustedSuppressesRelay(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1048,6 +1078,7 @@ func TestHoldIfExhaustedSuppressesRelay(t *testing.T) {
 // While the ancestor's kind is exhausted, an unacked-message escalation still
 // notifies but holds the relay.
 func TestEscalateUnackedHeldWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, _ := worker(t, s)
@@ -1077,6 +1108,7 @@ func TestEscalateUnackedHeldWhileExhausted(t *testing.T) {
 // A digest folds pre-existing deferred rows: it compresses load rather than
 // adding it, so it still delivers while the kind is exhausted.
 func TestFoldDigestStillDeliversWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "DigestHeld", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1104,6 +1136,7 @@ func TestFoldDigestStillDeliversWhileExhausted(t *testing.T) {
 
 // Nil Usage (usage polling off) never holds: today's behavior is unchanged.
 func TestHoldIfExhaustedNilUsageNeverHolds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1122,6 +1155,7 @@ func TestHoldIfExhaustedNilUsageNeverHolds(t *testing.T) {
 }
 
 func TestAnswerNeedsAValidReplyTo(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1149,6 +1183,7 @@ func TestAnswerNeedsAValidReplyTo(t *testing.T) {
 }
 
 func TestAnswerMayReplyToABlockedRelay(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1173,6 +1208,7 @@ func TestAnswerMayReplyToABlockedRelay(t *testing.T) {
 }
 
 func TestSendQuestionStoresOptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1195,6 +1231,7 @@ func TestSendQuestionStoresOptions(t *testing.T) {
 }
 
 func TestSendOptionsOnlyForQuestion(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1204,6 +1241,7 @@ func TestSendOptionsOnlyForQuestion(t *testing.T) {
 }
 
 func TestSendMoreThanTenOptionsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1217,6 +1255,7 @@ func TestSendMoreThanTenOptionsRefused(t *testing.T) {
 }
 
 func TestSendOptionOver200CharsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1227,6 +1266,7 @@ func TestSendOptionOver200CharsRefused(t *testing.T) {
 }
 
 func TestSendApprovalStoresFixedOptionsAndFlag(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1250,6 +1290,7 @@ func TestSendApprovalStoresFixedOptionsAndFlag(t *testing.T) {
 }
 
 func TestFindingAcceptsAnUnvalidatedReplyTo(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1262,6 +1303,7 @@ func TestFindingAcceptsAnUnvalidatedReplyTo(t *testing.T) {
 // The prompt-injection trailer costs ~600 chars: only the first notice of a
 // session carries it.
 func TestInboxNoticeTrailerOnlyOnTheFirstNoticePerSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "TrailerOnce", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1284,6 +1326,7 @@ func TestInboxNoticeTrailerOnlyOnTheFirstNoticePerSession(t *testing.T) {
 // Top-level agents may message each other across roots, by agent name or by
 // the other root's item key; children stay inside their own root.
 func TestSendCrossRootBetweenTopLevelAgents(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -1338,6 +1381,7 @@ func TestSendCrossRootBetweenTopLevelAgents(t *testing.T) {
 }
 
 func TestSendCrossRootRefusals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -1388,6 +1432,7 @@ func TestSendCrossRootRefusals(t *testing.T) {
 // busy and mcpSeen entries: otherwise the turns map grows by one entry per
 // session for the daemon's lifetime.
 func TestPruneNoticeSeenDropsTurnState(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Prune", Intent: "feature", Kind: Fake, Model: "fake-1"})
