@@ -104,6 +104,27 @@ describe("Review (§16.11)", () => {
     ).toBeTruthy();
   });
 
+  it("lists each unit proven without a test, with its reason, on the plan review", async () => {
+    const d = createMockDaemon();
+    const base = d.handle({
+      method: "GET",
+      url: "/api/artifacts/art_plan?revision=1",
+      headers: { Authorization: `Bearer ${d.db.token}` },
+    });
+    d.override("GET /api/artifacts/art_plan", {
+      status: 200,
+      body: {
+        ...(base.body as object),
+        exemptions: ["Task t-1 unit 2 (render): copy-only change, checked on a screenshot"],
+      },
+    });
+    setup("req_plan", d);
+    await screen.findByRole("heading", { name: "Units without a test" });
+    expect(
+      screen.getByText("Task t-1 unit 2 (render): copy-only change, checked on a screenshot"),
+    ).toBeInTheDocument();
+  });
+
   it("shows the accept-epic binding, verification, children and plan, and sends the binding back", async () => {
     const d = createMockDaemon();
     const { user } = setup("req_accept", d);
