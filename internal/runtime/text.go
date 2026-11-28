@@ -530,10 +530,10 @@ func renderBriefOnce(in BriefInput, collapseUnits, truncateContext bool) string 
 		b.WriteString("\n## Units\n")
 		for i, u := range in.Units {
 			if collapseUnits {
-				fmt.Fprintf(&b, "%d. %s (steps: swarm_read %s)\n", i+1, u.Title, in.Key)
+				fmt.Fprintf(&b, "%d. %s (%s; steps: swarm_read %s)\n", i+1, u.Title, workflow.ProofLabel(u.Proof, u.ProofReason), in.Key)
 				continue
 			}
-			fmt.Fprintf(&b, "%d. %s\n", i+1, u.Title)
+			fmt.Fprintf(&b, "%d. %s (%s)\n", i+1, u.Title, workflow.ProofLabel(u.Proof, u.ProofReason))
 			for _, st := range u.Steps {
 				fmt.Fprintf(&b, "   - %s\n", st)
 			}

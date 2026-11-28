@@ -228,7 +228,7 @@ func TestRenderBriefUnitsAndWorkflowSections(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, want := range []string{
-			"## Units\n1. Fix the bug\n   - write the failing test\n   - make it pass\n2. Add tests\n   - cover the edge case",
+			"## Units\n1. Fix the bug (proof: test)\n   - write the failing test\n   - make it pass\n2. Add tests (proof: test)\n   - cover the edge case",
 			"## Workflow\nYou are step \"build\" (coder), round 1 of at most 3.",
 		} {
 			if !strings.Contains(got, want) {
@@ -280,7 +280,7 @@ func TestRenderBriefUnitsAndWorkflowSections(t *testing.T) {
 		if !strings.Contains(got, contextTruncated) {
 			t.Errorf("missing context-truncated marker:\n%s", got)
 		}
-		if !strings.Contains(got, "1. Unit 1 (steps: swarm_read TASK-1)") {
+		if !strings.Contains(got, "1. Unit 1 (proof: test; steps: swarm_read TASK-1)") {
 			t.Errorf("missing collapsed unit line:\n%s", got)
 		}
 		if strings.Contains(got, "a very long step description") {

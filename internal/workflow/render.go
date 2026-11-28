@@ -68,6 +68,7 @@ func Render(s Spec, stepID string, round, extraRounds int) string {
 		}
 		if ofStep != nil && hasGate(ofStep.Gates, GateTDD) {
 			lines = append(lines, "The builder's red/green evidence is in its checkpoints; swarm_read the task's checkpoints to see it.")
+			lines = append(lines, "Judge tests with the Test value checklist in `swarm-reviewer`; check each render/check reason.")
 		}
 	}
 	escalates := "A blocked verdict escalates to the orchestrator."
@@ -76,6 +77,18 @@ func Render(s Spec, stepID string, round, extraRounds int) string {
 	}
 	lines = append(lines, fmt.Sprintf("Give a verdict: pass, changes_requested or blocked. pass can't carry a critical or major finding. Each finding: {severity, file, line, unit (batched tasks), summary}. %s", escalates))
 	return strings.Join(lines, "\n")
+}
+
+// ProofLabel is the brief's per-unit proof note: "proof: test", or "proof: check, docs only" when a
+// reason accompanies it. An empty proof is the default, test.
+func ProofLabel(proof, reason string) string {
+	if proof == "" {
+		proof = "test"
+	}
+	if reason == "" {
+		return "proof: " + proof
+	}
+	return "proof: " + proof + ", " + reason
 }
 
 func joinGates(gates []Gate) string {
