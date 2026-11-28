@@ -21,7 +21,7 @@ Find a command that fails for the reported reason, not some other reason. Run it
 Write the report to `$SWARM_HOME/research/<ROOT-KEY>/<ITEM-KEY>-diagnosis.md` (`<ROOT-KEY>` is the `root:` key in your brief, `<ITEM-KEY>` your task). Use these sections:
 1. **Repro** — the exact command and its failing output.
 2. **Root cause** — what is wrong and why, with `file:line` evidence for each claim.
-3. **Regression test** — the regression test the coder should write: where it goes, what it sets up, what it asserts, and why it fails for the reported reason today.
+3. **Regression test** — the regression test the coder should write, following `swarm-testing`: it sits at the public boundary a user of the code calls, asserts the outcome they see, and says why it fails for the reported reason today (quote the failure). Never a grep, a source-text check or a call assertion on a collaborator you own.
 4. **Where the fix belongs** — the shared function every caller routes through, and every caller (grep them) the coder must cover. Prefer one guard in the shared function over a patch in each caller.
 5. **Follow-ups** — a second, unrelated bug you noticed goes here, never into the fix.
 

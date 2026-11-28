@@ -13,6 +13,9 @@ Renames, config, docs, generated files. Apply the vendored `ponytail` ladder: re
 ## Same-shape batches
 When a unit is "do this to N files" (a rename, a field added everywhere, N files vendored the same way), give each file its own checklist line in your `completed` summary so a reviewer can confirm every one was touched.
 
+## Tests
+When you delete or move tests, follow `swarm-testing`: delete a pin in its own commit with the reason in the message, and keep any real wiring guard (mirror, registry, dangling-reference or licence checks). Never skip or loosen a test to get green.
+
 ## Steps
 1. Make exactly the described change.
 2. Run every command in `## Verify`; record each as a verification entry.
