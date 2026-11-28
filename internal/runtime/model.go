@@ -283,6 +283,7 @@ type Artifact struct {
 	HeadRevision, Revision int
 	Sections               []ArtifactSection
 	Warnings               []string
+	Exemptions             []string // a plan revision's non-test units with their reasons
 	CreatedBy              string
 	CreatedAt              time.Time
 }

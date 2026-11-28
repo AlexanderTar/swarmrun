@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -199,4 +200,15 @@ func treeExemptions(tree Tree) []string {
 		}
 	}
 	return out
+}
+
+// exemptionsOfTreeJSON is treeExemptions for a stored revision's tree_json
+// (empty or unparsable: none), so the approval prompt and the board's plan
+// review show the exemptions of the exact revision being approved.
+func exemptionsOfTreeJSON(treeJSON string) []string {
+	var tree Tree
+	if treeJSON == "" || json.Unmarshal([]byte(treeJSON), &tree) != nil {
+		return nil
+	}
+	return treeExemptions(tree)
 }

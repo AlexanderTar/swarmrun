@@ -595,9 +595,9 @@ func (s *Store) ArtifactMarkdown(ctx context.Context, artifactID string, revisio
 		revision = art.HeadRevision
 	}
 	art.Revision = revision
-	var content, sectionsJSON, warningsJSON string
-	err = s.DB.QueryRowContext(ctx, `SELECT content, sections_json, warnings_json FROM artifact_revisions
-		WHERE artifact_id = ? AND revision = ?`, artifactID, revision).Scan(&content, &sectionsJSON, &warningsJSON)
+	var content, sectionsJSON, warningsJSON, treeJSON string
+	err = s.DB.QueryRowContext(ctx, `SELECT content, sections_json, warnings_json, COALESCE(tree_json, '') FROM artifact_revisions
+		WHERE artifact_id = ? AND revision = ?`, artifactID, revision).Scan(&content, &sectionsJSON, &warningsJSON, &treeJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return art, "", &items.Error{Code: items.CodeNotFound, Message: "Unknown revision."}
 	}
@@ -606,6 +606,7 @@ func (s *Store) ArtifactMarkdown(ctx context.Context, artifactID string, revisio
 	}
 	json.Unmarshal([]byte(sectionsJSON), &art.Sections)
 	json.Unmarshal([]byte(warningsJSON), &art.Warnings)
+	art.Exemptions = exemptionsOfTreeJSON(treeJSON)
 	if sectionID == "" {
 		return art, content, nil
 	}
