@@ -1301,8 +1301,8 @@ func TestControlToolPauseErrorsOnAFinishedAgent(t *testing.T) {
 	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"cancel"}`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"pause"}`); err == nil {
-		t.Fatal("pausing a cancelled (non-live) agent must fail")
+	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"pause"}`); err == nil || !strings.Contains(err.Error(), "This agent isn't running.") {
+		t.Fatalf("pausing a cancelled (non-live) agent: err = %v, want the %q refusal", err, "This agent isn't running.")
 	}
 }
 
@@ -1310,8 +1310,8 @@ func TestControlToolResumeErrorsWhenNotPaused(t *testing.T) {
 	s, seed := newOrchestratorServer(t)
 	ctx := context.Background()
 	worker := spawnWorker(t, s, seed)
-	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"resume"}`); err == nil {
-		t.Fatal("resuming a session that is not paused must fail")
+	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"resume"}`); err == nil || !strings.Contains(err.Error(), "Still stopping.") {
+		t.Fatalf("resuming a session that is not paused: err = %v, want the %q refusal", err, "Still stopping.")
 	}
 }
 
