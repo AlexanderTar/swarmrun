@@ -44,6 +44,7 @@ func chromeArgs(dir string) string {
 }
 
 func TestKillChromeUnderTerminatesOnlyProfilesInsideDir(t *testing.T) {
+	t.Parallel()
 	s, _ := scratchStore(t)
 	dir := filepath.Join(s.Home, "work", "gone")
 	f := &fakeProcs{procs: []OSProc{
@@ -73,6 +74,7 @@ func TestKillChromeUnderTerminatesOnlyProfilesInsideDir(t *testing.T) {
 }
 
 func TestKillChromeUnderEscalatesToSIGKILLForSurvivors(t *testing.T) {
+	t.Parallel()
 	s, _ := scratchStore(t)
 	dir := filepath.Join(s.Home, "work", "gone")
 	f := &fakeProcs{
@@ -87,6 +89,7 @@ func TestKillChromeUnderEscalatesToSIGKILLForSurvivors(t *testing.T) {
 }
 
 func TestReclaimWorkDirsAndScratchpadsTerminateChromeBeforeRemoval(t *testing.T) {
+	t.Parallel()
 	s, at := scratchStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "ui", ep.ID, "")
@@ -130,6 +133,7 @@ func TestReclaimWorkDirsAndScratchpadsTerminateChromeBeforeRemoval(t *testing.T)
 }
 
 func TestReclaimKeepsChromeWhenDirIsKeptOrDryRun(t *testing.T) {
+	t.Parallel()
 	s, _ := scratchStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "live", ep.ID, "")

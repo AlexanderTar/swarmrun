@@ -37,6 +37,7 @@ func writeIntegrated(s *Store, ses string, git []GitRef) (CheckpointResult, erro
 // BUG-183: after a root's first finish the user asks for corrections. A new integrated checkpoint with new
 // work reopens the root into review and opens a fresh finish request; finishing then works and returns it to Done.
 func TestNewIntegratedOnDoneRootReopensFinish(t *testing.T) {
+	t.Parallel()
 	s, ses, key := doneRootWithFollowUpTask(t)
 	if _, err := writeIntegrated(s, ses, followUpGit); err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestNewIntegratedOnDoneRootReopensFinish(t *testing.T) {
 // The same for a root an older binary left Done while follow-up work was done under it: the new integrated
 // checkpoint itself reopens it.
 func TestNewIntegratedOnStillDoneRootReopensFinish(t *testing.T) {
+	t.Parallel()
 	s, ses, key := doneRootWithFollowUpTask(t)
 	mustExec(t, s.DB, `UPDATE items SET status = 'done' WHERE id = ?`, mustItemID(t, s, key))
 	if _, err := writeIntegrated(s, ses, followUpGit); err != nil {
@@ -73,6 +75,7 @@ func TestNewIntegratedOnStillDoneRootReopensFinish(t *testing.T) {
 
 // An integrated checkpoint with the shas the root already finished with is no new work.
 func TestSameShaIntegratedOnDoneRootStaysDone(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	same := []GitRef{{Repo: "proj", Branch: "swarm/chore-1", SHA: "3f9c2ab0000"}, {Repo: "docs", Branch: "swarm/chore-1", SHA: "aaa1110000"}}
@@ -91,6 +94,7 @@ func TestSameShaIntegratedOnDoneRootStaysDone(t *testing.T) {
 
 // Rows an old binary wrote (a Done root with an integrated checkpoint after Done) are not reopened by reconcile.
 func TestReconcileDoesNotReopenHistoricalDoneRoot(t *testing.T) {
+	t.Parallel()
 	s, ses, key := doneRootWithFollowUpTask(t)
 	mustExec(t, s.DB, `UPDATE items SET status = 'done' WHERE id = ?`, mustItemID(t, s, key)) // as the old binary left it
 	var orchID string
@@ -133,6 +137,7 @@ func mustQueryRow(t *testing.T, s *Store, dest any, q string, args ...any) {
 // BUG-183: a follow-up task that starts under a Done root puts the root back In progress, so the board and
 // the daemon agree there is work in flight. A task that is only created (a draft) does not.
 func TestFollowUpTaskStartReopensDoneRoot(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	ctx := context.Background()
@@ -152,6 +157,7 @@ func TestFollowUpTaskStartReopensDoneRoot(t *testing.T) {
 // A follow-up task that is created and then cancelled or archived never started: the root stays Done and its
 // used finish request keeps its approval.
 func TestCancelledOrArchivedFollowUpLeavesDoneRootAlone(t *testing.T) {
+	t.Parallel()
 	for _, how := range []string{"cancel", "archive"} {
 		t.Run(how, func(t *testing.T) {
 			s, ses, key := customFinishFixture(t)
@@ -185,6 +191,7 @@ func TestCancelledOrArchivedFollowUpLeavesDoneRootAlone(t *testing.T) {
 // A follow-up that started and was then cancelled leaves the root In progress; the used finish request keeps
 // its approval history instead of turning stale.
 func TestStartedThenCancelledFollowUpKeepsUsedApproval(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	ctx := context.Background()
@@ -204,6 +211,7 @@ func TestStartedThenCancelledFollowUpKeepsUsedApproval(t *testing.T) {
 // A no-repo integrated re-recorded on a Done root (a resume, say) is no new work unless a task was added
 // since the last integrated.
 func TestGitlessIntegratedNeedsNewerChildToReopen(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	opts := []FinishOption{{Label: "Accept as done"}}
@@ -231,6 +239,7 @@ func TestGitlessIntegratedNeedsNewerChildToReopen(t *testing.T) {
 
 // A follow-up created by mistake and then cancelled or archived is no new work for a no-repo integrated.
 func TestGitlessIntegratedIgnoresCancelledAndArchivedChildren(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	for _, hide := range []string{`status = 'cancelled'`, `archived_at = ` + strconv.FormatInt(db.Millis(s.Now()), 10)} {
@@ -251,6 +260,7 @@ func TestGitlessIntegratedIgnoresCancelledAndArchivedChildren(t *testing.T) {
 
 // A follow-up that was only created (still a draft, never started) is no new work for a no-repo integrated.
 func TestGitlessIntegratedIgnoresDraftChildren(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	child, err := s.Items.Create(context.Background(), items.CreateInput{Type: items.Task, ParentKey: key, Title: "Only created"}, items.User("board"))
@@ -274,6 +284,7 @@ func TestGitlessIntegratedIgnoresDraftChildren(t *testing.T) {
 
 // A Done root another root resolved stays Done when a task is added under it.
 func TestFollowUpTaskKeepsResolvedRootDone(t *testing.T) {
+	t.Parallel()
 	s, _, key := customFinishFixture(t)
 	ctx := context.Background()
 	other, err := s.Items.Create(ctx, items.CreateInput{Type: items.Chore, Title: "Other"}, items.User("board"))
@@ -291,6 +302,7 @@ func TestFollowUpTaskKeepsResolvedRootDone(t *testing.T) {
 
 // Rows an old binary wrote: a Done root with a live follow-up task. Reconcile leaves it Done.
 func TestReconcileLeavesDoneRootWithLiveChildDone(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	finishKept(t, s, ses)
 	child, err := s.Items.Create(context.Background(), items.CreateInput{Type: items.Task, ParentKey: key, Title: "Correction"}, items.User("board"))
@@ -310,6 +322,7 @@ func TestReconcileLeavesDoneRootWithLiveChildDone(t *testing.T) {
 // The final-note nudge asks whether post-merge work is finished. It stays quiet while a follow-up task is live
 // under the Done root, however the root got there.
 func TestFinalNoteNudgeSkipsDoneRootWithLiveFollowUp(t *testing.T) {
+	t.Parallel()
 	s, _, at, orch, _, key := doneRootOrchestrator(t)
 	child, err := s.Items.Create(context.Background(), items.CreateInput{Type: items.Task, ParentKey: key, Title: "Correction"}, items.User("board"))
 	if err != nil {

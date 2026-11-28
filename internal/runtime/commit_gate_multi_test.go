@@ -34,6 +34,7 @@ func seedTwoTreesOneRepo(t *testing.T, s *Store, coder Agent) (dir1, head1, dir2
 }
 
 func TestCommitGateChecksEachWorktreeOfOneRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, swap := range []bool{false, true} {
 		t.Run(fmt.Sprintf("swap=%v", swap), func(t *testing.T) {
@@ -61,6 +62,7 @@ func TestCommitGateChecksEachWorktreeOfOneRepo(t *testing.T) {
 }
 
 func TestCommitGateRefusesDirtyOrMismatchedSecondWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("dirty", func(t *testing.T) {
 		s, _, _ := newStore(t)
@@ -92,6 +94,7 @@ func TestCommitGateRefusesDirtyOrMismatchedSecondWorktree(t *testing.T) {
 // (BUG-66): B is refused with its own path, branch and HEAD, not a sha
 // mismatch quoting A's sha.
 func TestCommitGateAsksForMissingSecondWorktreeEntry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -110,6 +113,7 @@ func TestCommitGateAsksForMissingSecondWorktreeEntry(t *testing.T) {
 // the tree's HEAD, passing when the sha matches and quoting the existing
 // mismatch message when it doesn't.
 func TestCommitGateSingleTreeFallback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, branch := range []string{"", "other"} {
 		t.Run("branch="+branch, func(t *testing.T) {

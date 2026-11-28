@@ -39,6 +39,7 @@ func wantErr(t *testing.T, err error, msg string) {
 }
 
 func TestCheckpointTodosMergeOverTheNewestList(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, sp := spikeOrchestrator(t, s, "feature")
 	if _, err := ckTodos(s, ses.ID, TodoReport{ID: "frame", Status: TodoInProgress}); err != nil {
@@ -70,6 +71,7 @@ func TestCheckpointTodosMergeOverTheNewestList(t *testing.T) {
 }
 
 func TestCheckpointTodosRefusals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, _ := spikeOrchestrator(t, s, "feature")
 	_, err := ckTodos(s, ses.ID, TodoReport{ID: "bogus", Status: TodoPending})
@@ -87,6 +89,7 @@ func TestCheckpointTodosRefusals(t *testing.T) {
 }
 
 func TestCheckpointTodosCountInProgressAfterDaemonFacts(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	req, ses, _ := seedSectionApproval(t, s)
 	if _, err := ckTodos(s, ses.ID, TodoReport{ID: "spec", Status: TodoInProgress}); err != nil {
@@ -102,6 +105,7 @@ func TestCheckpointTodosCountInProgressAfterDaemonFacts(t *testing.T) {
 }
 
 func TestCheckpointTodosDebugSpikeIds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, _ := spikeOrchestrator(t, s, "debug")
 	if _, err := ckTodos(s, ses.ID, TodoReport{ID: "root_cause", Status: TodoInProgress}); err != nil {
@@ -112,6 +116,7 @@ func TestCheckpointTodosDebugSpikeIds(t *testing.T) {
 }
 
 func TestCheckpointTodosFromAWorkerAreIgnored(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, _, wSes := worker(t, s)
 	res, err := ckTodos(s, wSes.ID, TodoReport{ID: "frame", Status: TodoCompleted})
@@ -129,6 +134,7 @@ func TestCheckpointTodosFromAWorkerAreIgnored(t *testing.T) {
 }
 
 func TestCheckpointTodosRefusedOnATaskDerivedList(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -152,6 +158,7 @@ func TestCheckpointTodosRefusedOnATaskDerivedList(t *testing.T) {
 }
 
 func TestCheckpointWithoutTodosStoresNull(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, sp := spikeOrchestrator(t, s, "feature")
 	if _, err := ckTodos(s, ses.ID); err != nil { // todos omitted
@@ -166,6 +173,7 @@ func TestCheckpointWithoutTodosStoresNull(t *testing.T) {
 
 // CHORE-64: a root orchestrator names the fixed steps for the work at hand; statuses stay derived.
 func TestCheckpointTodoLabelsRenameRootSteps(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Clean caches", Intent: "chore", Kind: Fake, Model: "fake-1"})
@@ -203,6 +211,7 @@ func TestCheckpointTodoLabelsRenameRootSteps(t *testing.T) {
 
 // CHORE-64: a spike entry may carry a label; a label-only entry keeps the step's status.
 func TestCheckpointTodoLabelsOnSpikeSteps(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, sp := spikeOrchestrator(t, s, "feature")
 	if _, err := ckTodos(s, ses.ID, TodoReport{ID: "frame", Status: TodoInProgress}); err != nil {
