@@ -290,3 +290,100 @@ func TestRegisterPlanRefusesOverlongTitle(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// A check or render unit declares why it has no failing test, so the "no step mentioning a test"
+// warning applies only to test units.
+func TestTreeNoTestStepWarningOnlyForTestUnits(t *testing.T) {
+	tree := lintFixture()
+	task := &tree.Children[0].Children[0]
+	task.Steps = nil
+	task.Units = []TreeUnit{
+		{Title: "logic", Steps: []string{"Write test", "Implement"}},
+		{Title: "docs", Steps: []string{"Edit the page"}, Proof: "check", ProofReason: "docs only"},
+		{Title: "layout", Steps: []string{"Restyle the card"}, Proof: "render", ProofReason: "pure layout"},
+		{Title: "legacy", Steps: []string{"Implement feature"}},
+	}
+	_, w := lintTree(tree)
+	got := strings.Join(w, " | ")
+	if !strings.Contains(got, "unit 4 has no step mentioning a test") {
+		t.Fatalf("the legacy (test) unit must keep the warning: %v", w)
+	}
+	for _, unit := range []string{"unit 2 has no step", "unit 3 has no step"} {
+		if strings.Contains(got, unit) {
+			t.Fatalf("a check or render unit must not get the no-test warning (%q): %v", unit, w)
+		}
+	}
+}
+
+func TestTreeNoTestStepWarningSkippedForTaskLevelProof(t *testing.T) {
+	tree := lintFixture()
+	task := &tree.Children[0].Children[0]
+	task.Steps = []string{"Edit the page"}
+	task.Proof, task.ProofReason = "check", "docs only"
+	_, w := lintTree(tree)
+	if strings.Contains(strings.Join(w, " "), "no step mentioning a test") {
+		t.Fatalf("a check task must not get the no-test warning: %v", w)
+	}
+}
+
+func TestTreeRequiresProofReason(t *testing.T) {
+	for _, proof := range []string{"render", "check"} {
+		tree := lintFixture()
+		task := &tree.Children[0].Children[0]
+		task.Steps = nil
+		task.Units = []TreeUnit{{Title: "ok", Steps: []string{"Write test"}}, {Title: "x", Steps: []string{"Do it"}, Proof: proof}}
+		lintErrors(t, tree, "Task t unit 2: proof "+proof+" needs a proof_reason")
+	}
+	tree := lintFixture()
+	tree.Children[0].Children[0].Proof = "render"
+	lintErrors(t, tree, "Task t: proof render needs a proof_reason")
+	tree = lintFixture()
+	tree.Children[0].Children[0].Proof, tree.Children[0].Children[0].ProofReason = "vibes", "r"
+	lintErrors(t, tree, "Task t: proof must be one of test, render, check")
+}
+
+func TestTreeWarnsRenderUnitWithoutUIReviewer(t *testing.T) {
+	render := []TreeUnit{{Title: "logic", Steps: []string{"Write test"}},
+		{Title: "layout", Steps: []string{"Restyle"}, Proof: "render", ProofReason: "pure layout"}}
+	tree := lintFixture()
+	tree.Children[0].Children[0].Steps, tree.Children[0].Children[0].Units = nil, render
+	_, w := lintTree(tree)
+	if !strings.Contains(strings.Join(w, " "), "unit 2 is proof render but the workflow has no ui_reviewer") {
+		t.Fatalf("warnings=%v", w)
+	}
+
+	tree.Children[0].Children[0].Workflow = &workflow.Spec{Template: "ui-tdd-reviewed"}
+	_, w = lintTree(tree)
+	if strings.Contains(strings.Join(w, " "), "no ui_reviewer") {
+		t.Fatalf("a workflow with a ui_reviewer needs no warning: %v", w)
+	}
+}
+
+func TestRegisterPlanListsExemptions(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Exemptions", Intent: "feature", Kind: Fake, Model: "fake-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := s.LatestSession(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := lintFixture()
+	task := &tree.Children[0].Children[0]
+	task.Steps = nil
+	task.Units = []TreeUnit{
+		{Title: "logic", Steps: []string{"Write test", "Implement"}},
+		{Title: "docs", Steps: []string{"Edit the page"}, Proof: "check", ProofReason: "docs only"},
+		{Title: "layout", Steps: []string{"Restyle"}, Proof: "render", ProofReason: "pure layout"},
+	}
+	res, err := s.RegisterArtifact(ctx, ses.ID, "register", "SPIKE-1", "plan", writeFile(t, planMarkdown(t, tree)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Task t unit 2 (check): docs only", "Task t unit 3 (render): pure layout"}
+	if strings.Join(res.Exemptions, "|") != strings.Join(want, "|") {
+		t.Fatalf("exemptions = %q, want %q", res.Exemptions, want)
+	}
+}

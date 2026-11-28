@@ -480,12 +480,17 @@ func artifactTool(s *Server) ToolDef {
 			if stale == nil {
 				stale = []string{}
 			}
+			exemptions := res.Exemptions
+			if exemptions == nil {
+				exemptions = []string{}
+			}
 			return map[string]any{
 				"artifact_id":    res.ArtifactID,
 				"revision":       res.Revision,
 				"sections":       sections,
 				"stale_requests": stale,
 				"warnings":       res.Warnings,
+				"exemptions":     exemptions,
 			}, nil
 		},
 	}

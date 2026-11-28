@@ -3186,3 +3186,22 @@ func TestItemsToolDescriptionListsCreateOnlyFields(t *testing.T) {
 		}
 	}
 }
+
+// swarm_artifact register returns the plan's non-test units with their reasons, for the approval brief.
+func TestSwarmArtifactReturnsExemptions(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	body := "## Work breakdown\n```swarm-tree\n" + `{"root":{"type":"epic","title":"Epic"},"children":[{"ref":"s","type":"story","title":"Story","children":[{"ref":"t","type":"task","title":"Build feature","workflow":{"template":"tdd-reviewed"},"units":[{"title":"logic","steps":["Write test"]},{"title":"docs","steps":["Edit"],"proof":"check","proof_reason":"docs only"}],"verify":["go test ./..."]}]}]}` + "\n```\n"
+	out, err := s.call(context.Background(), seed.Caller, "swarm_artifact", `{"op":"register","item":"`+seed.RootKey+`","kind":"plan","path":"`+writeSpec(t, body)+`"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Exemptions []string `json:"exemptions"`
+	}
+	if err := json.Unmarshal(mustJSON(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Exemptions) != 1 || result.Exemptions[0] != "Task t unit 2 (check): docs only" {
+		t.Fatalf("exemptions=%v", result.Exemptions)
+	}
+}

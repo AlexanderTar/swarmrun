@@ -48,6 +48,8 @@ type ArtifactResult struct {
 	Sections      []ArtifactSection
 	StaleRequests []string
 	Warnings      []string
+	// Exemptions lists every non-test unit (and task) of a plan with its reason, for the approval brief.
+	Exemptions []string
 }
 
 type TreeUnit struct {
@@ -420,7 +422,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 	}
 	sections := SplitSections(string(body))
 	var tree *Tree
-	warnings := []string{}
+	warnings, exemptions := []string{}, []string{}
 	// A debug_report on a bug (any non-spike) may omit the tree. A plan, and a
 	// debug spike's report, still need one. A tree that is present is parsed
 	// and linted either way.
@@ -441,6 +443,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 			if err := checkTreeBriefs(t); err != nil {
 				return ArtifactResult{}, err
 			}
+			exemptions = treeExemptions(t)
 			tree = &t
 		}
 	}
@@ -565,7 +568,7 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 		if err != nil {
 			return err
 		}
-		out = ArtifactResult{ArtifactID: artifactID, Revision: revision, Sections: sections, StaleRequests: stale, Warnings: warnings}
+		out = ArtifactResult{ArtifactID: artifactID, Revision: revision, Sections: sections, StaleRequests: stale, Warnings: warnings, Exemptions: exemptions}
 		return nil
 	})
 	return out, err

@@ -3,6 +3,7 @@ package runtime
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -67,11 +68,29 @@ func lintTree(tree Tree) (errs []error, warnings []string) {
 					errs = append(errs, fmt.Errorf("Unit %d needs a title and at least one step.", i+1))
 				}
 			}
+			if err := items.ValidateProof(n.Proof, n.ProofReason, ""); err != nil {
+				errs = append(errs, fmt.Errorf("Task %s: %w.", ref, err))
+			}
+			for i, u := range n.Units {
+				if err := items.ValidateProof(u.Proof, u.ProofReason, fmt.Sprintf("unit %d: ", i+1)); err != nil {
+					errs = append(errs, fmt.Errorf("Task %s %w.", ref, err))
+				}
+			}
 			if n.Workflow != nil {
 				resolved, err := workflow.Resolve(*n.Workflow, n.TddExempt != nil)
 				if err != nil {
 					errs = append(errs, fmt.Errorf("Task %s workflow: %w.", ref, err))
 				} else {
+					if !hasUIReviewer(resolved) {
+						if n.Proof == items.ProofRender {
+							warnings = append(warnings, fmt.Sprintf("Task %s is proof render but the workflow has no ui_reviewer.", ref))
+						}
+						for i, u := range n.Units {
+							if u.Proof == items.ProofRender {
+								warnings = append(warnings, fmt.Sprintf("Task %s unit %d is proof render but the workflow has no ui_reviewer.", ref, i+1))
+							}
+						}
+					}
 					role := workflow.RunRole(resolved)
 					if n.RoleHint != "" && n.RoleHint != role {
 						errs = append(errs, fmt.Errorf("Task %s role_hint %s doesn't match its workflow (%s).", ref, n.RoleHint, role))
@@ -96,11 +115,13 @@ func lintTree(tree Tree) (errs []error, warnings []string) {
 							}
 							return false
 						}
-						if len(n.Units) == 0 && !containsTest(n.Steps) {
+						// Only test units are expected to name a test step; a render or check
+						// unit declares why it has none.
+						if len(n.Units) == 0 && (n.Proof == "" || n.Proof == items.ProofTest) && !containsTest(n.Steps) {
 							warnings = append(warnings, fmt.Sprintf("Task %s has no step mentioning a test (its workflow has a tdd gate).", ref))
 						}
 						for i, u := range n.Units {
-							if !containsTest(u.Steps) {
+							if (u.Proof == "" || u.Proof == items.ProofTest) && !containsTest(u.Steps) {
 								warnings = append(warnings, fmt.Sprintf("Task %s unit %d has no step mentioning a test (its workflow has a tdd gate).", ref, i+1))
 							}
 						}
@@ -151,4 +172,31 @@ func lintTree(tree Tree) (errs []error, warnings []string) {
 		visit(c, level)
 	}
 	return errs, warnings
+}
+
+// hasUIReviewer reports whether a resolved workflow has a ui_reviewer review step.
+func hasUIReviewer(w workflow.Spec) bool {
+	for _, st := range w.Steps {
+		if slices.Contains(st.Review, "ui_reviewer") {
+			return true
+		}
+	}
+	return false
+}
+
+// treeExemptions lists every task unit (and task) of a plan whose proof is not a test, with its reason,
+// so the approval brief can show each exemption.
+func treeExemptions(tree Tree) []string {
+	out := []string{}
+	for _, n := range tree.Tasks() {
+		if n.Proof != "" && n.Proof != items.ProofTest {
+			out = append(out, fmt.Sprintf("Task %s (%s): %s", n.Ref, n.Proof, n.ProofReason))
+		}
+		for i, u := range n.Units {
+			if u.Proof != "" && u.Proof != items.ProofTest {
+				out = append(out, fmt.Sprintf("Task %s unit %d (%s): %s", n.Ref, i+1, u.Proof, u.ProofReason))
+			}
+		}
+	}
+	return out
 }
