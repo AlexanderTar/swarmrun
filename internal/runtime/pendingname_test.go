@@ -28,6 +28,7 @@ func pendingName(t *testing.T, s *Store, sesID string) string {
 // TASK-769: a RenameCommand kind's session carries its agent name as pending
 // at launch and at resume; the hook-titled kind (claude) never does.
 func TestLaunchAndResumeSetPendingSessionName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := renameStore(t)
 	ctx := context.Background()
 	a, ses, _ := titlePendingSpike(t, s)
@@ -44,6 +45,7 @@ func TestLaunchAndResumeSetPendingSessionName(t *testing.T) {
 }
 
 func TestHookTitledKindNeverGetsAPendingName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := renameStore(t)
 	ctx := context.Background()
 	a, ses, _ := titlePendingSpike(t, s)
@@ -72,6 +74,7 @@ func TestHookTitledKindNeverGetsAPendingName(t *testing.T) {
 }
 
 func TestRenameSetsPendingNameOnTheLiveSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := renameStore(t)
 	ctx := context.Background()
 	_, ses, _ := titlePendingSpike(t, s)

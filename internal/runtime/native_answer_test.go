@@ -63,6 +63,7 @@ func hookSimulate(t *testing.T, s *Store, ses string, np NativePrompt, answer st
 }
 
 func TestNativeAnswerApprovesOnlyWithMatchingEvidence(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 
@@ -117,6 +118,7 @@ func TestNativeAnswerApprovesOnlyWithMatchingEvidence(t *testing.T) {
 }
 
 func TestNativeAnswerAgentReportedIsAcceptedAndFlagged(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "") // -> "Resolved in terminal"
@@ -144,6 +146,7 @@ func TestNativeAnswerAgentReportedIsAcceptedAndFlagged(t *testing.T) {
 }
 
 func TestNativeAnswerAgentReportedRequestChanges(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "")
@@ -169,6 +172,7 @@ func TestNativeAnswerAgentReportedRequestChanges(t *testing.T) {
 // approved request's own response_text, the same way request_changes and
 // confirm_repos already carry it.
 func TestNativeAnswerApproveKeepsTypedFreeTextAsComment(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "Looks good, ship it")
@@ -189,6 +193,7 @@ func TestNativeAnswerApproveKeepsTypedFreeTextAsComment(t *testing.T) {
 // no option-label prefix is accepted on the agent's word; text that starts
 // with the *other* decision's label is still a mismatch.
 func TestMatchDecisionEvidence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name          string
 		responseText  string
@@ -247,6 +252,7 @@ func TestMatchDecisionEvidence(t *testing.T) {
 // and no explicit Comment succeeds -- the old "Add a comment describing
 // what to change." refusal is removed.
 func TestNativeAnswerTypedFreeTextRequestChangesNeedsNoComment(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "Let's tighten scope first")
@@ -268,6 +274,7 @@ func TestNativeAnswerTypedFreeTextRequestChangesNeedsNoComment(t *testing.T) {
 }
 
 func TestBoardApprovalHasNullEvidence(t *testing.T) {
+	t.Parallel()
 	s, _, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	out, err := s.Approve(ctx, req.ID, ApproveInput{SectionSHA256: req.SectionSHA256,
@@ -288,6 +295,7 @@ func TestBoardApprovalHasNullEvidence(t *testing.T) {
 }
 
 func TestNativeAnswerMismatchIsRefusedEvenWhenTextPresent(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "Approve")
@@ -299,6 +307,7 @@ func TestNativeAnswerMismatchIsRefusedEvenWhenTextPresent(t *testing.T) {
 }
 
 func TestNativeAnswerRefusesAnotherAgentsEvidence(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "Approve")
@@ -324,6 +333,7 @@ func TestNativeAnswerRefusesAnotherAgentsEvidence(t *testing.T) {
 // own "already resolved" guard fires first here, not approveCheck's "This
 // request changed" text. Either way nothing gets approved.
 func TestNativeAnswerStaleSectionConflicts(t *testing.T) {
+	t.Parallel()
 	s, ses, req, path := seedApprovalWithNativePromptAndPath(t)
 	ctx := context.Background()
 	hookSimulate(t, s, ses, *req.NativePrompt, "Approve")
@@ -350,6 +360,7 @@ func TestNativeAnswerStaleSectionConflicts(t *testing.T) {
 }
 
 func TestNativeAnswerConfirmRepos(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoID := seedRepo(t, s, "endurio-chat")
@@ -382,6 +393,7 @@ func TestNativeAnswerConfirmRepos(t *testing.T) {
 // 6.3 (spec 1.8 D2): Approve on confirm_repos confirms proposed (minus
 // dropped) plus expansion in one go.
 func TestNativeAnswerConfirmReposApprovesProposedAndExpansionTogether(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	kept := seedRepo(t, s, "endurio-chat")
@@ -422,6 +434,7 @@ func TestNativeAnswerConfirmReposApprovesProposedAndExpansionTogether(t *testing
 // confirmed_repos/repos_version, and sends approval_result, not
 // repos_confirmed.
 func TestNativeAnswerConfirmReposRequestChangesLeavesReposUntouched(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoID := seedRepo(t, s, "endurio-chat")
@@ -505,6 +518,7 @@ func latestEventPayload(t *testing.T, s *Store, eventType string) string {
 // Cursor and Muse receive a child approval prompt and can forward its native
 // tool return with answer_text. A bare native_answer still cannot approve.
 func TestNativePromptForMsgAllowsUnhookedOrchestratorKinds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -536,6 +550,7 @@ func TestNativePromptForMsgAllowsUnhookedOrchestratorKinds(t *testing.T) {
 // request_user_input_async is hooked, so a child's approval question gets a
 // native prompt instead of errChildApprovalNoNativePath.
 func TestNativePromptForMsgAllowedForCodex(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, _, wSes := worker(t, s)
@@ -561,6 +576,7 @@ func TestNativePromptForMsgAllowedForCodex(t *testing.T) {
 // approval_result the child receives directly, with no separate request
 // row, for both an observed and an agent-reported hook answer.
 func TestNativeAnswerChildApprovalObservedAndAgentReported(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name     string
@@ -637,6 +653,7 @@ func TestNativeAnswerChildApprovalObservedAndAgentReported(t *testing.T) {
 // and succeeded, producing two conflicting approval_result messages for one
 // question.
 func TestNativeAnswerRefusesASecondRowForTheSameRef(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, _, wSes := worker(t, s)
@@ -681,6 +698,7 @@ func TestNativeAnswerRefusesASecondRowForTheSameRef(t *testing.T) {
 // names those). Reproduced here as the orchestrator mistakenly using its own
 // plain question's request id as the ⟦swarm:...⟧ ref.
 func TestNativeAnswerRefusesANonApprovalRequestKind(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Wrong kind", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -715,6 +733,7 @@ func TestNativeAnswerRefusesANonApprovalRequestKind(t *testing.T) {
 // forged its own local evidence row bound to another agent's approve_section
 // ref could move that other agent's request to approved.
 func TestNativeAnswerRefusesARequestOwnedByAnotherAgent(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	_ = ses
@@ -749,6 +768,7 @@ func TestNativeAnswerRefusesARequestOwnedByAnotherAgent(t *testing.T) {
 // evidence row bound to another agent's approval-question message id could
 // resolve someone else's child approval.
 func TestNativeAnswerRefusesAMessageRefNotAddressedToTheCaller(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -785,6 +805,7 @@ func TestNativeAnswerRefusesAMessageRefNotAddressedToTheCaller(t *testing.T) {
 // Task 12: an approval_result counts as the owed answer, so the 10-minute
 // question_unanswered scan never fires for it.
 func TestNativeAnswerChildApprovalSuppressesOwedAnswerRelay(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	_ = tm
 	ctx := context.Background()

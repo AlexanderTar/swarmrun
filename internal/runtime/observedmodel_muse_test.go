@@ -25,12 +25,14 @@ func (m *museObserverFake) ObserveModel(_, providerSessionID string) (string, st
 }
 
 func TestReconcileRecordsMuseObservedModel(t *testing.T) {
+	t.Parallel()
 	reconcileRecordsObservedModel(t, kinds.Muse, "muse-old", "muse-new")
 }
 
 // Grok sessions write their model to the grok home's summary.json and send no
 // model in any hook, so the reconcile tick observes them like Muse's.
 func TestReconcileRecordsGrokObservedModel(t *testing.T) {
+	t.Parallel()
 	reconcileRecordsObservedModel(t, kinds.Grok, "grok-4.6", "grok-4.7")
 }
 

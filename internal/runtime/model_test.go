@@ -14,6 +14,7 @@ import (
 )
 
 func TestSessionStateLive(t *testing.T) {
+	t.Parallel()
 	for _, s := range []SessionState{Spawning, Running, PauseRequested, Quiescing, Stopping} {
 		if !s.Live() {
 			t.Errorf("%s should be live", s)
@@ -27,6 +28,7 @@ func TestSessionStateLive(t *testing.T) {
 }
 
 func TestSessionStatePausing(t *testing.T) {
+	t.Parallel()
 	for _, s := range []SessionState{PauseRequested, Quiescing, Stopping} {
 		if !s.Pausing() {
 			t.Errorf("%s should be pausing", s)
@@ -39,6 +41,7 @@ func TestSessionStatePausing(t *testing.T) {
 
 // Labels are §17.2 exactly.
 func TestSessionStateLabel(t *testing.T) {
+	t.Parallel()
 	want := map[SessionState]string{
 		Spawning: "Starting", Running: "Running", PauseRequested: "Pause requested",
 		Quiescing: "Finishing current step", Stopping: "Finishing current step",
@@ -54,6 +57,7 @@ func TestSessionStateLabel(t *testing.T) {
 
 // The envelope's JSON keys are spec §6.2; clients decode by key.
 func TestEnvelopeJSONKeys(t *testing.T) {
+	t.Parallel()
 	e := Envelope{V: 1, MsgID: "msg_1", Seq: 7, Kind: "assignment", Origin: "daemon",
 		To: Party{Agent: "agt_1", Name: "coder", Session: "ses_1"}, RootItem: "EPIC-12",
 		Item: "TASK-98", Payload: json.RawMessage(`{"brief":"x"}`)}
@@ -79,6 +83,7 @@ func TestEnvelopeJSONKeys(t *testing.T) {
 }
 
 func TestStoreLogf(t *testing.T) {
+	t.Parallel()
 	s := &Store{}
 	s.logf("no logger set: %d", 1) // must not panic when Log is nil
 
@@ -92,6 +97,7 @@ func TestStoreLogf(t *testing.T) {
 
 // tx must notify subscribers after a commit but not after a rolled-back write.
 func TestStoreTxNotifiesOnlyAfterCommit(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ev := events.New(d, time.Now)
 	s := &Store{DB: d, Events: ev}
@@ -123,6 +129,7 @@ func TestStoreTxNotifiesOnlyAfterCommit(t *testing.T) {
 // keys crash the approval page (sha7 on undefined) and blank verification
 // lines, so this pins the shape.
 func TestGitRefAndVerifyMarshalLowercaseWireKeys(t *testing.T) {
+	t.Parallel()
 	got, err := json.Marshal(GitRef{Repo: "r", Branch: "b", SHA: "abc123", Dirty: true})
 	if err != nil {
 		t.Fatal(err)

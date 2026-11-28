@@ -14,6 +14,7 @@ import (
 // completed checkpoint, its operations are not cancelled, and its pane is
 // never killed. Coders still finish exactly as before.
 func TestRootDoneKeepsLiveOrchestratorsWithoutDaemonCompleted(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -93,6 +94,7 @@ func TestRootDoneKeepsLiveOrchestratorsWithoutDaemonCompleted(t *testing.T) {
 // finish still needs a finishing checkpoint, but accepted once its root is
 // Done, and the session then ends on the normal 60 s grace + idle path.
 func TestOrchestratorCompletedAcceptedOnceRootIsDone(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	mustExec(t, s.DB, `INSERT INTO repos (id, name, path, remote_url, remote_owner, default_branch, source, created_at, updated_at)
@@ -171,6 +173,7 @@ func TestOrchestratorCompletedAcceptedOnceRootIsDone(t *testing.T) {
 // epic orchestrator without a plan is accepted instead of leaving it to be
 // nudged forever.
 func TestOrchestratorFinalNoteSkipsRequiredArtifactOnDoneRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -192,6 +195,7 @@ func TestOrchestratorFinalNoteSkipsRequiredArtifactOnDoneRoot(t *testing.T) {
 // on a root that goes Done never started, so it finishes as before instead of
 // launching later onto a Done root only to be nudged.
 func TestRootDoneFinishesQueuedOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -211,6 +215,7 @@ func TestRootDoneFinishesQueuedOrchestrator(t *testing.T) {
 // blocks its final note once the root is Done, so it cannot be left to be
 // nudged forever.
 func TestOrchestratorFinalNoteSkipsOpenQuestionsOnDoneRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -233,6 +238,7 @@ func TestOrchestratorFinalNoteSkipsOpenQuestionsOnDoneRoot(t *testing.T) {
 // onto the fixed build, and the fixed build killed it 73 s later on the old
 // build's row.
 func TestReconcileIgnoresDaemonCompletedOnOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -291,6 +297,7 @@ func insertLegacyRootDoneNote(t *testing.T, s *Store, orch Agent, ses Session) {
 // crashed, even with a daemon-written completed on record. Read as finished,
 // it would get no crash notice and no nudge, and the user no final note.
 func TestDeadOrchestratorWithDaemonCompletedIsCrashed(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
