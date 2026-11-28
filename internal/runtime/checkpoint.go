@@ -964,7 +964,9 @@ func hasRender(entries []Verify, unit int) bool {
 func anyUnitEvidence(entries []Verify, units []int) (evState, int) {
 	tags := map[int]bool{}
 	for _, v := range entries {
-		if v.Phase == "red" && !v.OK && (units == nil || slices.Contains(units, v.Unit)) {
+		// Unit 0 is the untagged pair: a package-wide finding names no unit,
+		// so the pair that fixes it needs no tag.
+		if v.Phase == "red" && !v.OK && (units == nil || v.Unit == 0 || slices.Contains(units, v.Unit)) {
 			tags[v.Unit] = true
 		}
 	}
