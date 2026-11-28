@@ -18,6 +18,7 @@ import (
 // Spec E1 copy, now the finish question (2026-09-29-finish-with-pr): with no
 // integrated git refs (the "git":[] fixture shape) it keeps the three PR options.
 func TestNativePromptForAcceptKinds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -119,6 +120,7 @@ func decodeNP(t *testing.T, p map[string]any) NativePrompt {
 
 // Spec E1.
 func TestAcceptRowRoutesToLiveRootOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -158,6 +160,7 @@ func TestAcceptRowRoutesToLiveRootOrchestrator(t *testing.T) {
 
 // Spec E4.
 func TestAcceptRowStaysAgentlessWithoutLiveOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -181,6 +184,7 @@ func TestAcceptRowStaysAgentlessWithoutLiveOrchestrator(t *testing.T) {
 
 // Spec E11 (exhaust): the relay keeps the native prompt even while the kind is out of usage.
 func TestAcceptRelayIsNotHeldWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -228,6 +232,7 @@ func approvalResultFor(t *testing.T, s *Store, toAgentID, reqID string) map[stri
 
 // Spec E2.
 func TestNativeAnswerApprovesRoutedAcceptRow(t *testing.T) {
+	t.Parallel()
 	s, orch, orchSes := routedAccept(t, "Create PR, auto-merge when checks pass")
 	ctx := context.Background()
 	out, err := s.Ask(ctx, orchSes, AskInput{Kind: "native_answer", Ref: "req_accept", Decision: "auto_merge"})
@@ -245,6 +250,7 @@ func TestNativeAnswerApprovesRoutedAcceptRow(t *testing.T) {
 
 // Spec E3.
 func TestNativeAnswerRequestChangesOnAcceptRow(t *testing.T) {
+	t.Parallel()
 	s, orch, orchSes := routedAccept(t, "Request changes: rename the flag")
 	ctx := context.Background()
 	out, err := s.Ask(ctx, orchSes, AskInput{Kind: "native_answer", Ref: "req_accept", Decision: "request_changes"})
@@ -261,6 +267,7 @@ func TestNativeAnswerRequestChangesOnAcceptRow(t *testing.T) {
 
 // Spec E6.
 func TestNativeAnswerStaleAcceptIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, orchSes := routedAccept(t, "Approve")
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE requests SET state = 'stale' WHERE id = 'req_accept'`); err != nil {
@@ -276,6 +283,7 @@ func TestNativeAnswerStaleAcceptIsRefused(t *testing.T) {
 
 // Spec E8.
 func TestCloseSpikeRelaysNativePrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Nothing", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -311,6 +319,7 @@ func TestCloseSpikeRelaysNativePrompt(t *testing.T) {
 
 // Spec E12.
 func TestAskQuestionReusesOpenRowWithSamePrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Dedupe", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -350,6 +359,7 @@ func TestAskQuestionReusesOpenRowWithSamePrompt(t *testing.T) {
 
 // Spec copy: question and blocker relays.
 func TestRelayRequestForQuestionAndBlocker(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Relay", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -385,6 +395,7 @@ func TestRelayRequestForQuestionAndBlocker(t *testing.T) {
 
 // Spec E11 (dedupe): an unacked relay is counted but not sent again.
 func TestResurfaceSkipsRequestsWithAPendingRelay(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	a, err := s.AgentByID(ctx, req.AgentID)
@@ -420,6 +431,7 @@ func TestResurfaceSkipsRequestsWithAPendingRelay(t *testing.T) {
 // that stale relay as still pending forever, so the request was never
 // resurfaced again even though its bound session could no longer see it.
 func TestResurfaceResendsOnceARelayGoesStale(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	a, err := s.AgentByID(ctx, req.AgentID)
@@ -456,6 +468,7 @@ func TestResurfaceResendsOnceARelayGoesStale(t *testing.T) {
 
 // Spec E5.
 func TestStartOrchestratorBindsAndRelaysAgentlessAcceptRows(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -478,6 +491,7 @@ func TestStartOrchestratorBindsAndRelaysAgentlessAcceptRows(t *testing.T) {
 
 // Spec E9.
 func TestResumeResurfacesOpenRequests(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	fa := s.Adapters[Fake].(*adapter.Fake)
@@ -510,6 +524,7 @@ func TestResumeResurfacesOpenRequests(t *testing.T) {
 
 // Spec E10.
 func TestQuotaResetWakeResurfacesOnlyWhatIsNotVisible(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Quota", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -557,6 +572,7 @@ func TestQuotaResetWakeResurfacesOnlyWhatIsNotVisible(t *testing.T) {
 // accept_fix routed natively to its orchestrator -> auto_merge -> stays in
 // review until merged (2026-09-29-finish-with-pr).
 func TestChoreEndToEndAcceptFix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	mustExec(t, s.DB, `INSERT INTO repos (id, name, path, remote_url, remote_owner, default_branch, source, created_at, updated_at)

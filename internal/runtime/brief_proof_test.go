@@ -11,6 +11,7 @@ import (
 // A package with mixed proofs: the coder's brief names each unit's proof and reason, and the
 // reviewer's brief points at the test value checklist and the render/check reasons.
 func TestBriefShowsEachUnitsProof(t *testing.T) {
+	t.Parallel()
 	it := items.Item{Key: "TASK-1", Title: "Mixed", Brief: "do it", Units: []items.Unit{
 		{Title: "Logic", Steps: []string{"write a test", "implement"}},
 		{Title: "Layout", Steps: []string{"restyle the card"}, Proof: items.ProofRender, ProofReason: "pure layout"},
@@ -48,6 +49,7 @@ func TestBriefShowsEachUnitsProof(t *testing.T) {
 
 // A task without units still tells its coder when its proof is render or check.
 func TestBriefShowsTaskLevelProof(t *testing.T) {
+	t.Parallel()
 	it := items.Item{Key: "TASK-1", Title: "Layout", Brief: "do it", Steps: []string{"restyle the card"},
 		Proof: items.ProofRender, ProofReason: "pure layout"}
 	spec := workflow.Spec{Steps: workflow.Templates["tdd-reviewed"]}

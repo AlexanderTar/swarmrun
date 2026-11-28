@@ -30,6 +30,7 @@ func reconcileOnce(t *testing.T, s *Store) {
 // A kind with no hooks (muse) is busy when its pane shows the adapter's busy
 // footer: the reconcile tick samples it, and the clock starts at the first sample.
 func TestPaneBusyFooterReadsBusy(t *testing.T) {
+	t.Parallel()
 	s, tm, at, sid := busySession(t, "PaneBusy")
 	name := tm.panes[0].Session
 	showPane(tm, name, paneBusyFooter)
@@ -52,6 +53,7 @@ func TestPaneBusyFooterReadsBusy(t *testing.T) {
 
 // Back at the idle prompt, the pane evidence is gone.
 func TestPaneIdlePromptClearsBusy(t *testing.T) {
+	t.Parallel()
 	s, tm, _, sid := busySession(t, "PaneIdle")
 	name := tm.panes[0].Session
 	showPane(tm, name, paneBusyFooter)
@@ -69,6 +71,7 @@ func TestPaneIdlePromptClearsBusy(t *testing.T) {
 // A footer that sits next to a question or permission dialog is a worker waiting
 // for a person, not working.
 func TestPaneBusyWithDialogIsNotBusy(t *testing.T) {
+	t.Parallel()
 	s, tm, _, sid := busySession(t, "PaneDialog")
 	name := tm.panes[0].Session
 	s.Adapters[Fake].(*adapter.Fake).PromptMatchers = []adapter.PromptMatcher{
@@ -83,6 +86,7 @@ func TestPaneBusyWithDialogIsNotBusy(t *testing.T) {
 
 // Hook and leader evidence keep their own clock: a pane sample does not move it.
 func TestPaneBusyDoesNotOverrideToolEvidence(t *testing.T) {
+	t.Parallel()
 	s, tm, at, sid := busySession(t, "PaneAndTool")
 	name := tm.panes[0].Session
 	s.ToolStarted(sid)
@@ -102,6 +106,7 @@ func TestPaneBusyDoesNotOverrideToolEvidence(t *testing.T) {
 // agent.undeliverable: the wake tick alone (no reconcile before it) looks at the
 // pane before it calls a worker unreachable.
 func TestPaneBusySuppressesUndeliverable(t *testing.T) {
+	t.Parallel()
 	s, tm, at, _ := busySession(t, "PaneUndeliverable")
 	showPane(tm, tm.panes[0].Session, paneBusyFooter)
 	at.Advance(10 * time.Minute)
@@ -121,6 +126,7 @@ func TestPaneBusySuppressesUndeliverable(t *testing.T) {
 }
 
 func TestPaneBusySuppressesStale(t *testing.T) {
+	t.Parallel()
 	s, tm, at, _ := busySession(t, "PaneStale")
 	showPane(tm, tm.panes[0].Session, paneBusyFooter)
 	at.Advance(45 * time.Minute)
@@ -138,6 +144,7 @@ func TestPaneBusySuppressesStale(t *testing.T) {
 // The board label follows pane busy like any other evidence: plain running until
 // busyShownAfter, then busy.
 func TestPaneBusyDrivesTheBoardLabel(t *testing.T) {
+	t.Parallel()
 	s, tm, at, sid := busySession(t, "PaneLabel")
 	showPane(tm, tm.panes[0].Session, paneBusyFooter)
 	reconcileOnce(t, s)
@@ -154,6 +161,7 @@ func TestPaneBusyDrivesTheBoardLabel(t *testing.T) {
 // progress_deadlock relays a worker that went quiet after a progress checkpoint;
 // a worker the daemon sees working is not quiet.
 func TestBusyWorkerGetsNoProgressDeadlockRelay(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -197,6 +205,7 @@ func nudgeCount(s *Store, agentID string) int {
 // A worker that stays busy for progressNudgeAfter without a checkpoint is asked
 // for one, once per window.
 func TestBusyWorkerWithoutCheckpointGetsOneNudgePerWindow(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeMe")
 	_, agentID := busyLiveRow(t, s, sid)
 	s.ToolStarted(sid)
@@ -228,6 +237,7 @@ func TestBusyWorkerWithoutCheckpointGetsOneNudgePerWindow(t *testing.T) {
 // A worker inside one long tool call never reaches a tool boundary, so it cannot
 // ack its reminder; a new one must not pile up behind the unacked one.
 func TestNudgeWaitsForThePendingOneToBeRead(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgePileUp")
 	_, agentID := busyLiveRow(t, s, sid)
 	s.ToolStarted(sid)
@@ -251,6 +261,7 @@ func TestNudgeWaitsForThePendingOneToBeRead(t *testing.T) {
 
 // A checkpoint restarts the clock, and an idle worker is never nudged.
 func TestNudgeWaitsForSilenceAndBusy(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeQuiet")
 	ctx := context.Background()
 	_, agentID := busyLiveRow(t, s, sid)
@@ -274,6 +285,7 @@ func TestNudgeWaitsForSilenceAndBusy(t *testing.T) {
 
 // No reminder while the worker is being paused or its kind is out of usage.
 func TestNudgeSkipsPausedAndExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgePaused")
 	_, agentID := busyLiveRow(t, s, sid)
 	s.ToolStarted(sid)
@@ -296,6 +308,7 @@ func TestNudgeSkipsPausedAndExhausted(t *testing.T) {
 // fresh working stretch: the nudge clock restarts at the wake, not at the last
 // checkpoint from before the idle gap.
 func TestNudgeRestartsAtTheCurrentWorkingStretch(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeWake")
 	ctx := context.Background()
 	_, agentID := busyLiveRow(t, s, sid)
@@ -326,6 +339,7 @@ func TestNudgeRestartsAtTheCurrentWorkingStretch(t *testing.T) {
 // turn end, thirty seconds idle, then six more minutes with no checkpoint
 // is one nudge: the clock does not restart on a short turn boundary.
 func TestNudgeKeepsTheClockAcrossAShortTurnGap(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeGap")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -346,6 +360,7 @@ func TestNudgeKeepsTheClockAcrossAShortTurnGap(t *testing.T) {
 // The old turnSince must not anchor the window while the turn is still ended,
 // or the worker is nudged the moment the leader looks busy, before any tool call.
 func TestNudgeIgnoresAStaleStretchWhenLeaderWakesAfterIdle(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeLeaderWake")
 	ctx := context.Background()
 	_, agentID := busyLiveRow(t, s, sid)
@@ -369,6 +384,7 @@ func TestNudgeIgnoresAStaleStretchWhenLeaderWakesAfterIdle(t *testing.T) {
 // The hours since the last tool are the idle gap: the first tool call is a
 // new stretch, and the old clock must not nudge it.
 func TestNudgeRestartsWhenATurnIsCutOffBeforeTheWake(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeQuotaCut")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -393,6 +409,7 @@ func TestNudgeRestartsWhenATurnIsCutOffBeforeTheWake(t *testing.T) {
 // one nudge. A workingSince that returned toolSince would restart on each
 // 0→1 transition and report zero.
 func TestNudgeCountsSequentialShortCallsAsOneStretch(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeSeq")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -412,6 +429,7 @@ func TestNudgeCountsSequentialShortCallsAsOneStretch(t *testing.T) {
 // then does UserPromptSubmit run TurnEnded. An Escape during a tool call has
 // no Stop, so that wake must not remind the agent for the hours it sat idle.
 func TestNudgeRestartsAfterAnInterruptedTurnWhenTheDaemonPastes(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgePaste")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -435,6 +453,7 @@ func TestNudgeRestartsAfterAnInterruptedTurnWhenTheDaemonPastes(t *testing.T) {
 // runs before that event refreshes the hook. The first tool call of the new
 // stretch is not a reminder for the silence.
 func TestNudgeRestartsAfterAnInterruptedOpenToolCall(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeInterrupt")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -455,6 +474,7 @@ func TestNudgeRestartsAfterAnInterruptedOpenToolCall(t *testing.T) {
 // the idle mark stays at the Stop and a wake a few seconds later does not
 // start a new clock.
 func TestNudgeKeepsTheClockWhenStopClosesALongOpenTool(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeLongStop")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -478,6 +498,7 @@ func TestNudgeKeepsTheClockWhenStopClosesALongOpenTool(t *testing.T) {
 // count. stretchIdle must not treat idleAt as the end of the stretch while
 // turnEndedAt is still zero.
 func TestNudgeKeepsTheClockThroughALongThink(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "NudgeThink")
 	_, agentID := busyLiveRow(t, s, sid)
 
@@ -496,6 +517,7 @@ func TestNudgeKeepsTheClockThroughALongThink(t *testing.T) {
 // a stray open tool call (a post-Stop hook with no matching end) must not earn
 // it a "write a progress checkpoint" reminder.
 func TestNudgeSkipsASessionWithACompletedCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)

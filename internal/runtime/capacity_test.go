@@ -12,6 +12,7 @@ import (
 )
 
 func TestOperationReason(t *testing.T) {
+	t.Parallel()
 	for key, want := range map[string]string{
 		"capacity:ses_1": "capacity",
 		"resume:ses_1":   "resume",
@@ -85,6 +86,7 @@ func countKind(s *Store, kind string) int {
 // newest agents, each through a capacity-keyed handoff, and later ticks are
 // no-ops.
 func TestEnforceCapacityPausesTheNewestAgentsOverTheLimit(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -134,6 +136,7 @@ func TestEnforceCapacityPausesTheNewestAgentsOverTheLimit(t *testing.T) {
 // Spec scenario 3: a holder still saving its handoff counts toward the
 // reduction, so a second tick does not pause an extra agent.
 func TestEnforceCapacityCountsInFlightPauses(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -164,6 +167,7 @@ func TestEnforceCapacityCountsInFlightPauses(t *testing.T) {
 // Spec scenario 4: each skip rule protects the newest agent P, so the older
 // plain worker U is paused instead.
 func TestEnforceCapacitySkipRules(t *testing.T) {
+	t.Parallel()
 	for name, protect := range map[string]func(t *testing.T, s *Store, p Agent, pSes Session){
 		"open request": func(t *testing.T, s *Store, p Agent, pSes Session) {
 			mustExec(t, s.DB, `INSERT INTO requests (id, kind, is_hitl, agent_id, session_id, item_id, prompt, state, created_at)
@@ -218,6 +222,7 @@ func TestEnforceCapacitySkipRules(t *testing.T) {
 // Spec scenario 4 (orchestrator rule) + "no eligible agent is not an error":
 // an orchestrator with a live child is never paused.
 func TestEnforceCapacitySkipsOrchestratorWithLiveChildren(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -246,6 +251,7 @@ func TestEnforceCapacitySkipsOrchestratorWithLiveChildren(t *testing.T) {
 
 // Spec scenario 5: workers go before orchestrators, even an older worker.
 func TestEnforceCapacityPausesWorkersBeforeOrchestrators(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -269,6 +275,7 @@ func TestEnforceCapacityPausesWorkersBeforeOrchestrators(t *testing.T) {
 // Spec scenario 12: a refused replacement is logged and skipped; the next
 // candidate is paused and the tick does not fail.
 func TestEnforceCapacitySkipsARefusedReplacement(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -290,6 +297,7 @@ func TestEnforceCapacitySkipsARefusedReplacement(t *testing.T) {
 // Spec scenario 6: raising the limit resumes a capacity-paused agent before
 // a queued spawn takes the slot, in one Reconcile tick.
 func TestReconcileResumesCapacityPausedBeforeQueuedSpawns(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -335,6 +343,7 @@ func TestReconcileResumesCapacityPausedBeforeQueuedSpawns(t *testing.T) {
 // Spec scenario 7: among capacity-paused agents, the earliest pause resumes
 // first, by created_at, not by updated_at (which every phase swap bumps).
 func TestResumeOperationsResumesTheEarliestPauseFirst(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 8)
@@ -367,6 +376,7 @@ func TestResumeOperationsResumesTheEarliestPauseFirst(t *testing.T) {
 // instead of launching; a repeat is a no-op; a freed slot starts the
 // successor in resume mode with no agent.retried.
 func TestResumeWhenFullQueuesForAFreeSlot(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -422,6 +432,7 @@ func TestResumeWhenFullQueuesForAFreeSlot(t *testing.T) {
 // Spec scenario 9: Resume with room behaves as before: an immediate new
 // generation and no operation row.
 func TestResumeWithRoomStartsAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -495,6 +506,7 @@ func TestQueuedResumeSkipsTheHandoffGate(t *testing.T) {
 // pausing another agent for it would only flap that agent back once the
 // leaver lets go.
 func TestEnforceCapacityCountsHoldersAlreadyLeaving(t *testing.T) {
+	t.Parallel()
 	for name, leave := range map[string]func(t *testing.T, s *Store, a Agent, aSes Session){
 		"pause requested": func(t *testing.T, s *Store, a Agent, aSes Session) {
 			mustExec(t, s.DB, `UPDATE sessions SET state = 'pause_requested' WHERE id = ?`, aSes.ID)
@@ -542,6 +554,7 @@ func TestEnforceCapacityCountsHoldersAlreadyLeaving(t *testing.T) {
 // a running agent's slot (the 2026-09-28 incident: StartSpike skipped Admit,
 // so EnforceCapacity paused a working designer to make room).
 func TestStartSpikeAtTheLimitQueuesInsteadOfPausingOthers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -600,6 +613,7 @@ func TestStartSpikeAtTheLimitQueuesInsteadOfPausingOthers(t *testing.T) {
 // make room. Retry must queue instead, exactly like Resume, and a repeat
 // call while queued must not create a second operation.
 func TestRetryAtTheLimitQueuesInsteadOfPausingOthers(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -681,6 +695,7 @@ func TestRetryAtTheLimitQueuesInsteadOfPausingOthers(t *testing.T) {
 // must re-enable auto_restart, or a Retry-after-Cancel at the limit reports
 // success but never actually starts.
 func TestRetryAfterCancelAtTheLimitAutoRestarts(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -719,6 +734,7 @@ func TestRetryAfterCancelAtTheLimitAutoRestarts(t *testing.T) {
 // call while still queued must not create a second operation, but a
 // different note must still reach the agent -- the latest call wins.
 func TestRetryAtTheLimitRepeatUpdatesTheNote(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -753,6 +769,7 @@ func TestRetryAtTheLimitRepeatUpdatesTheNote(t *testing.T) {
 // startSuccessor has already delivered whatever note it carried -- a repeat
 // Retry racing in after that must not silently rewrite history in the row.
 func TestRetryAtTheLimitRepeatPastQueuedDoesNotRewriteTheNote(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)

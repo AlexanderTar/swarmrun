@@ -18,6 +18,7 @@ func overCapVerify() []string {
 // BUG-167: a plan whose task kickoff can't fit the brief cap is refused when registered, naming the
 // task and its size, not at swarm_workflow start after the user approved it.
 func TestRegisterPlanRefusesATaskWhoseKickoffExceedsTheCap(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -49,6 +50,7 @@ func TestRegisterPlanRefusesATaskWhoseKickoffExceedsTheCap(t *testing.T) {
 
 // BUG-167: creating or updating a task whose kickoff can't fit is refused when written.
 func TestTaskCreateAndUpdateRefuseAKickoffOverTheCap(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -77,6 +79,7 @@ func TestTaskCreateAndUpdateRefuseAKickoffOverTheCap(t *testing.T) {
 // not one built from its title: RenderBrief prints the key in the header and once per collapsed unit,
 // so a long title would refuse plans that fit once the task has a real key.
 func TestPlanCheckMeasuresTheKickoffWithAKeyNotTheTitle(t *testing.T) {
+	t.Parallel()
 	title := strings.Repeat("A long task title ", 5)
 	units := make([]TreeUnit, 8)
 	for i := range units {
@@ -123,6 +126,7 @@ func TestPlanCheckMeasuresTheKickoffWithAKeyNotTheTitle(t *testing.T) {
 // The title is rendered in the kickoff header, so a title-only update that pushes a near-cap task over
 // the cap is refused when written.
 func TestTaskUpdateRefusesATitleThatPushesTheKickoffOverTheCap(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

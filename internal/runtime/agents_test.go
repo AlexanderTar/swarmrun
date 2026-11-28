@@ -314,6 +314,7 @@ func lastNotified(t *testing.T, s *Store) NotifyInput {
 }
 
 func TestStartSpikeCreatesTheItemTheAgentAndTheSession(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	key, a, queued, err := s.StartSpike(ctx, SpikeInput{Name: "Investigate login crash",
@@ -389,6 +390,7 @@ func TestStartSpikeCreatesTheItemTheAgentAndTheSession(t *testing.T) {
 // Attachments are saved after the item exists, and the brief's Attachments
 // section flows into the kickoff Objective via RenderBrief.
 func TestStartSpikeWithAttachmentsSavesFilesAndRewritesTheBriefAndObjective(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	files := []attachments.File{{Name: "Login bug.png", Ext: ".png", Body: onePNG}}
@@ -422,6 +424,7 @@ func TestStartSpikeWithAttachmentsSavesFilesAndRewritesTheBriefAndObjective(t *t
 // Every agent kind's brief carries the saved attachment paths, whether or not
 // that kind can open an image itself (see the attachments package doc).
 func TestAgentBriefCarriesAttachmentPathsForEveryAgentKind(t *testing.T) {
+	t.Parallel()
 	for _, k := range kinds.AgentKinds {
 		t.Run(string(k), func(t *testing.T) {
 			s, _, fake := newStore(t)
@@ -444,6 +447,7 @@ func TestAgentBriefCarriesAttachmentPathsForEveryAgentKind(t *testing.T) {
 // A Save failure still creates the item and the agent, with AttachmentsFailed
 // set and the FailureSection in the brief instead.
 func TestStartSpikeWithAttachmentsSaveFailureSetsTheOutFlag(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(s.Home, "attachments"), nil, 0o600); err != nil { // blocks the dir
@@ -472,6 +476,7 @@ func TestStartSpikeWithAttachmentsSaveFailureSetsTheOutFlag(t *testing.T) {
 // appended makes Update fail after Save. Only that request's batch goes;
 // the item folder stays, so an earlier batch would survive.
 func TestStartSpikeBriefUpdateFailureRemovesOnlyTheBatch(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	files := []attachments.File{{Name: "a.png", Ext: ".png", Body: onePNG}}
@@ -502,6 +507,7 @@ func TestStartSpikeBriefUpdateFailureRemovesOnlyTheBatch(t *testing.T) {
 // the failed-preflight agent row's own Brief field carries the Attachments
 // section too, not just the item's.
 func TestStartSpikeWithAttachmentsAndFailingPreflightPutsAttachmentsOnTheFailedAgent(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.NoSuperpowers = true
 	ctx := context.Background()
@@ -525,6 +531,7 @@ func TestStartSpikeWithAttachmentsAndFailingPreflightPutsAttachmentsOnTheFailedA
 
 // Chore spec decision 2 / E7: intent chore creates a Ready chore, not a spike.
 func TestStartSpikeWithChoreIntentCreatesAReadyChore(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "chat")
@@ -556,6 +563,7 @@ func TestStartSpikeWithChoreIntentCreatesAReadyChore(t *testing.T) {
 }
 
 func TestQueuedStartSyncCarriesTheAddition(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 0)
@@ -592,6 +600,7 @@ func TestQueuedStartSyncCarriesTheAddition(t *testing.T) {
 }
 
 func TestTaskKeepsAnEarlierAdditionAndListsBoth(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -621,6 +630,7 @@ func TestTaskKeepsAnEarlierAdditionAndListsBoth(t *testing.T) {
 }
 
 func TestStartOrchestratorNameAndPreflightRefusalsLeaveNoBatch(t *testing.T) {
+	t.Parallel()
 	s, _, f := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -661,6 +671,7 @@ func TestStartOrchestratorNameAndPreflightRefusalsLeaveNoBatch(t *testing.T) {
 }
 
 func TestDraftPromotionStaysWhenAStartWithFilesIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, f := newStore(t)
 	f.NotInstalled = true
 	ctx := context.Background()
@@ -689,6 +700,7 @@ func TestDraftPromotionStaysWhenAStartWithFilesIsRefused(t *testing.T) {
 }
 
 func TestSessionFailureAfterCommitKeepsTheFiles(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -715,6 +727,7 @@ func TestSessionFailureAfterCommitKeepsTheFiles(t *testing.T) {
 
 // Chore spec decision 1 / E3.
 func TestStartOrchestratorPromotesDraftRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s) // seedEpicWithTask leaves the root Ready; force it Draft (as a fresh proposal is)
@@ -731,6 +744,7 @@ func TestStartOrchestratorPromotesDraftRoot(t *testing.T) {
 
 // Chore spec decision 7 / E4: promotion comes first, so a refused start still promotes.
 func TestStartOrchestratorPromotesEvenWhenRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -751,6 +765,7 @@ func TestStartOrchestratorPromotesEvenWhenRefused(t *testing.T) {
 
 // §17.3: a user-typed name that is taken is refused, not silently suffixed (P4 carry).
 func TestStartSpikeRefusesADuplicateUserTypedName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	in := SpikeInput{Name: "Login crash", Intent: "debug", Kind: Fake, Model: "fake-1"}
@@ -768,6 +783,7 @@ func TestStartSpikeRefusesADuplicateUserTypedName(t *testing.T) {
 // the agent name, marks the item title_pending, and appends the kickoff
 // line to the rendered Objective.
 func TestStartSpikeWithNoNameInfersTitleAndAgentNameFromRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Intent: "debug", Kind: Fake, Model: "fake-1",
@@ -802,6 +818,7 @@ func TestStartSpikeWithNoNameInfersTitleAndAgentNameFromRequest(t *testing.T) {
 // A typed Name never sets title_pending, and the kickoff carries no line
 // about naming the item.
 func TestStartSpikeWithATypedNameLeavesTitlePendingUnset(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Investigate login crash", Intent: "debug",
@@ -829,6 +846,7 @@ func TestStartSpikeWithATypedNameLeavesTitlePendingUnset(t *testing.T) {
 // Locked decision 3: empty Name and empty Request refuses with a clear 400,
 // not a fallthrough to kind resolution.
 func TestStartSpikeWithNoNameAndNoRequestRefuses(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, err := s.StartSpike(ctx, SpikeInput{Intent: "debug", Kind: Fake, Model: "fake-1"})
@@ -847,6 +865,7 @@ func TestStartSpikeWithNoNameAndNoRequestRefuses(t *testing.T) {
 
 // §4: a daemon-generated worker name gets the -2 suffix instead.
 func TestSpawnSuffixesADaemonGeneratedName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	root := seedEpicWithTask(t, s)
@@ -868,6 +887,7 @@ func TestSpawnSuffixesADaemonGeneratedName(t *testing.T) {
 // Required fix 4 (I-5): agent.changed (contracts §5) fires from both Spawn
 // and StartOrchestrator, not just StartSpike/Cancel/Retry/Ack.
 func TestSpawnAndStartOrchestratorPublishAgentChanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	root := seedEpicWithTask(t, s)
@@ -901,6 +921,7 @@ func TestSpawnAndStartOrchestratorPublishAgentChanged(t *testing.T) {
 
 // §5: at most one live session per agent, and one orchestrator per top-level item.
 func TestSpawnRefusesASecondOrchestratorForTheSameRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -918,6 +939,7 @@ func TestSpawnRefusesASecondOrchestratorForTheSameRoot(t *testing.T) {
 // interrupted or crashed child does, or the orchestrator never learns the
 // child didn't start and just waits on it forever.
 func TestFailSessionRelaysToParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -946,6 +968,7 @@ func TestFailSessionRelaysToParent(t *testing.T) {
 
 // §11.4: preflight order, with the §17.3 copy for each failure.
 func TestPreflightFailures(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cases := []struct {
 		name string
@@ -977,6 +1000,7 @@ func TestPreflightFailures(t *testing.T) {
 
 // §11.4 step 7: signing off fails the spawn with the repo name.
 func TestPreflightRefusesARepoWithSigningOff(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	repo := gitRepoNoSigning(t)
 	err := s.Preflight(context.Background(), PreflightInput{Kind: Fake, Model: "fake-1",
@@ -988,6 +1012,7 @@ func TestPreflightRefusesARepoWithSigningOff(t *testing.T) {
 
 // §10.2: a preflight failure leaves the spike in draft with a failed agent and no session.
 func TestStartSpikeOnPreflightFailureLeavesADraftAndAFailedAgent(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.NoSuperpowers = true
 	ctx := context.Background()
@@ -1026,6 +1051,7 @@ func TestStartSpikeOnPreflightFailureLeavesADraftAndAFailedAgent(t *testing.T) {
 // RoleOrchestrator), the same way StartOrchestrator does, and the agent row
 // in the DB must carry that resolved kind -- not stay blank.
 func TestStartSpikeWithEmptyKindUsesTheRoleDefault(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Look into it", Intent: "feature"})
@@ -1048,6 +1074,7 @@ func TestStartSpikeWithEmptyKindUsesTheRoleDefault(t *testing.T) {
 // clear error instead of inserting a blank-kind agent row (which would fail
 // the CHECK constraint silently, per the diagnosed bug) or reporting success.
 func TestStartSpikeWithNoDefaultKindReturnsAClearErrorAndNoRows(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '[]' WHERE key = 'enabled_agents'`); err != nil {
@@ -1072,6 +1099,7 @@ func TestStartSpikeWithNoDefaultKindReturnsAClearErrorAndNoRows(t *testing.T) {
 
 // §11.5: dialogs are answered once each, with the exact keys, only when required.
 func TestSpawnAnswersStartupDialogsOnce(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{
 		{Match: regexp.MustCompile(`Is this a project you created or one you trust\?`),
@@ -1104,6 +1132,7 @@ func TestSpawnAnswersStartupDialogsOnce(t *testing.T) {
 // -e capture and the orchestrator's prompt sat unanswered forever. Dialog
 // matching must strip ANSI codes first.
 func TestSpawnAnswersAStartupDialogSplitByPerWordAnsiCodes(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{
 		{Match: regexp.MustCompile(`I am using this for local development`), Keys: []string{"Enter"}},
@@ -1131,6 +1160,7 @@ func TestSpawnAnswersAStartupDialogSplitByPerWordAnsiCodes(t *testing.T) {
 
 // §11.1, §11.5: a Fail dialog fails the spawn with the pane text in the error.
 func TestSpawnFailsOnAFailDialog(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{
 		{Match: regexp.MustCompile(`Hooks can run outside the sandbox`), Fail: true},
@@ -1152,6 +1182,7 @@ func TestSpawnFailsOnAFailDialog(t *testing.T) {
 
 // §10.7: cancel kills the pane, releases the reservations and finishes the agent.
 func TestCancelKillsAndFinishes(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Bye", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1187,6 +1218,7 @@ func TestCancelKillsAndFinishes(t *testing.T) {
 
 // §10.7: retry starts a new attempt and a new generation with a fresh token.
 func TestRetryStartsANewAttemptAndRevokesTheOldToken(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Again", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1234,6 +1266,7 @@ func TestRetryStartsANewAttemptAndRevokesTheOldToken(t *testing.T) {
 // forever. startSession must kill any pane under this agent's name before
 // starting a new one.
 func TestRetryKillsAStalePaneBeforeStartingTheNewOne(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Again", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1255,6 +1288,7 @@ func TestRetryKillsAStalePaneBeforeStartingTheNewOne(t *testing.T) {
 // 'failed' with a reason, not stuck as an orphaned 'spawning' row that only
 // the next reconcile tick resolves into a confusing second 'crashed' state.
 func TestRetryFailsCleanlyWhenTmuxStillRefusesToStart(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Again", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1277,6 +1311,7 @@ func TestRetryFailsCleanlyWhenTmuxStillRefusesToStart(t *testing.T) {
 
 // §10.7: ack moves a crashed agent to history.
 func TestAckMovesTheAgentToAcknowledged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Acked", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1295,6 +1330,7 @@ func TestAckMovesTheAgentToAcknowledged(t *testing.T) {
 // list — StartSpike (via Spawn's shared insert path), Cancel, Retry and Ack
 // here; StartOrchestrator, Spawn, Pause and Resume are covered elsewhere.
 func TestCancelRetryAndAckPublishAgentChanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	countAgentChanged := func() int {
@@ -1345,6 +1381,7 @@ func TestCancelRetryAndAckPublishAgentChanged(t *testing.T) {
 
 // §7: terminal publishes terminal.open and reports the tmux name.
 func TestTerminalPublishesTheEvent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Term", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1395,6 +1432,7 @@ func seedAgyCatalog(t *testing.T, d *db.DB) {
 // resolves to the suffixed launch id for the given (or default) effort; a
 // non-slug kind, or a model not in the catalog, passes through unchanged.
 func TestResolveLaunchModelAppliesAgyEffortSuffix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedAgyCatalog(t, s.DB)
 	ctx := context.Background()
@@ -1421,6 +1459,7 @@ func TestResolveLaunchModelAppliesAgyEffortSuffix(t *testing.T) {
 // which for a flag-encoded model is m.ID, not the alias the caller
 // passed in. Only a slug-encoded hit should ever be rewritten.
 func TestResolveLaunchModelPassesThroughClaudeAlias(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO model_catalog
@@ -1438,6 +1477,7 @@ func TestResolveLaunchModelPassesThroughClaudeAlias(t *testing.T) {
 // with no effort siblings (nil LaunchIDs, e.g. cursor's "auto") must pass
 // through unchanged rather than error or mangle the id.
 func TestResolveLaunchModelPassesThroughBareSlugModel(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO model_catalog
@@ -1457,6 +1497,7 @@ func TestResolveLaunchModelPassesThroughBareSlugModel(t *testing.T) {
 // fix, agy launches on the base id, silently falls back to its own global
 // default model, and ignores Swarm's per-agent choice entirely.
 func TestStartSpikeResolvesAgyLaunchModel(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	seedAgyCatalog(t, s.DB)
 	ctx := context.Background()
@@ -1511,6 +1552,7 @@ func TestStartSpikeResolvesAgyLaunchModel(t *testing.T) {
 // siblings, not just agy's. resolveLaunchModel being kind-agnostic fixes
 // both without a cursor-specific code change.
 func TestSpawnResolvesCursorLaunchModel(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	root := seedEpicWithTask(t, s)
@@ -1563,6 +1605,7 @@ func TestSpawnResolvesCursorLaunchModel(t *testing.T) {
 
 // §11.5: a pane that never goes idle and shows no dialog fails after 30 s.
 func TestStartupTimesOutAfterThirtySeconds(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	// One capture, repeated: never idle, matches no dialog.
 	tm.captures["stuck"] = []string{"Loading…\n"}
@@ -1609,6 +1652,7 @@ func TestStartupTimesOutAfterThirtySeconds(t *testing.T) {
 // macOS FSEvents is slow. A kind that declares a longer StartupStaller limit
 // must not be failed at 30 s; kinds that don't keep the default.
 func TestStartupHonorsAKindsLongerStallLimit(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.StartupStall = 5 * time.Minute
 	// One constant frame for 80 polls (40 s at 500 ms), then idle.
@@ -1637,6 +1681,7 @@ func TestStartupHonorsAKindsLongerStallLimit(t *testing.T) {
 }
 
 func TestFirstReadableLineSkipsAnsiRules(t *testing.T) {
+	t.Parallel()
 	pane := "\x1b[38;5;220m────────\n\x1b[39m \x1b[1mAccessing\x1b[0m workspace:\n"
 	if got := firstReadableLine(pane); got != "Accessing workspace:" {
 		t.Fatalf("got %q", got)
@@ -1654,6 +1699,7 @@ func TestFirstReadableLineSkipsAnsiRules(t *testing.T) {
 // minutes; every retry that false failure triggered killed and restarted the
 // pane, discarding real progress.
 func TestStartupSurvivesBusyOutputPastThirtySeconds(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	// 70 distinct captures = 35s of changing output at the 500ms poll
 	// interval, past the old fixed 30s deadline, then one idle capture.
@@ -1687,6 +1733,7 @@ func TestStartupSurvivesBusyOutputPastThirtySeconds(t *testing.T) {
 // still read "spawning". ad.Busy() matching is just as much proof the startup
 // phase is over as ad.Idle() becoming true.
 func TestStartupTransitionsToRunningWhenBusyWithoutEverGoingIdle(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	// Every poll shows the same busy spinner line: never idle, matches no
 	// dialog. Repeating (rather than varying) the capture also proves the fix
@@ -1712,6 +1759,7 @@ func TestStartupTransitionsToRunningWhenBusyWithoutEverGoingIdle(t *testing.T) {
 // ad.DiscoverSession keyed by the live pane's OS pid, once the session
 // reaches Running.
 func TestWatchStartupDiscoversProviderSessionIDForANoHookKind(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	tm.panes = []Pane{{Session: "muse-pid-test", Pid: 4242}}
 	fa.DiscoverSessionOK = true
@@ -1737,6 +1785,7 @@ func TestWatchStartupDiscoversProviderSessionIDForANoHookKind(t *testing.T) {
 // path already wrote -- it is a fallback for kinds that have nothing, not a
 // second writer racing the first.
 func TestDiscoverProviderSessionNeverOverwritesAnExistingValue(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	tm.panes = []Pane{{Session: "already-set-pid", Pid: 99}}
 	// DiscoverSessionOK starts false so the spawn itself (which also runs
@@ -1771,6 +1820,7 @@ func TestDiscoverProviderSessionNeverOverwritesAnExistingValue(t *testing.T) {
 }
 
 func TestSessionByToken(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Token test", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1799,6 +1849,7 @@ func TestSessionByToken(t *testing.T) {
 }
 
 func TestTerminalOpened(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if err := s.TerminalOpened(ctx, "agent", "menubar"); err != nil {
@@ -1807,6 +1858,7 @@ func TestTerminalOpened(t *testing.T) {
 }
 
 func TestAgentTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTwoTasks(t, s)
@@ -1832,6 +1884,7 @@ func TestAgentTree(t *testing.T) {
 }
 
 func TestLoginCommand(t *testing.T) {
+	t.Parallel()
 	if got := loginCommand(Claude); got != "claude /login" {
 		t.Errorf("Claude = %q", got)
 	}
@@ -1850,6 +1903,7 @@ func TestLoginCommand(t *testing.T) {
 }
 
 func TestStartOrchestratorPreflightFailed(t *testing.T) {
+	t.Parallel()
 	s, _, f := newStore(t)
 	f.NotInstalled = true
 	ctx := context.Background()
@@ -1861,6 +1915,7 @@ func TestStartOrchestratorPreflightFailed(t *testing.T) {
 }
 
 func TestRetryWithNote(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -1891,6 +1946,7 @@ func TestRetryWithNote(t *testing.T) {
 }
 
 func TestBaseEnv(t *testing.T) {
+	t.Parallel()
 	// A nil BaseEnv inside runtime is a programming error: Spawn panics with `runtime: BaseEnv is not wired`.
 	s := &Store{}
 	defer func() {
@@ -1903,6 +1959,7 @@ func TestBaseEnv(t *testing.T) {
 }
 
 func TestBaseEnvUsesWiredFunction(t *testing.T) {
+	t.Parallel()
 	s := &Store{
 		BaseEnv: func(getenv func(string) string) map[string]string {
 			return map[string]string{"PATH": getenv("PATH"), "GNUPGHOME": "/tmp/gpg"}
@@ -1920,6 +1977,7 @@ func TestBaseEnvUsesWiredFunction(t *testing.T) {
 }
 
 func TestPreflightEffortAndRepoNotFound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	// unsupported effort
@@ -1935,6 +1993,7 @@ func TestPreflightEffortAndRepoNotFound(t *testing.T) {
 }
 
 func TestStartOrchestratorBranches(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -1969,6 +2028,7 @@ func TestStartOrchestratorBranches(t *testing.T) {
 }
 
 func TestCancelFinishedAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "To cancel", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1989,6 +2049,7 @@ func TestCancelFinishedAgent(t *testing.T) {
 }
 
 func TestSpawnMissingItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "NONEXISTENT", Role: RoleCoder, Kind: Fake, Model: "fake-1"})
@@ -2006,6 +2067,7 @@ func TestSpawnMissingItem(t *testing.T) {
 // agent, crashed session" directly, the same way completedCurrent's sibling
 // tests already do.
 func TestRetryFromFinished(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2039,6 +2101,7 @@ func TestRetryFromFinished(t *testing.T) {
 // anything else §8.1 doesn't call retryable ("completed, failed, crashed or
 // interrupted").
 func TestRetryRefusesAWrongSessionState(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2074,6 +2137,7 @@ func TestRetryRefusesAWrongSessionState(t *testing.T) {
 // let the side effect run, then failed with 400 anyway, leaving the mutation
 // applied under an error response.
 func TestRetryRefusesAnOverLongRequestIDBeforeTheSideEffect(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2133,6 +2197,7 @@ func TestRetryRefusesAnOverLongRequestIDBeforeTheSideEffect(t *testing.T) {
 // since the "conflict" is the first call's own agent) unless the idempotency
 // check happens first.
 func TestSpawnRequestIDReplaysEvenWithAnExplicitNameOrOrchestratorRole(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2166,6 +2231,7 @@ func TestSpawnRequestIDReplaysEvenWithAnExplicitNameOrOrchestratorRole(t *testin
 }
 
 func TestSpawnRequestIDReplaysInsteadOfSpawningTwice(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2198,6 +2264,7 @@ func TestSpawnRequestIDReplaysInsteadOfSpawningTwice(t *testing.T) {
 }
 
 func TestSpawnWithoutOrDistinctRequestIDsEachSpawn(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2232,6 +2299,7 @@ func TestSpawnWithoutOrDistinctRequestIDsEachSpawn(t *testing.T) {
 // A queued spawn's replay must not re-raise agent.queued, and must not admit
 // a second agent row either.
 func TestSpawnQueuedRequestIDReplaysWithoutDoubleNotify(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2272,6 +2340,7 @@ func TestSpawnQueuedRequestIDReplaysWithoutDoubleNotify(t *testing.T) {
 }
 
 func TestSpawnDefaultsKindAndModel(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Claude] = fa
 	ctx := context.Background()
@@ -2292,6 +2361,7 @@ func TestSpawnDefaultsKindAndModel(t *testing.T) {
 // end, including the migration 0010 agents.role CHECK and the settings
 // default (claude/opus) resolved the same way any other role is.
 func TestSpawnDesignerRoleAccepted(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Claude] = fa
 	ctx := context.Background()
@@ -2311,6 +2381,7 @@ func TestSpawnDesignerRoleAccepted(t *testing.T) {
 // TestOverridableRolesIncludeDesigner is spec A5: designer's role default is
 // overridable like every other worker role.
 func TestOverridableRolesIncludeDesigner(t *testing.T) {
+	t.Parallel()
 	if !slices.Contains(OverridableRoles, RoleDesigner) {
 		t.Fatalf("OverridableRoles = %v, missing designer", OverridableRoles)
 	}
@@ -2322,6 +2393,7 @@ func TestOverridableRolesIncludeDesigner(t *testing.T) {
 // role's configured default -- the bug behind agent-swarm's usage overrun
 // where coder/orchestrator workers were dispatched on Fable.
 func TestSpawnUsesRoleDefaultModelNotCatalogFirst(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Claude] = fa
 	ctx := context.Background()
@@ -2341,6 +2413,7 @@ func TestSpawnUsesRoleDefaultModelNotCatalogFirst(t *testing.T) {
 // TestStartOrchestratorUsesRoleDefaultModelNotCatalogFirst is the same guard
 // for StartOrchestrator, which had the identical bug.
 func TestStartOrchestratorUsesRoleDefaultModelNotCatalogFirst(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Claude] = fa
 	ctx := context.Background()
@@ -2358,6 +2431,7 @@ func TestStartOrchestratorUsesRoleDefaultModelNotCatalogFirst(t *testing.T) {
 }
 
 func TestSpawnOrchestratorConflict(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2383,6 +2457,7 @@ func (f *fakeAdapterWithPreRun) Launch(spec adapter.Spec) (adapter.Launch, error
 }
 
 func TestSpawnWithPreRun(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Fake] = &fakeAdapterWithPreRun{Fake: fa}
 	fakeExec := &execx.Fake{
@@ -2431,6 +2506,7 @@ func advisorCols(t *testing.T, s *Store, agentID string) (kind, model, effort, m
 // Native advice runs inside the Claude session, so advisor effort has no
 // separate process to configure. Simulated advice keeps its explicit effort.
 func TestResolveAdvisorEffortByMode(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, mode       string
 		session, advisor AgentKind
@@ -2458,6 +2534,7 @@ func TestResolveAdvisorEffortByMode(t *testing.T) {
 }
 
 func TestStartOrchestratorOmitsNativeAdvisorEffortFromAgentRow(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	s.Adapters[Claude] = fa
@@ -2481,6 +2558,7 @@ func TestStartOrchestratorOmitsNativeAdvisorEffortFromAgentRow(t *testing.T) {
 }
 
 func TestResolveAdvisorOmitsNativeSettingsEffort(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2496,6 +2574,7 @@ func TestResolveAdvisorOmitsNativeSettingsEffort(t *testing.T) {
 }
 
 func TestResolveAdvisorRetainsMatchingSettingsEffortForExplicitNativeChoice(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2523,6 +2602,7 @@ func TestResolveAdvisorRetainsMatchingSettingsEffortForExplicitNativeChoice(t *t
 }
 
 func TestSpawnPersistsSimulatedAdvisorEffort(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		primary      AgentKind
@@ -2573,6 +2653,7 @@ func TestSpawnPersistsSimulatedAdvisorEffort(t *testing.T) {
 // replacement: a coder Spawn with no Advisor on the input must not pick up
 // the Settings role default -- children never get an advisor.
 func TestSpawnIgnoresSettingsAdvisorDefaultForAChild(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "simulated"}
 	ctx := context.Background()
@@ -2591,6 +2672,7 @@ func TestSpawnIgnoresSettingsAdvisorDefaultForAChild(t *testing.T) {
 // TestSpawnAdvisorNoneOverridesSettings is Task 12b case 2: an explicit
 // AdvisorChoice{None: true} wins over a real Settings advisor default.
 func TestSpawnAdvisorNoneOverridesSettings(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "simulated"}
 	ctx := context.Background()
@@ -2611,6 +2693,7 @@ func TestSpawnAdvisorNoneOverridesSettings(t *testing.T) {
 // replacement: an explicit AdvisorChoice on a child Spawn is ignored --
 // children never get an advisor, whatever the caller asks for.
 func TestSpawnIgnoresExplicitAdvisorChoiceForAChild(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2632,6 +2715,7 @@ func TestSpawnIgnoresExplicitAdvisorChoiceForAChild(t *testing.T) {
 // native advisor mode must never get adapter.Spec.AdvisorModel set, however
 // explicit its own Advisor choice.
 func TestSpawnNeverPassesAdvisorModelToSpecForAChild(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2653,6 +2737,7 @@ func TestSpawnNeverPassesAdvisorModelToSpecForAChild(t *testing.T) {
 // all -- neither the agent row's advisor_* columns nor
 // adapter.Spec.AdvisorModel.
 func TestSpawnNeverPersistsAdvisorForACoder(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2676,6 +2761,7 @@ func TestSpawnNeverPersistsAdvisorForACoder(t *testing.T) {
 // negative case: a simulated-mode agent must not get Spec.AdvisorModel set,
 // since simulated mode uses swarm_advise, not the Claude CLI's built-in tool.
 func TestSpawnOmitsAdvisorModelWhenSimulated(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "simulated"}
 	ctx := context.Background()
@@ -2698,6 +2784,7 @@ func TestSpawnOmitsAdvisorModelWhenSimulated(t *testing.T) {
 // but a stale DB row could still have) must not reach
 // adapter.Spec.AdvisorModel on its next launch.
 func TestStartSessionOmitsNativeAdvisorModelForAPreChangeChildRow(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2732,6 +2819,7 @@ func TestStartSessionOmitsNativeAdvisorModelForAPreChangeChildRow(t *testing.T) 
 // once persisted, must reach the adapter.Spec that Launch/Resume receives on
 // every spawn -- not just get stored and never read.
 func TestSpawnPassesSettingsInstructionsToSpec(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2758,6 +2846,7 @@ func TestSpawnPassesSettingsInstructionsToSpec(t *testing.T) {
 // TestSpawnPassesEmptyInstructionsWhenSettingsUnset is Task 6's default-case
 // counterpart: no Settings.Instructions set means Spec.Instructions stays "".
 func TestSpawnPassesEmptyInstructionsWhenSettingsUnset(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2776,6 +2865,7 @@ func TestSpawnPassesEmptyInstructionsWhenSettingsUnset(t *testing.T) {
 // (StartOrchestrator half): the same resolveAdvisor wiring reached
 // StartOrchestrator, not just Spawn.
 func TestStartOrchestratorUsesSettingsAdvisorDefault(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "simulated"}
 	ctx := context.Background()
@@ -2795,6 +2885,7 @@ func TestStartOrchestratorUsesSettingsAdvisorDefault(t *testing.T) {
 // counterpart: the same Spec.AdvisorModel wiring must reach
 // StartOrchestrator's launch, not just Spawn's.
 func TestStartOrchestratorPassesAdvisorModelToSpecWhenNative(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "native"}
 	ctx := context.Background()
@@ -2812,6 +2903,7 @@ func TestStartOrchestratorPassesAdvisorModelToSpecWhenNative(t *testing.T) {
 // TestStartSpikeUsesSettingsAdvisorDefault is Task 12b case 4 (StartSpike
 // half, success path): the same resolveAdvisor wiring reached StartSpike.
 func TestStartSpikeUsesSettingsAdvisorDefault(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Advisor = fakeAdvisor{mode: "simulated"}
 	ctx := context.Background()
@@ -2826,6 +2918,7 @@ func TestStartSpikeUsesSettingsAdvisorDefault(t *testing.T) {
 }
 
 func TestSpawnWorkerPopulatesParentNameInBrief(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{
@@ -2859,6 +2952,7 @@ func TestSpawnWorkerPopulatesParentNameInBrief(t *testing.T) {
 }
 
 func TestSpawnResolvesAgentFromModelAndNormalizesImplementer(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2905,6 +2999,7 @@ func TestSpawnResolvesAgentFromModelAndNormalizesImplementer(t *testing.T) {
 }
 
 func TestOrchestratorRoleOverridesInheritedByWorkers(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2965,6 +3060,7 @@ func TestOrchestratorRoleOverridesInheritedByWorkers(t *testing.T) {
 // ---------- SetRoleOverride (docs/specs/2026-09-23-orchestrator-role-overrides.md) ----------
 
 func TestSetRoleOverrideAppliesAtSpawn(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3004,6 +3100,7 @@ func TestSetRoleOverrideAppliesAtSpawn(t *testing.T) {
 // caller's explicit kind/model happened to match the override and Effort
 // itself was left blank.
 func TestSetRoleOverrideAppliesEffortWhenCallerNamesTheSameModelExplicitly(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3036,6 +3133,7 @@ func TestSetRoleOverrideAppliesEffortWhenCallerNamesTheSameModelExplicitly(t *te
 // role override's model must never inherit an effort tuned for a different
 // model.
 func TestSetRoleOverrideEffortNeverAppliesToAMismatchedModel(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3063,6 +3161,7 @@ func TestSetRoleOverrideEffortNeverAppliesToAMismatchedModel(t *testing.T) {
 }
 
 func TestSetRoleOverrideClearFallsThroughToGlobalDefault(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3098,6 +3197,7 @@ func TestSetRoleOverrideClearFallsThroughToGlobalDefault(t *testing.T) {
 }
 
 func TestSetRoleOverrideRejectsDisabledAgent(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3120,6 +3220,7 @@ func TestSetRoleOverrideRejectsDisabledAgent(t *testing.T) {
 }
 
 func TestSetRoleOverrideRejectsUnoverridableRole(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3140,6 +3241,7 @@ func TestSetRoleOverrideRejectsUnoverridableRole(t *testing.T) {
 }
 
 func TestSetRoleOverrideRequestIDReplaysWithoutASecondWrite(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3169,6 +3271,7 @@ func TestSetRoleOverrideRequestIDReplaysWithoutASecondWrite(t *testing.T) {
 // own agent name at the MCP layer), so a second orchestrator's row is
 // provably untouched by any call SetRoleOverride ever makes.
 func TestSetRoleOverrideOnlyEverTouchesTheCallersOwnRow(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3201,6 +3304,7 @@ func TestSetRoleOverrideOnlyEverTouchesTheCallersOwnRow(t *testing.T) {
 }
 
 func TestSpawnSharesWorktreesAtomically(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	root := seedEpicWithTask(t, s)
@@ -3244,6 +3348,7 @@ func TestSpawnSharesWorktreesAtomically(t *testing.T) {
 }
 
 func TestStartupResendsDialogKeysWhileTheDialogStaysVisible(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{{Match: regexp.MustCompile(`Trust me\?`), Keys: []string{"Enter"}, Title: "Trust this project"}}
 	var caps []string
@@ -3266,6 +3371,7 @@ func TestStartupResendsDialogKeysWhileTheDialogStaysVisible(t *testing.T) {
 }
 
 func TestStartupDialogThatOutlivesRetriesOpensAPromptAndWaits(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{{Match: regexp.MustCompile(`Trust me\?`), Keys: []string{"Enter"}, Title: "Trust this project"}}
 	var caps []string
@@ -3294,6 +3400,7 @@ func TestStartupDialogThatOutlivesRetriesOpensAPromptAndWaits(t *testing.T) {
 }
 
 func TestStartupDetectOnlyDialogOpensAPromptWithoutKeys(t *testing.T) {
+	t.Parallel()
 	s, tm, f := newStore(t)
 	f.Dialogs = []adapter.Dialog{{Match: regexp.MustCompile(`Do you trust this workspace\?`), Title: "Trust this workspace"}}
 	var caps []string
@@ -3316,6 +3423,7 @@ func TestStartupDetectOnlyDialogOpensAPromptWithoutKeys(t *testing.T) {
 // A role with an underscore (ui_reviewer) must not leak it into the
 // generated name: every generated name is kebab-case (2026-09-26 spec).
 func TestDefaultNameKebabsRole(t *testing.T) {
+	t.Parallel()
 	got, err := defaultName(RoleUIReviewer, "Announce support and")
 	if err != nil {
 		t.Fatal(err)
@@ -3326,6 +3434,7 @@ func TestDefaultNameKebabsRole(t *testing.T) {
 }
 
 func TestSpawnUIReviewerNameIsKebab(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	s.Adapters[Claude] = fa
 	_, _ = s.DB.ExecContext(context.Background(), `INSERT INTO model_catalog
@@ -3345,6 +3454,7 @@ func TestSpawnUIReviewerNameIsKebab(t *testing.T) {
 
 // L1: no explicit choice -> the role default, and nothing to explain.
 func TestSpawnRoleDefaultHasNoKindReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	cfg, _ := s.Settings.Get(ctx)
@@ -3365,6 +3475,7 @@ func TestSpawnRoleDefaultHasNoKindReason(t *testing.T) {
 
 // An explicit kind/model is kept and its user reason recorded.
 func TestSpawnExplicitOverrideRecordsReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3382,6 +3493,7 @@ func TestSpawnExplicitOverrideRecordsReason(t *testing.T) {
 // The live 2026-09-26 case: a parent's setup role override decides the
 // child's kind; the child row names it.
 func TestSpawnParentRoleOverrideRecordsReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3416,6 +3528,7 @@ func setRolesRaw(t *testing.T, s *Store, roles string) {
 // Review IMPORTANT 1, path A: the role default names a disabled agent, so
 // Spawn falls back to the first enabled agent -- that must be visible.
 func TestSpawnDisabledRoleDefaultRecordsReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setRolesRaw(t, s, `{"ui_reviewer":{"agent":"agy","model":"gemini-3.8-flash"}}`)
 	seedEpicWithTask(t, s)
@@ -3432,6 +3545,7 @@ func TestSpawnDisabledRoleDefaultRecordsReason(t *testing.T) {
 // Review IMPORTANT 1, path B: the role default's model left the catalog, so
 // Spawn falls back to the kind's first model -- that must be visible.
 func TestSpawnMissingRoleDefaultModelRecordsReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	setRolesRaw(t, s, `{"ui_reviewer":{"agent":"codex","model":"gpt-gone"}}`)
 	seedEpicWithTask(t, s)
@@ -3449,6 +3563,7 @@ func TestSpawnMissingRoleDefaultModelRecordsReason(t *testing.T) {
 // parent's role override takes its effort from that override -- both
 // sources show.
 func TestSpawnModelOverrideWithMatchingParentOverrideJoinsReasons(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3472,6 +3587,7 @@ func TestSpawnModelOverrideWithMatchingParentOverrideJoinsReasons(t *testing.T) 
 // Review MINOR 1: the reason given to swarm_role_overrides set is stored
 // with the override and reaches the child's kind_reason.
 func TestSpawnParentRoleOverrideCarriesItsReason(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -3496,6 +3612,7 @@ func TestSpawnParentRoleOverrideCarriesItsReason(t *testing.T) {
 // TestStartSessionPassesRoleToSpec: Launch and Resume both carry the agent's
 // role in adapter.Spec so adapters can role-gate launch behaviour.
 func TestStartSessionPassesRoleToSpec(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)

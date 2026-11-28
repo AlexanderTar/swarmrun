@@ -32,6 +32,7 @@ func busySession(t *testing.T, name string) (*Store, *fakeTmux, *testClock, stri
 // A worker inside a long tool call has not stopped answering: the message
 // waits for the next tool boundary, so no "undeliverable" until the ceiling.
 func TestOpenToolCallSuppressesUndeliverableUntilTheCeiling(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "LongBuild")
 	ctx := context.Background()
 	s.ToolStarted(sid)
@@ -54,6 +55,7 @@ func TestOpenToolCallSuppressesUndeliverableUntilTheCeiling(t *testing.T) {
 
 // A finished tool call is not busy: the alert comes back on schedule.
 func TestFinishedToolCallDoesNotSuppressUndeliverable(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "ShortTool")
 	ctx := context.Background()
 	s.ToolStarted(sid)
@@ -68,6 +70,7 @@ func TestFinishedToolCallDoesNotSuppressUndeliverable(t *testing.T) {
 }
 
 func TestOpenToolCallSuppressesStaleUntilTheCeiling(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "LongTest")
 	ctx := context.Background()
 	s.ToolStarted(sid)
@@ -90,6 +93,7 @@ func TestOpenToolCallSuppressesStaleUntilTheCeiling(t *testing.T) {
 
 // The grok leader's "working" push counts as busy for every alert.
 func TestLeaderWorkingSuppressesUndeliverableAndStale(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "GrokTurn")
 	ctx := context.Background()
 	lb := &leaderBusyAdapter{Adapter: s.Adapters[Fake], busy: map[string]bool{sid: true}}
@@ -117,6 +121,7 @@ func TestLeaderWorkingSuppressesUndeliverableAndStale(t *testing.T) {
 // Busy reports how long the worker has been busy; a turn end clears a tool
 // call whose PostToolUse never came.
 func TestBusySinceTracksToolCallsAndTurnEnd(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "BusyClock")
 	if _, ok := s.BusySince(sid); ok {
 		t.Fatal("fresh session reads busy")
@@ -142,6 +147,7 @@ func TestBusySinceTracksToolCallsAndTurnEnd(t *testing.T) {
 // The board shows "busy" only once it would otherwise look stuck: a 2 s tool call
 // is plain running. BusyShown is BusyNow past busyShownAfter, and still under the ceiling.
 func TestBusyShownOnlyPastTheThreshold(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "ShownClock")
 	s.ToolStarted(sid)
 	at.Advance(busyShownAfter - time.Second)
@@ -164,6 +170,7 @@ func TestBusyShownOnlyPastTheThreshold(t *testing.T) {
 // The board refetches agents on agent.changed only, so a session crossing into or
 // out of the shown busy state must publish one (and nothing in between).
 func TestBusyCrossingPublishesAgentChanged(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "ShownEvents")
 	ctx := context.Background()
 	count := func() int {
@@ -212,6 +219,7 @@ func busyLiveRow(t *testing.T, s *Store, sid string) (liveRow, string) {
 
 // A failed agent.changed publish must not count as published: the next tick tries again.
 func TestBusyChangeIsRetriedAfterAFailedPublish(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "RetryPublish")
 	r, _ := busyLiveRow(t, s, sid)
 	s.ToolStarted(sid)
@@ -234,6 +242,7 @@ func TestBusyChangeIsRetriedAfterAFailedPublish(t *testing.T) {
 // "N messages waiting" is on the board, so a message reaching (or leaving) a worker
 // that is shown busy refreshes it without waiting for an unrelated agent.changed.
 func TestBusyWaitingCountChangePublishesAgentChanged(t *testing.T) {
+	t.Parallel()
 	s, _, at, sid := busySession(t, "WaitingCount")
 	ctx := context.Background()
 	r, agentID := busyLiveRow(t, s, sid)
