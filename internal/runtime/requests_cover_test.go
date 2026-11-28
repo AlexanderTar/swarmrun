@@ -30,6 +30,7 @@ func spikeSession(t *testing.T, s *Store, name string) (Agent, Session) {
 }
 
 func TestAskRefusesUnknownAndRetiredKinds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Ask kinds")
@@ -46,6 +47,7 @@ func TestAskRefusesUnknownAndRetiredKinds(t *testing.T) {
 }
 
 func TestAskBlockerAndPromptValidatePromptLength(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Prompt length")
@@ -66,6 +68,7 @@ func TestAskBlockerAndPromptValidatePromptLength(t *testing.T) {
 }
 
 func TestAskApprovalValidatesShapeBeforeTouchingTheArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Approval shape")
@@ -89,6 +92,7 @@ func TestAskApprovalValidatesShapeBeforeTouchingTheArtifact(t *testing.T) {
 }
 
 func TestApproveRefusesOverlongComment(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, err := s.Approve(context.Background(), "req_x", ApproveInput{Comment: strings.Repeat("c", 2001)})
 	if !isBadRequest(err, "at most 2000") {
@@ -97,6 +101,7 @@ func TestApproveRefusesOverlongComment(t *testing.T) {
 }
 
 func TestApproveCheckRefusesStaleOrMismatchedBindings(t *testing.T) {
+	t.Parallel()
 	conflict := func(err error) bool {
 		var ie *items.Error
 		return errors.As(err, &ie) && ie.Code == items.CodeConflict
@@ -132,6 +137,7 @@ func TestApproveCheckRefusesStaleOrMismatchedBindings(t *testing.T) {
 }
 
 func TestResolveSessionPromptsFallsBackToRetiredSessionsAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Retired prompts")
@@ -180,6 +186,7 @@ func TestResolveSessionPromptsFallsBackToRetiredSessionsAgent(t *testing.T) {
 }
 
 func TestResolveAnsweredInTerminalClosesQuestionsAndBlockers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses := spikeSession(t, s, "Terminal answers")
@@ -203,6 +210,7 @@ func TestResolveAnsweredInTerminalClosesQuestionsAndBlockers(t *testing.T) {
 }
 
 func TestResolveQuestionReplyWithUnknownSessionResolvesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Reply fallback")
@@ -221,6 +229,7 @@ func TestResolveQuestionReplyWithUnknownSessionResolvesNothing(t *testing.T) {
 }
 
 func TestNativeAskKindsValidateTheirOwnInputs(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses := spikeSession(t, s, "Native input")

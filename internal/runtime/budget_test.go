@@ -21,6 +21,7 @@ func sampleRow(t *testing.T, s *Store, sessionID string) (tokens, window sql.Nul
 }
 
 func TestRecordContextSample(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Sample", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -53,6 +54,7 @@ func TestRecordContextSample(t *testing.T) {
 // TestSampleTranscriptSizesWindowFromTranscriptModel is CHORE-53: an agent
 // stored with the alias "opus" showed a 200K window for a 1M Opus session.
 func TestSampleTranscriptSizesWindowFromTranscriptModel(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Window", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -102,6 +104,7 @@ func (m *museContextFake) SessionContext(providerSessionID string) (adapter.Cont
 }
 
 func TestMuseIdleRecordsSample(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "MuseCtx", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -134,6 +137,7 @@ func TestMuseIdleRecordsSample(t *testing.T) {
 }
 
 func TestStartSessionSetsNativeCapForLowTokenOrchestratorsOnly(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -229,6 +233,7 @@ func budgetOps(t *testing.T, s *Store) []string {
 }
 
 func TestRecordContextSampleCountsStrikesForLowTokenOrchestratorsOnly(t *testing.T) {
+	t.Parallel()
 	s, _, child, ses := budgetFixture(t)
 	ctx := context.Background()
 	back := BackstopTokens("fake")
@@ -260,6 +265,7 @@ func TestRecordContextSampleCountsStrikesForLowTokenOrchestratorsOnly(t *testing
 }
 
 func TestBackstopTokens(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[string]int{"claude": 300000, "codex": 225000, "muse": 300000, "cursor": 300000, "agy": 300000} {
 		if got := BackstopTokens(kind); got != want {
 			t.Errorf("BackstopTokens(%s) = %d, want %d", kind, got, want)
@@ -268,6 +274,7 @@ func TestBackstopTokens(t *testing.T) {
 }
 
 func TestEnforceContextBudgetHandsOffAfterTwoSamplesDespiteLiveChildren(t *testing.T) {
+	t.Parallel()
 	s, orch, _, ses := budgetFixture(t)
 	ctx := context.Background()
 	back := BackstopTokens("fake")
@@ -299,6 +306,7 @@ func TestEnforceContextBudgetHandsOffAfterTwoSamplesDespiteLiveChildren(t *testi
 }
 
 func TestEnforceContextBudgetExclusions(t *testing.T) {
+	t.Parallel()
 	for name, block := range map[string]func(t *testing.T, s *Store, orch, child Agent, ses Session){
 		"mode off": func(t *testing.T, s *Store, orch, _ Agent, _ Session) {
 			mustExec(t, s.DB, `UPDATE agents SET low_token = 0 WHERE id = ?`, orch.ID)
@@ -350,6 +358,7 @@ func TestEnforceContextBudgetExclusions(t *testing.T) {
 }
 
 func TestReconcileRunsTheBudgetPass(t *testing.T) {
+	t.Parallel()
 	s, _, _, ses := budgetFixture(t)
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
@@ -366,6 +375,7 @@ func TestReconcileRunsTheBudgetPass(t *testing.T) {
 }
 
 func TestBudgetHandoffGivesTheSuccessorTheBudgetNote(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -429,6 +439,7 @@ func museBudgetFixture(t *testing.T) (s *Store, tm *fakeTmux, fake *museContextF
 }
 
 func TestMuseStrikesOnlyAtEndOfTurn(t *testing.T) {
+	t.Parallel()
 	s, tm, fake, ses := museBudgetFixture(t)
 	ctx := context.Background()
 	over := BackstopTokens("muse") + 1000
@@ -482,6 +493,7 @@ func TestMuseStrikesOnlyAtEndOfTurn(t *testing.T) {
 // Grok compacts at a percentage of its 256k window; Swarm's low-token cap is
 // 60% of it, which the adapter turns into GROK_AUTO_COMPACT_THRESHOLD_PERCENT.
 func TestNativeCapTokensGrok(t *testing.T) {
+	t.Parallel()
 	if got := NativeCapTokens("grok"); got != 153600 {
 		t.Fatalf("NativeCapTokens(grok) = %d, want 153600 (60%% of 256000)", got)
 	}

@@ -50,6 +50,7 @@ func museWakeSetup(t *testing.T) (*Store, *fakeTmux, Agent, Session) {
 // within one paste delay; it does not wait for the turn to end. Characterizes
 // the live 2026-10-29 muse delivery (notice created 11:00:09, steered 11:00:31).
 func TestWakeDuePastesIntoABusyPasteReadyPaneWithinOnePasteDelay(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane}
 	var logs []string
@@ -70,6 +71,7 @@ func TestWakeDuePastesIntoABusyPasteReadyPaneWithinOnePasteDelay(t *testing.T) {
 // notice, so pasting too would hand it the same notice twice. A muse whose hooks
 // have gone quiet (one long tool call) or an idle one is still pasted.
 func TestWakeDueSkipsThePasteForAMuseWhoseHooksAreFiring(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		capture  string
@@ -104,6 +106,7 @@ func TestWakeDueSkipsThePasteForAMuseWhoseHooksAreFiring(t *testing.T) {
 // notice queued, the batch is not pasted again; once it drains, the normal
 // cooldown applies.
 func TestWakeDueDoesNotRepasteWhileMuseShowsQueuedInput(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	ctx := context.Background()
 	tm.captures[ses.TmuxName] = []string{museBusyPane}
@@ -134,6 +137,7 @@ func TestWakeDueDoesNotRepasteWhileMuseShowsQueuedInput(t *testing.T) {
 // Input the agent or operator queued themselves is not Swarm's notice: it must
 // not hold the re-paste of an unanswered batch for repasteCap.
 func TestWakeDueRepastesWhenTheQueuedInputIsNotTheNotice(t *testing.T) {
+	t.Parallel()
 	s, tm, _, ses := museWakeSetup(t)
 	ctx := context.Background()
 	tm.captures[ses.TmuxName] = []string{museBusyPane}
@@ -154,6 +158,7 @@ func TestWakeDueRepastesWhenTheQueuedInputIsNotTheNotice(t *testing.T) {
 // The post-paste Enter check waits submitCheckGap per round; it must not stall
 // the pastes of the sessions after it in the same tick.
 func TestWakeDuePastesEverySessionBeforeTheSubmitChecksWait(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	s.Adapters[Fake] = museLikeFake{pasteReadyFake{fa}}
 	ctx := context.Background()
@@ -192,6 +197,7 @@ func TestWakeDuePastesEverySessionBeforeTheSubmitChecksWait(t *testing.T) {
 // lands too early (probed 2026-10-29). After the paste Swarm looks at the
 // composer and sends Enter again while the text is still there.
 func TestTryPasteResendsEnterWhileTheComposerStillHoldsTheNotice(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane, "HELD", "HELD", museBusyPane}
 	r := wakeRow{SessionID: ses.ID, AgentID: a.ID, AgentName: a.Name, TmuxName: ses.TmuxName, PaneCommand: "swarm-fake-agent"}
@@ -204,6 +210,7 @@ func TestTryPasteResendsEnterWhileTheComposerStillHoldsTheNotice(t *testing.T) {
 }
 
 func TestTryPasteResendsEnterAtMostThreeTimes(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane, "HELD"}
 	r := wakeRow{SessionID: ses.ID, AgentID: a.ID, AgentName: a.Name, TmuxName: ses.TmuxName, PaneCommand: "swarm-fake-agent"}
@@ -216,6 +223,7 @@ func TestTryPasteResendsEnterAtMostThreeTimes(t *testing.T) {
 }
 
 func TestTryPasteSendsNoExtraEnterWhenTheComposerIsClear(t *testing.T) {
+	t.Parallel()
 	s, tm, a, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane}
 	r := wakeRow{SessionID: ses.ID, AgentID: a.ID, AgentName: a.Name, TmuxName: ses.TmuxName, PaneCommand: "swarm-fake-agent"}
@@ -231,6 +239,7 @@ func TestTryPasteSendsNoExtraEnterWhenTheComposerIsClear(t *testing.T) {
 // the tick sends no Enter for it, even when the pane later shows what looks
 // like the held notice.
 func TestWakeDueSendsNoExtraEnterForAnAdapterThatCannotReadItsComposer(t *testing.T) {
+	t.Parallel()
 	s, tm, _, ses := museWakeSetup(t)
 	tm.captures[ses.TmuxName] = []string{museBusyPane, "HELD", "HELD", "HELD"}
 	s.Adapters[Fake] = pasteReadyFake{s.Adapters[Fake].(museLikeFake).Fake}

@@ -11,6 +11,7 @@ import (
 )
 
 func TestStartSpikeUsesSelectedRepositoriesWithoutConfirmation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "selected")
@@ -39,6 +40,7 @@ func TestStartSpikeUsesSelectedRepositoriesWithoutConfirmation(t *testing.T) {
 }
 
 func TestNewRepositoryConfirmationAsksAreRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "selected")
@@ -54,6 +56,7 @@ func TestNewRepositoryConfirmationAsksAreRefused(t *testing.T) {
 }
 
 func TestMigrateOpenRepositoryConfirmationsPreservesHintAndProvenance(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	aID, bID, cID := seedRepo(t, s, "one"), seedRepo(t, s, "two"), seedRepo(t, s, "three")
@@ -133,6 +136,7 @@ func TestMigrateOpenRepositoryConfirmationsPreservesHintAndProvenance(t *testing
 }
 
 func TestStartSpikeRejectsUnknownSelectedRepository(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, _, _, err := s.StartSpike(context.Background(), SpikeInput{Name: "Unknown selection", Intent: "feature", Kind: Fake, Model: "fake-1", Repos: []string{"repo_missing"}})
 	if err == nil || !strings.Contains(err.Error(), "Unknown repository") {
@@ -141,6 +145,7 @@ func TestStartSpikeRejectsUnknownSelectedRepository(t *testing.T) {
 }
 
 func TestLegacySelectedRepositoriesAdoptOnceAndCloseOpenConfirmation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "legacy-selected")
@@ -177,6 +182,7 @@ func TestLegacySelectedRepositoriesAdoptOnceAndCloseOpenConfirmation(t *testing.
 }
 
 func TestConfirmReposStoresTheSetAndBumpsTheVersion(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")
@@ -223,6 +229,7 @@ func TestConfirmReposStoresTheSetAndBumpsTheVersion(t *testing.T) {
 // The orchestrator may omit expansion entirely; the stored options must
 // never carry a JSON null there, since the web board maps over it directly.
 func TestConfirmReposStoresEmptyExpansionAsAnEmptyArrayNotNull(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -248,6 +255,7 @@ func TestConfirmReposStoresEmptyExpansionAsAnEmptyArrayNotNull(t *testing.T) {
 // a repo confirmation, used by the orchestrator-spawn route so it can resolve
 // paths for Preflight and refuse a bad pick BEFORE anything spawns.
 func TestValidateItemReposResolvesPathsWithoutWriting(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -273,6 +281,7 @@ func TestValidateItemReposResolvesPathsWithoutWriting(t *testing.T) {
 }
 
 func TestValidateItemReposRefusesAStaleVersionOrAnUnknownRepo(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -289,6 +298,7 @@ func TestValidateItemReposRefusesAStaleVersionOrAnUnknownRepo(t *testing.T) {
 }
 
 func TestAskConfirmReposErrorNamesTheFix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Ask me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -304,6 +314,7 @@ func TestAskConfirmReposErrorNamesTheFix(t *testing.T) {
 // Required fix 1: CommitItemRepos is the write half, called only once the
 // spawn that will use these repos has actually succeeded.
 func TestCommitItemReposWritesTheConfirmedSetAndReconciles(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -324,6 +335,7 @@ func TestCommitItemReposWritesTheConfirmedSetAndReconciles(t *testing.T) {
 }
 
 func TestConfirmReposRefusesAnUnknownOrAlreadyResolvedRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -344,6 +356,7 @@ func TestConfirmReposRefusesAnUnknownOrAlreadyResolvedRequest(t *testing.T) {
 }
 
 func TestConfirmReposRefusesAnEmptySetAndAStaleVersion(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -366,6 +379,7 @@ func TestConfirmReposRefusesAnEmptySetAndAStaleVersion(t *testing.T) {
 
 // I13: a repo with unreleased reservations cannot be dropped.
 func TestConfirmReposRefusesRemovingARepoInUse(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")
@@ -391,6 +405,7 @@ func TestConfirmReposRefusesRemovingARepoInUse(t *testing.T) {
 
 // The old set applies until the new request is confirmed.
 func TestAskingAgainDoesNotChangeTheConfirmedSetYet(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")
@@ -409,6 +424,7 @@ func TestAskingAgainDoesNotChangeTheConfirmedSetYet(t *testing.T) {
 
 // L25: only an orchestrator may ask.
 func TestOnlyAnOrchestratorMayAskToConfirmRepos(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -420,6 +436,7 @@ func TestOnlyAnOrchestratorMayAskToConfirmRepos(t *testing.T) {
 }
 
 func TestConfirmReposNeedsAReasonPerProposal(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")
@@ -440,6 +457,7 @@ func TestConfirmReposNeedsAReasonPerProposal(t *testing.T) {
 
 // §17.5: the notification says how many were proposed and how many suggested.
 func TestConfirmReposNotificationBody(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")
@@ -465,6 +483,7 @@ func TestConfirmReposNotificationBody(t *testing.T) {
 
 // I4: approving close_spike finishes the spike with no new item.
 func TestCloseSpikeFinishesTheSpike(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Nothing", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -490,6 +509,7 @@ func TestCloseSpikeFinishesTheSpike(t *testing.T) {
 
 // A change request on close_spike sends the spike back to work.
 func TestRequestChangesOnCloseSpikeReopensIt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Retry", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -508,6 +528,7 @@ func TestRequestChangesOnCloseSpikeReopensIt(t *testing.T) {
 }
 
 func TestConfirmedReposReturnsTheConfirmedSet(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA := seedRepo(t, s, "chat")
@@ -533,6 +554,7 @@ func TestConfirmedReposReturnsTheConfirmedSet(t *testing.T) {
 // D42: a proposal that silently omits a repo the user picked is refused, even
 // though the prompt is present and valid.
 func TestAskConfirmReposRefusesASilentDrop(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "app")

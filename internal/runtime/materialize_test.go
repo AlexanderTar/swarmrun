@@ -14,6 +14,7 @@ import (
 )
 
 func TestSpecSectionRequestAndMaterializationGateAgree(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		title    string
 		required bool
@@ -75,6 +76,7 @@ func TestSpecSectionRequestAndMaterializationGateAgree(t *testing.T) {
 }
 
 func TestHeadinglessPreambleBlocksPlanReviewUntilApproved(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -118,6 +120,7 @@ func TestHeadinglessPreambleBlocksPlanReviewUntilApproved(t *testing.T) {
 }
 
 func TestRevisedSectionNeedsNewApprovalBeforePlanReviewAndMaterialization(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -268,6 +271,7 @@ func countItems(t *testing.T, s *Store) int {
 }
 
 func TestMaterializeBuildsTheEpicTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -338,6 +342,7 @@ func TestMaterializeBuildsTheEpicTree(t *testing.T) {
 }
 
 func TestMaterializeRefusesAMissingApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -355,6 +360,7 @@ func TestMaterializeRefusesAMissingApproval(t *testing.T) {
 
 // C2: the file on disk must still hash to the approved revision.
 func TestMaterializeRefusesAFileEditedAfterApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, planPath := approvedFeatureSpike(t, s)
@@ -367,6 +373,7 @@ func TestMaterializeRefusesAFileEditedAfterApproval(t *testing.T) {
 }
 
 func TestMaterializeRefusesAMissingPlanFile(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, planPath := approvedFeatureSpike(t, s)
@@ -379,6 +386,7 @@ func TestMaterializeRefusesAMissingPlanFile(t *testing.T) {
 }
 
 func TestMaterializeUsesCatalogRepoOutsideStartingHint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -404,6 +412,7 @@ func TestMaterializeUsesCatalogRepoOutsideStartingHint(t *testing.T) {
 }
 
 func TestMaterializeRejectsAmbiguousCatalogRepoName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -415,6 +424,7 @@ func TestMaterializeRejectsAmbiguousCatalogRepoName(t *testing.T) {
 }
 
 func TestMaterializeRejectsUnregisteredCatalogRepoName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	tree, err := ParseTree(planBody)
@@ -439,6 +449,7 @@ func TestMaterializeRejectsUnregisteredCatalogRepoName(t *testing.T) {
 // TestMaterializeAcceptsCatalogRepoIDAndPath is the BUG-68 repro: a swarm-tree
 // task naming its repo by catalog id (or by path) materializes with that id.
 func TestMaterializeAcceptsCatalogRepoIDAndPath(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	id := seedRepo(t, s, "chat")
@@ -474,6 +485,7 @@ func TestMaterializeAcceptsCatalogRepoIDAndPath(t *testing.T) {
 }
 
 func TestMaterializeAdoptsLegacySelectedReposWithoutWorktreeAccess(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -494,6 +506,7 @@ func TestMaterializeAdoptsLegacySelectedReposWithoutWorktreeAccess(t *testing.T)
 }
 
 func TestMaterializeRefusesAnotherAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -505,6 +518,7 @@ func TestMaterializeRefusesAnotherAgent(t *testing.T) {
 }
 
 func TestMaterializeIsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -542,6 +556,7 @@ func TestMaterializeIsAllOrNothing(t *testing.T) {
 
 // A debug spike materializes from a report alone, into a BUG with tasks.
 func TestDebugSpikeMaterializesABug(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, reportID := approvedDebugSpike(t, s)
@@ -567,6 +582,7 @@ func TestDebugSpikeMaterializesABug(t *testing.T) {
 }
 
 func TestMaterializeRefusesAPlanNotApprovedAtItsCurrentRevision(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -583,6 +599,7 @@ func TestMaterializeRefusesAPlanNotApprovedAtItsCurrentRevision(t *testing.T) {
 // when the tree is otherwise internally valid (a bug rooting a task is legal
 // on its own — L4 — just not for this intent).
 func TestMaterializeRefusesARootTypeMismatch(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "chat")
@@ -628,6 +645,7 @@ func TestMaterializeRefusesARootTypeMismatch(t *testing.T) {
 
 // tdd_exempt on a swarm-tree task must land on the materialized item.
 func TestMaterializePropagatesTddExempt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "chat")
@@ -678,6 +696,7 @@ func TestMaterializePropagatesTddExempt(t *testing.T) {
 }
 
 func TestFeatureSpikeNeedsBothArtifacts(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -690,6 +709,7 @@ func TestFeatureSpikeNeedsBothArtifacts(t *testing.T) {
 }
 
 func TestMaterializeCopiesWorkflowUnitsVerify(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -725,6 +745,7 @@ func TestMaterializeCopiesWorkflowUnitsVerify(t *testing.T) {
 }
 
 func TestMaterializeCopiesProof(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -770,6 +791,7 @@ func TestMaterializeCopiesProof(t *testing.T) {
 }
 
 func TestMaterializeDerivesRoleHint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -803,6 +825,7 @@ func TestMaterializeDerivesRoleHint(t *testing.T) {
 
 // Spec E2.
 func TestMaterializeDebugRootIsReady(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, reportID := approvedDebugSpike(t, s)
@@ -826,6 +849,7 @@ const choreTreeBody = "# Plan\n\n## Work breakdown\n\n" +
 // Spec decision 5 / E14: a live spike with intent chore (SPIKE-20) still
 // materializes. The row is set directly because CreateTx now refuses it.
 func TestMaterializeLegacyChoreSpike(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repo := seedRepo(t, s, "chat")
@@ -873,6 +897,7 @@ func TestMaterializeLegacyChoreSpike(t *testing.T) {
 // still open, nor finish that task's live agent; the spike closes once the
 // task finishes.
 func TestMaterializeLeavesSpikeOpenWhileItsTasksRun(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)

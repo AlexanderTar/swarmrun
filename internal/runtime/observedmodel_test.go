@@ -50,6 +50,7 @@ func countAgentChangedEvents(t *testing.T, s *Store) int {
 }
 
 func TestRecordObservedModelUpdatesRowReasonAndPublishesOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses := seedObservedAgy(t, s)
@@ -81,6 +82,7 @@ func TestRecordObservedModelUpdatesRowReasonAndPublishesOnce(t *testing.T) {
 }
 
 func TestRecordObservedModelIsIdempotent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses := seedObservedAgy(t, s)
@@ -122,6 +124,7 @@ func TestRecordObservedModelIsIdempotent(t *testing.T) {
 }
 
 func TestRecordObservedModelEmptyEffortKeepsStoredEffort(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses := seedObservedAgy(t, s)
@@ -139,6 +142,7 @@ func TestRecordObservedModelEmptyEffortKeepsStoredEffort(t *testing.T) {
 }
 
 func TestRecordObservedModelCursorDefaultIsModelDefaultWithNoEffort(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses := seedObservedAgy(t, s)
@@ -169,6 +173,7 @@ func TestRecordObservedModelCursorDefaultIsModelDefaultWithNoEffort(t *testing.T
 // After an observed change, the wake relaunch (resolveLaunchModel via the
 // agents row) must use the observed model and effort, not the spawn-time pair.
 func TestWakeUsesObservedModelAndEffort(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()

@@ -66,6 +66,7 @@ func tickWake(t *testing.T, s *Store, tm *fakeTmux, d time.Duration) {
 // A busy worker with a pending pause is interrupted once, after the grace and
 // not before, then left to read the message: later ticks never interrupt again.
 func TestUrgentMessageInterruptsABusyWorkerOnceAfterTheGrace(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	enq(t, s, a.ID, a.RootItemID, "control", pauseControl, 0)
 
@@ -91,6 +92,7 @@ func TestUrgentMessageInterruptsABusyWorkerOnceAfterTheGrace(t *testing.T) {
 // A worker whose hooks are still firing reads its mail at the next tool
 // boundary, so the grace restarts with every hook call.
 func TestUrgentInterruptWaitsForHookSilence(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	enq(t, s, a.ID, a.RootItemID, "control", pauseControl, 0)
 
@@ -112,6 +114,7 @@ func TestUrgentInterruptWaitsForHookSilence(t *testing.T) {
 
 // Ordinary mail never interrupts, however long the worker is busy.
 func TestOrdinaryMessagesNeverInterruptABusyWorker(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	enq(t, s, a.ID, a.RootItemID, "finding", `{"body":"hello"}`, 1)
 	enq(t, s, a.ID, a.RootItemID, "answer", `{"body":"yes"}`, 1)
@@ -126,6 +129,7 @@ func TestOrdinaryMessagesNeverInterruptABusyWorker(t *testing.T) {
 
 // An idle worker (no open tool call, idle pane) reads the message on its own.
 func TestUrgentMessageNeverInterruptsAnIdleWorker(t *testing.T) {
+	t.Parallel()
 	// no busy evidence at all
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	s.TurnEnded(ses.ID)
@@ -147,6 +151,7 @@ func TestUrgentMessageNeverInterruptsAnIdleWorker(t *testing.T) {
 // An idle-looking prompt is not a finished turn when a hook says the turn is
 // still open. The worker is busy (an open tool) and should be interrupted.
 func TestUrgentInterruptFiresWhenTheHookSaysTheTurnIsOpen(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "─────\n❯ \n─────\n")
 	s.NoteHookTurn(ses.ID, Fake, "UserPromptSubmit", false, "")
 	enq(t, s, a.ID, a.RootItemID, "control", pauseControl, 0)
@@ -159,6 +164,7 @@ func TestUrgentInterruptFiresWhenTheHookSaysTheTurnIsOpen(t *testing.T) {
 // A worker waiting on a question card is waiting on a person: the dismissal
 // path owns that case, an interrupt would only throw its answer away.
 func TestUrgentMessageNeverInterruptsAWorkerWaitingOnAQuestion(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	if _, err := s.AskQuestion(context.Background(), ses.ID, "Which branch?", nil); err != nil {
 		t.Fatal(err)
@@ -174,6 +180,7 @@ func TestUrgentMessageNeverInterruptsAWorkerWaitingOnAQuestion(t *testing.T) {
 // grok exactly one C-c (the TASK-1126 probe: C-c mid-turn cancels the turn, a
 // second C-c at idle quits grok), never sent to a grok sitting at its prompt.
 func TestUrgentInterruptUsesTheAdapterKeyPerKind(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		kind    AgentKind
@@ -215,6 +222,7 @@ func TestUrgentInterruptUsesTheAdapterKeyPerKind(t *testing.T) {
 // turn is still open (a paste opened the turn while that prompt was on
 // screen).
 func TestUrgentInterruptNeverSendsCCToAnIdlePane(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		kind    AgentKind
@@ -249,6 +257,7 @@ func TestUrgentInterruptNeverSendsCCToAnIdlePane(t *testing.T) {
 // A terminal permission dialog is an open 'prompt' row: the person is being
 // asked right now, and Escape would reject the permission for them.
 func TestUrgentMessageNeverInterruptsAWorkerWaitingOnAPermissionDialog(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	if _, _, err := s.OpenDialogPrompt(context.Background(), ses.ID, "Allow Bash: rm -rf build?"); err != nil {
 		t.Fatal(err)
@@ -263,6 +272,7 @@ func TestUrgentMessageNeverInterruptsAWorkerWaitingOnAPermissionDialog(t *testin
 // After the interrupt the worker is idle and the pending pause is pasted as
 // its next prompt, with no second interrupt.
 func TestUrgentMessageIsPastedAfterTheInterrupt(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	enq(t, s, a.ID, a.RootItemID, "control", pauseControl, 0)
 	tickWake(t, s, tm, urgentGrace+time.Second)
@@ -284,6 +294,7 @@ func TestUrgentMessageIsPastedAfterTheInterrupt(t *testing.T) {
 
 // The once-only memory does not outlive its message.
 func TestUrgentInterruptMemoryIsPrunedOnceTheMessageIsDelivered(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, a := urgentSession(t, Fake, "swarm-fake-agent", "running a long build…\n")
 	enq(t, s, a.ID, a.RootItemID, "control", pauseControl, 0)
 	tickWake(t, s, tm, urgentGrace+time.Second)

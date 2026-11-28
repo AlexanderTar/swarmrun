@@ -13,6 +13,7 @@ import (
 )
 
 func TestSplitSections(t *testing.T) {
+	t.Parallel()
 	md := "# Title\n\nintro\n\n## Data model\n\nrows\n\n```go\n## not a heading\n```\n\n## Data model\n\nagain\n"
 	got := SplitSections(md)
 	if len(got) != 3 {
@@ -31,6 +32,7 @@ func TestSplitSections(t *testing.T) {
 }
 
 func TestSplitSectionsKeepsSubstantivePreamble(t *testing.T) {
+	t.Parallel()
 	preamble := "# Spec\n\nDecision: ship X\n\n"
 	md := preamble + "## Context\n\nBackground only.\n"
 	sections := SplitSections(md)
@@ -52,6 +54,7 @@ func TestSplitSectionsKeepsSubstantivePreamble(t *testing.T) {
 }
 
 func TestSplitSectionsGivesPreambleAndDocumentHeadingDistinctIDs(t *testing.T) {
+	t.Parallel()
 	sections := SplitSections("Ship X.\n\n## Document\n\nDetails.\n")
 	if len(sections) != 2 || sections[0].ID != "document" || sections[1].ID != "document-2" {
 		t.Fatalf("section IDs = %+v", sections)
@@ -59,6 +62,7 @@ func TestSplitSectionsGivesPreambleAndDocumentHeadingDistinctIDs(t *testing.T) {
 }
 
 func TestRequiredSpecSectionDefaultsToReview(t *testing.T) {
+	t.Parallel()
 	for _, title := range []string{"Locked decisions", "2.3. Delivery", "SECURITY", "document", "Verification",
 		"Out of scope", "2. Explicitly out of scope"} {
 		if !RequiredSpecSection(title) {
@@ -74,6 +78,7 @@ func TestRequiredSpecSectionDefaultsToReview(t *testing.T) {
 }
 
 func TestRegisterArtifactStoresAbsolutePath(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Absolute path", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -101,6 +106,7 @@ func TestRegisterArtifactStoresAbsolutePath(t *testing.T) {
 }
 
 func TestReviseLegacyRelativeArtifactKeepsItsIdentity(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Legacy path", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -141,6 +147,7 @@ func TestReviseLegacyRelativeArtifactKeepsItsIdentity(t *testing.T) {
 }
 
 func TestSpecApprovalSummaryLengthAndPreservation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Summary", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -186,6 +193,7 @@ func TestSpecApprovalSummaryLengthAndPreservation(t *testing.T) {
 }
 
 func TestInformationalSpecSectionCannotOpenApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Info section", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -203,6 +211,7 @@ func TestInformationalSpecSectionCannotOpenApproval(t *testing.T) {
 }
 
 func TestRegisterAndReviseAnArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Spec", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -240,6 +249,7 @@ func TestRegisterAndReviseAnArtifact(t *testing.T) {
 }
 
 func TestReviseStalesOnlyTheChangedSectionsApprovals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Stale", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -272,6 +282,7 @@ func TestReviseStalesOnlyTheChangedSectionsApprovals(t *testing.T) {
 
 // I10: a plan needs exactly one valid swarm-tree block.
 func TestPlanRegistrationParsesTheTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -300,6 +311,7 @@ func TestPlanRegistrationParsesTheTree(t *testing.T) {
 }
 
 func TestPlanWithoutATreeIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "NoTree", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -313,6 +325,7 @@ func TestPlanWithoutATreeIsRefused(t *testing.T) {
 }
 
 func TestPlanWithTwoTreesOrABadTreeIsRefused(t *testing.T) {
+	t.Parallel()
 	two := planBody + "\n```swarm-tree\n{}\n```\n"
 	if _, err := ParseTree(two); err == nil || !strings.HasPrefix(err.Error(), "tree_invalid:") {
 		t.Fatalf("two blocks: err = %v", err)
@@ -329,6 +342,7 @@ func TestPlanWithTwoTreesOrABadTreeIsRefused(t *testing.T) {
 }
 
 func TestReviseRefusesAMissingFile(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Gone", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -345,6 +359,7 @@ func TestReviseRefusesAMissingFile(t *testing.T) {
 }
 
 func TestArtifactMarkdownServesOneSectionOrTheWholeFile(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Read", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -372,6 +387,7 @@ func TestArtifactMarkdownServesOneSectionOrTheWholeFile(t *testing.T) {
 
 // Only the item's own orchestrator may register on it.
 func TestRegisterIsOrchestratorOnlyAndScopedToTheRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -388,6 +404,7 @@ func TestRegisterIsOrchestratorOnlyAndScopedToTheRoot(t *testing.T) {
 }
 
 func TestArtifactMarkdownRefusesUnknownArtifactRevisionOrSection(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Neg", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -408,6 +425,7 @@ func TestArtifactMarkdownRefusesUnknownArtifactRevisionOrSection(t *testing.T) {
 }
 
 func TestRegisterArtifactRefusesAnUnknownItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "NoItem", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -418,6 +436,7 @@ func TestRegisterArtifactRefusesAnUnknownItem(t *testing.T) {
 }
 
 func TestOneMegabyteCap(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Big", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -429,6 +448,7 @@ func TestOneMegabyteCap(t *testing.T) {
 }
 
 func TestParseTreeWithWorkflowUnitsSolo(t *testing.T) {
+	t.Parallel()
 	body := "## Work breakdown\n```swarm-tree\n" + `{"root":{"type":"epic","title":"E","workflow":{"integration":{"verify":["go test ./..."]}}},"children":[{"ref":"s","type":"story","title":"S","workflow":{"after_tasks":{"id":"review","review":["reviewer"]}},"children":[{"ref":"t","type":"task","title":"T","workflow":{"template":"tdd-reviewed"},"units":[{"title":"A","steps":["Write a test"]}],"solo":"focused","verify":["go test ./..."]}]}]}` + "\n```"
 	tree, err := ParseTree(body)
 	if err != nil {
@@ -444,6 +464,7 @@ func TestParseTreeWithWorkflowUnitsSolo(t *testing.T) {
 // that would never materialize -- unknown, or a name several repos share --
 // is refused at registration, naming each one, and no revision is stored.
 func TestRegisterPlanRefusesUnresolvableRepoRefs(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -485,6 +506,7 @@ func bugOrchestrator(t *testing.T, s *Store) (ses, key string) {
 // A debug_report on a bug root may omit the swarm-tree. Registering it stores
 // no tree and satisfies the completed gate.
 func TestDebugReportOnABugMayOmitTheTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, key := bugOrchestrator(t, s)
@@ -506,6 +528,7 @@ func TestDebugReportOnABugMayOmitTheTree(t *testing.T) {
 }
 
 func TestDebugReportOnABugStillRefusesAMalformedTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, key := bugOrchestrator(t, s)
 	_, err := s.RegisterArtifact(context.Background(), ses, "register", key, "debug_report",
@@ -516,6 +539,7 @@ func TestDebugReportOnABugStillRefusesAMalformedTree(t *testing.T) {
 }
 
 func TestDebugReportOnASpikeStillNeedsATree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Find the crash", Intent: "debug", Kind: Fake, Model: "fake-1"})
@@ -531,6 +555,7 @@ func TestDebugReportOnASpikeStillNeedsATree(t *testing.T) {
 }
 
 func TestPlanOnABugStillNeedsATree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ses, key := bugOrchestrator(t, s)
 	_, err := s.RegisterArtifact(context.Background(), ses, "register", key, "plan",

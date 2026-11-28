@@ -13,6 +13,7 @@ import (
 // TestApprovalChatBlock pins every exact format of the daemon-built chat
 // block (docs/specs/2026-09-28-approval-chat-block.md locked decision 2).
 func TestApprovalChatBlock(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		in   ChatBlockInput
@@ -52,6 +53,7 @@ const chatBlockSpec = "# Spec\n\n## Context\n\nWhy.\n\n## Design\n\nUse SQLite.\
 // chat block, with N/M counted over required sections only (Context is
 // exempt), read from the asked revision, and the relay repeats it.
 func TestAskApprovalReturnsChatBlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Chat", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -93,6 +95,7 @@ func TestAskApprovalReturnsChatBlock(t *testing.T) {
 
 // TestAskPlanApprovalReturnsChatBlock: a plan's block lists both review paths.
 func TestAskPlanApprovalReturnsChatBlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -112,6 +115,7 @@ func TestAskPlanApprovalReturnsChatBlock(t *testing.T) {
 // TestNativePromptForMsgReturnsChatBlock: a child approval's native_prompt
 // result carries a chat block with the child's full body.
 func TestNativePromptForMsgReturnsChatBlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, w, wSes := worker(t, s)
@@ -140,6 +144,7 @@ func TestNativePromptForMsgReturnsChatBlock(t *testing.T) {
 // request_ask relay carries the msg id as request_id and correlation_id, and a child
 // message that was already answered is never judged.
 func TestForMsgPrintThenAsk(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, w, wSes := worker(t, s)
@@ -196,6 +201,7 @@ func TestForMsgPrintThenAsk(t *testing.T) {
 // with no newline is a run-on paragraph and is refused; the same text with
 // a line break is accepted.
 func TestAskApprovalRefusesLongSingleLineSummary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Long", Intent: "feature", Kind: Fake, Model: "fake-1"})

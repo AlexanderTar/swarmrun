@@ -27,6 +27,7 @@ import (
 // A real tmux failure to list panes at all must surface, not be treated as
 // "every session is gone."
 func TestReconcilePropagatesAPanesError(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	s.Tmux = &erroringTmux{fakeTmux: tm, panesErr: errors.New("tmux list-panes failed")}
 	if err := s.Reconcile(context.Background()); err == nil {
@@ -42,6 +43,7 @@ func (e *erroringNotifier) Raise(context.Context, *sql.Tx, NotifyInput) error { 
 
 // A notification failure on an unknown tmux session must surface, not vanish.
 func TestReconcilePropagatesANotifyFailure(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	s.Notify = &erroringNotifier{err: errors.New("notify store is down")}
 	panes(tm, Pane{Session: "someone-elses-session", Command: "vim"})
@@ -52,6 +54,7 @@ func TestReconcilePropagatesANotifyFailure(t *testing.T) {
 
 // A stale notification failure must also surface.
 func TestResolveAliveStalePropagatesANotifyFailure(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	s.Notify = &erroringNotifier{err: errors.New("notify store is down")}
@@ -74,6 +77,7 @@ func TestResolveAliveStalePropagatesANotifyFailure(t *testing.T) {
 // spawnGracePeriod elapses with still no matching pane does Reconcile treat
 // it as really gone.
 func TestReconcileGivesAFreshSessionAGracePeriodBeforeMarkingItCrashed(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Quiet3", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -123,6 +127,7 @@ func TestReconcileGivesAFreshSessionAGracePeriodBeforeMarkingItCrashed(t *testin
 // seconds: the grace window now counts from the last tick that confirmed the
 // pane (lastAliveAt), not only from StartedAt.
 func TestReconcileGivesAnEstablishedSessionTheSameGraceOnALaterMissingTick(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -178,6 +183,7 @@ func TestReconcileGivesAnEstablishedSessionTheSameGraceOnALaterMissingTick(t *te
 // THIS process's lifetime must not be treated as evidence it just started
 // and is already overdue; it must get one fresh grace window from now.
 func TestReconcileGivesAFreshGraceWindowToAnOldSessionNeverSeenAliveThisProcess(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -212,6 +218,7 @@ func TestReconcileGivesAFreshGraceWindowToAnOldSessionNeverSeenAliveThisProcess(
 // only exercises that wiring, not the reconciliation logic itself (covered
 // above).
 func TestReconcileLoopStopsOnContextCancel(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	panes(tm)
 	// A hand-fed tick instead of the fake clock's instant one (which never
@@ -242,6 +249,7 @@ func TestReconcileLoopStopsOnContextCancel(t *testing.T) {
 // panes on a loaded machine) must not stretch the gap between ticks, because pause and crash detection
 // are promised within a bound that assumes `every`.
 func TestReconcileLoopMeasuresThePeriodFromTheTickStart(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	panes(tm)
 	// A clock that moves 1s on every read: Reconcile reads it many times, so the tick "takes" several seconds.
@@ -283,6 +291,7 @@ func TestReconcileLoopMeasuresThePeriodFromTheTickStart(t *testing.T) {
 }
 
 func TestDeadPaneWithACompletedCheckpointCompletesTheSession(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -324,6 +333,7 @@ func TestDeadPaneWithACompletedCheckpointCompletesTheSession(t *testing.T) {
 // crash, not a clean completion -- losing that distinction is what silently
 // buried the EPIC-2 orchestrator's remaining work (2026-09-22 incident).
 func TestDeadPaneWithOnlyAChildsCompletedCheckpointCrashesNotCompletes(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -350,6 +360,7 @@ func TestDeadPaneWithOnlyAChildsCompletedCheckpointCrashesNotCompletes(t *testin
 }
 
 func TestDeadPaneWithNoTerminalCheckpointCrashes(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -397,6 +408,7 @@ func TestDeadPaneWithNoTerminalCheckpointCrashes(t *testing.T) {
 // A top-level crash (no parent to relay to) still records crashed.
 // A crashed notify failure must surface too.
 func TestDeadPaneCrashPropagatesANotifyFailure(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "WillCrash", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -422,6 +434,7 @@ func TestDeadPaneCrashPropagatesANotifyFailure(t *testing.T) {
 // The "paused" notification on a dead-while-stopping session must also
 // propagate a failure instead of leaving the session's state ambiguous.
 func TestDeadPaneWhileStoppingPropagatesANotifyFailure(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	s.Notify = &erroringNotifier{err: errors.New("notify store is down")}
@@ -444,6 +457,7 @@ func TestDeadPaneWhileStoppingPropagatesANotifyFailure(t *testing.T) {
 }
 
 func TestDeadPaneCrashWithNoParentSkipsTheRelay(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Lonely", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -470,6 +484,7 @@ func TestDeadPaneCrashWithNoParentSkipsTheRelay(t *testing.T) {
 }
 
 func TestDeadPaneWithAFailedCheckpointFails(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -498,6 +513,7 @@ func TestDeadPaneWithAFailedCheckpointFails(t *testing.T) {
 
 // M6: an orchestrator with a live child owes something and is never waiting.
 func TestOrchestratorWithALiveChildIsNeverWaiting(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -516,6 +532,7 @@ func TestOrchestratorWithALiveChildIsNeverWaiting(t *testing.T) {
 }
 
 func TestLiveSessionRowsIncludesLastCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -556,6 +573,7 @@ func TestLiveSessionRowsIncludesLastCheckpoint(t *testing.T) {
 
 // M6: an agent with an open request it raised is never waiting.
 func TestOwesNothingCountsAnOpenRequest(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Asking", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -582,6 +600,7 @@ func TestOwesNothingCountsAnOpenRequest(t *testing.T) {
 // within one reconcile tick — Reconcile must never quietly no-op just
 // because nothing was ever recorded for this agent.
 func TestDeadPaneCrashesEvenWithNoCheckpointAtAll(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -611,6 +630,7 @@ func TestDeadPaneCrashesEvenWithNoCheckpointAtAll(t *testing.T) {
 }
 
 func TestDeadPaneWhileStoppingBecomesPaused(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -633,6 +653,7 @@ func TestDeadPaneWhileStoppingBecomesPaused(t *testing.T) {
 }
 
 func TestAliveWithAnOldCompletedCheckpointIsKilled(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -659,6 +680,7 @@ func TestAliveWithAnOldCompletedCheckpointIsKilled(t *testing.T) {
 // A completed checkpoint only counts toward this kill when it is against the
 // agent's OWN item.
 func TestACompletedCheckpointAgainstAChildItemDoesNotKillTheOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -688,6 +710,7 @@ func TestACompletedCheckpointAgainstAChildItemDoesNotKillTheOrchestrator(t *test
 // pane to read idle. The daemon-written root-done checkpoint lands the same
 // way (same CompletedCheckpointAt), so one busy builder covers both.
 func TestAliveWithAnOldCompletedCheckpointAndBusyPaneIsNotKilled(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -709,6 +732,7 @@ func TestAliveWithAnOldCompletedCheckpointAndBusyPaneIsNotKilled(t *testing.T) {
 // Companion: the same completed session at an idle prompt IS killed after the
 // grace, exactly as before.
 func TestAliveWithAnOldCompletedCheckpointAndIdlePaneIsKilled(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -729,6 +753,7 @@ func TestAliveWithAnOldCompletedCheckpointAndIdlePaneIsKilled(t *testing.T) {
 
 // Companion: a busy pane is still killed at the hard cap, even if busy.
 func TestAliveWithAnOldCompletedCheckpointAndBusyPaneIsKilledAtCap(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -749,6 +774,7 @@ func TestAliveWithAnOldCompletedCheckpointAndBusyPaneIsKilledAtCap(t *testing.T)
 
 // M6: a waiting session is never marked stale.
 func TestWaitingIsSetAndClearedAndNeverStale(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Waiting", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -778,6 +804,7 @@ func TestWaitingIsSetAndClearedAndNeverStale(t *testing.T) {
 
 // A1: 30 min of silence while not waiting is stale.
 func TestStaleAfterThirtyMinutesOfSilence(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Quiet", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -804,6 +831,7 @@ func TestStaleAfterThirtyMinutesOfSilence(t *testing.T) {
 }
 
 func TestStaleNotificationOnlyFiresOncePerSilencePeriod(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Quiet", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -850,6 +878,7 @@ func TestStaleNotificationOnlyFiresOncePerSilencePeriod(t *testing.T) {
 
 // §10.6: a tmux session with no row is reported and never killed.
 func TestUnknownTmuxSessionIsReportedNotKilled(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	panes(tm, Pane{Session: "someone-elses-session", Command: "vim"})
@@ -871,6 +900,7 @@ func TestUnknownTmuxSessionIsReportedNotKilled(t *testing.T) {
 // exactly whose it is, so it must never be flagged tmux.unknown. A live one is
 // still left alone for a human to inspect (P0-crash-1).
 func TestReconcileLeavesALiveFailedSessionPaneAloneAndUnflagged(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -894,6 +924,7 @@ func TestReconcileLeavesALiveFailedSessionPaneAloneAndUnflagged(t *testing.T) {
 // bookkeeping (the process already exited) -- safe to clean up, unlike a
 // still-live one.
 func TestReconcileKillsADeadPaneLeftByAFailedSession(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -916,6 +947,7 @@ func TestReconcileKillsADeadPaneLeftByAFailedSession(t *testing.T) {
 // user has already acknowledged is never coming back to life; leaving it
 // running is how a stuck trust dialog sat unnoticed for days.
 func TestReconcileKillsLivePaneOfAnAcknowledgedAgent(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Old pane", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -935,6 +967,7 @@ func TestReconcileKillsLivePaneOfAnAcknowledgedAgent(t *testing.T) {
 // P0-crash-1's original rule still holds for an agent still active: the pane
 // is left for a human to inspect even if this session crashed.
 func TestReconcileKeepsLivePaneOfAnActiveAgentsCrashedSession(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Crashed pane", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -952,6 +985,7 @@ func TestReconcileKeepsLivePaneOfAnActiveAgentsCrashedSession(t *testing.T) {
 
 // §12.2: the sweep runs once the root is done and every agent has finished.
 func TestSweepRunsOnlyWhenTheWholeTreeIsFinished(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -981,6 +1015,7 @@ func TestSweepRunsOnlyWhenTheWholeTreeIsFinished(t *testing.T) {
 
 // §10.6: at startup, queued spawns are retried FIFO.
 func TestReconcileDrainsTheQueue(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -1009,6 +1044,7 @@ func TestReconcileDrainsTheQueue(t *testing.T) {
 // note under Task 20.
 
 func TestFirstSyncMovesToQuiescingAndTheHandoffToStopping(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -1077,6 +1113,7 @@ func TestFirstSyncMovesToQuiescingAndTheHandoffToStopping(t *testing.T) {
 // L11: the deadline path sends the interrupt keys, waits 10 s, kills, and records
 // interrupted.
 func TestDeadlineInterruptsAndNeverRecordsPaused(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1125,6 +1162,7 @@ func TestDeadlineInterruptsAndNeverRecordsPaused(t *testing.T) {
 // signal at all. Two minutes after spawn with zero checkpoints, the daemon
 // must raise agent.no_ack and relay it to the parent exactly once.
 func TestNoAckAfterTwoMinutesWithNoCheckpointNotifiesAndRelaysOnce(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1214,6 +1252,7 @@ func mcpDownRelays(s *Store, orchID string) int {
 // within 3 minutes is relayed to its parent once as mcp_down, so the
 // orchestrator can tell "cannot reach Swarm" from the routine slow-start no_ack.
 func TestMCPDownRelaysOnceForAClaudeSessionThatNeverListedTools(t *testing.T) {
+	t.Parallel()
 	s, orch, w, _ := mcpDownSetup(t)
 	ctx := context.Background()
 	for i := 0; i < 2; i++ {
@@ -1235,6 +1274,7 @@ func TestMCPDownRelaysOnceForAClaudeSessionThatNeverListedTools(t *testing.T) {
 }
 
 func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("listed tools", func(t *testing.T) {
 		s, orch, _, wSes := mcpDownSetup(t)
@@ -1307,6 +1347,7 @@ func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T
 // An escalated dialog blocks on the user, not the agent: the child must not
 // also raise a no-ack relay to the parent while its Needs-you row is open.
 func TestEscalatedPromptSuppressesNoAckForAChild(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1354,6 +1395,7 @@ func TestEscalatedPromptSuppressesNoAckForAChild(t *testing.T) {
 // no-ack-relayed to its parent at ackTimeout and its pane killed out from
 // under its open row.
 func TestEscalatedStartupDialogSuppressesNoAckForASpawningChild(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1406,6 +1448,7 @@ func TestEscalatedStartupDialogSuppressesNoAckForASpawningChild(t *testing.T) {
 // already sat past ackTimeout before the restart got no-ack-relayed on that
 // first tick, before its escalation timer even had a chance to run again.
 func TestEscalatedPromptRowSurvivingARestartSuppressesNoAckImmediately(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1447,6 +1490,7 @@ func TestEscalatedPromptRowSurvivingARestartSuppressesNoAckImmediately(t *testin
 }
 
 func TestProgressDeadlockRelaysAfterFiveMinutesIdle(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1501,6 +1545,7 @@ func TestProgressDeadlockRelaysAfterFiveMinutesIdle(t *testing.T) {
 // BUG-56: a pane can read idle mid-turn (spinner frame between redraws), so a
 // recent hook call (last_seen_at) must veto the progress_deadlock relay.
 func TestProgressDeadlockWaitsForHookSilence(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1548,6 +1593,7 @@ func TestProgressDeadlockWaitsForHookSilence(t *testing.T) {
 // signal the daemon needs is that the child is alive and talking, not that
 // it led with a specific checkpoint kind.
 func TestNoAckNeverFiresOnceAnyCheckpointIsWritten(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1576,6 +1622,7 @@ func TestNoAckNeverFiresOnceAnyCheckpointIsWritten(t *testing.T) {
 // by attempt) would silence this — the very retry the orchestrator is told
 // to make after a no_ack.
 func TestNoAckFiresAgainAfterARetryThatAlsoHangs(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1644,6 +1691,7 @@ func TestNoAckFiresAgainAfterARetryThatAlsoHangs(t *testing.T) {
 // never fires for it — mirroring TestDeadPaneCrashWithNoParentSkipsTheRelay
 // for the crash path.
 func TestNoAckWithNoParentNeverFires(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Lonely2", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1667,6 +1715,7 @@ func TestNoAckWithNoParentNeverFires(t *testing.T) {
 // no live recipient after ackTimeout and relay word back to the FROM agent,
 // once, mirroring notifyNoAck's own once-per-stuck-thing guard.
 func TestUndeliveredMessageRelaysToSenderOnceAfterGracePeriod(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1725,6 +1774,7 @@ func TestUndeliveredMessageRelaysToSenderOnceAfterGracePeriod(t *testing.T) {
 // either — so the escalation falls back to its parent, mirroring how
 // notifyNoAck already decides who hears about a stuck child.
 func TestUndeliveredMessageFallsBackToTheSendersParentWhenTheSenderIsAlsoDead(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 5)
@@ -1783,6 +1833,7 @@ func TestUndeliveredMessageFallsBackToTheSendersParentWhenTheSenderIsAlsoDead(t 
 // A parentless sender that has also died has nobody left to escalate to,
 // mirroring TestNoAckWithNoParentNeverFires for the ack-timeout path.
 func TestUndeliveredMessageWithNoLiveSenderAndNoParentNeverFires(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 5)
@@ -1821,6 +1872,7 @@ func TestUndeliveredMessageWithNoLiveSenderAndNoParentNeverFires(t *testing.T) {
 // recipient never explicitly acked it -- ack is a separate step many
 // otherwise-successful exchanges simply never take.
 func TestUndeliveredMessageDoesNotFireForAnAlreadyDeliveredMessage(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -1852,6 +1904,7 @@ func TestUndeliveredMessageDoesNotFireForAnAlreadyDeliveredMessage(t *testing.T)
 // while its target was still alive must still get the FULL ackTimeout grace
 // period counted from the moment of death, not zero.
 func TestUndeliveredMessageGetsFullGraceFromDeathTimeNotSendTime(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1906,6 +1959,7 @@ func TestUndeliveredMessageGetsFullGraceFromDeathTimeNotSendTime(t *testing.T) {
 // millisecond-precise assertion flaky for reasons having nothing to do with
 // this boundary).
 func TestUndeliveredMessagesCutoffBoundaryIsInclusive(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -1944,6 +1998,7 @@ func TestUndeliveredMessagesCutoffBoundaryIsInclusive(t *testing.T) {
 // ancestor -- not silently address the dead parent, which would recreate
 // the exact black-hole bug this function exists to fix, one level up.
 func TestUndeliveredMessageEscalatesPastADeadParentToTheNearestLiveAncestor(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 5)
@@ -2009,6 +2064,7 @@ func TestUndeliveredMessageEscalatesPastADeadParentToTheNearestLiveAncestor(t *t
 // parent is also dead, so the "dependency_added" relay must climb to the
 // nearest live ancestor above it instead of addressing the dead parent.
 func TestOnDepUnblockedEscalatesPastADeadParentToTheNearestLiveAncestor(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.DepUnblocked = s.OnDepUnblocked // cmd/swarm/daemon.go wires this in production
 	ctx := context.Background()
@@ -2096,6 +2152,7 @@ func TestOnDepUnblockedEscalatesPastADeadParentToTheNearestLiveAncestor(t *testi
 // live parents, must both be woken -- not just whichever one the query
 // happened to return first.
 func TestDepUnblockedWakesAllParents(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.DepUnblocked = s.OnDepUnblocked // cmd/swarm/daemon.go wires this in production
 	ctx := context.Background()
@@ -2201,6 +2258,7 @@ func TestDepUnblockedWakesAllParents(t *testing.T) {
 // Finding 10: two agents on the blocked item that resolve to the SAME
 // parent must be deduped into exactly one relay, not one per agent.
 func TestDepUnblockedDedupesTwoAgentsUnderOneParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.DepUnblocked = s.OnDepUnblocked
 	ctx := context.Background()
@@ -2279,6 +2337,7 @@ func TestDepUnblockedDedupesTwoAgentsUnderOneParent(t *testing.T) {
 // Rewritten from TestPromptDetectedInRunningSessionOpensHITLRequest (spec 8.3): a scraped
 // prompt no longer becomes a row; the daemon presses the matcher's keys once instead.
 func TestPromptPatternAutoAnswersOnceWhenTheDialogClears(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "PromptSpy", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2317,6 +2376,7 @@ func TestPromptPatternAutoAnswersOnceWhenTheDialogClears(t *testing.T) {
 }
 
 func TestPromptPatternRetriesThenOpensARowAndResolvesWhenCleared(t *testing.T) {
+	t.Parallel()
 	s, tm, clk := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "PromptEsc", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2362,6 +2422,7 @@ func TestPromptPatternRetriesThenOpensARowAndResolvesWhenCleared(t *testing.T) {
 // normal case), reconcile must leave its dialogs alone: matching here too
 // would double-press keys and open a duplicate row.
 func TestReconcileLeavesSpawningSessionsDialogsToAnActiveWatchStartup(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "SpawningDlg", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2396,6 +2457,7 @@ func TestReconcileLeavesSpawningSessionsDialogsToAnActiveWatchStartup(t *testing
 // stuck forever, exactly the incident this batch fixes. Reconcile must take
 // its dialogs over itself once no watchStartup owns it.
 func TestReconcileTakesOverASpawningSessionsDialogWhenNoWatchStartupIsActive(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "OrphanedSpawn", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2428,6 +2490,7 @@ func TestReconcileTakesOverASpawningSessionsDialogWhenNoWatchStartupIsActive(t *
 // resolve an already escalated row "via terminal" and reopen a fresh one on
 // the very next tick with its retry budget reset to zero.
 func TestPromptPatternRequireMissKeepsAnEscalatedRowOpen(t *testing.T) {
+	t.Parallel()
 	s, tm, clk := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "RequireMiss", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2469,6 +2532,7 @@ func TestPromptPatternRequireMissKeepsAnEscalatedRowOpen(t *testing.T) {
 }
 
 func TestPromptPatternRequireGuardsAutoAnswer(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "GuardSpy", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2525,6 +2589,7 @@ func TestPromptPatternRequireGuardsAutoAnswer(t *testing.T) {
 }
 
 func TestCrashedRelayIncludesExitCodeAndTail(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -2554,6 +2619,7 @@ func TestCrashedRelayIncludesExitCodeAndTail(t *testing.T) {
 // Rewritten from TestReconcileAutoResolvesPromptWhenDismissedInTerminal (spec 8.3):
 // pattern absence no longer resolves anything.
 func TestReconcileNeverResolvesAPromptRowByPatternAbsence(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Perm", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2587,6 +2653,7 @@ func stateOfRequest(t *testing.T, s *Store, id string) string {
 }
 
 func TestSweepWithdrawsOpenHITLRequestsOfEndedSessions(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		state SessionState
 		want  string
@@ -2618,6 +2685,7 @@ func TestSweepWithdrawsOpenHITLRequestsOfEndedSessions(t *testing.T) {
 }
 
 func TestSweepKeepsRowWhenNewerAttemptIsRunning(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Retry me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2646,6 +2714,7 @@ func TestSweepKeepsRowWhenNewerAttemptIsRunning(t *testing.T) {
 }
 
 func TestSweepWithdrawsRowsOfFinishedAgentEvenIfSessionPaused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Done", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2674,6 +2743,7 @@ func TestSweepWithdrawsRowsOfFinishedAgentEvenIfSessionPaused(t *testing.T) {
 }
 
 func TestProgressDeadlockNeverFiresForOtherCheckpointKinds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   CheckpointInput
@@ -2713,6 +2783,7 @@ func TestProgressDeadlockNeverFiresForOtherCheckpointKinds(t *testing.T) {
 }
 
 func TestProgressDeadlockNeverFiresWithNoCheckpointYet(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -2737,6 +2808,7 @@ func TestProgressDeadlockNeverFiresWithNoCheckpointYet(t *testing.T) {
 }
 
 func TestProgressDeadlockNeverFiresForTopLevelOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2766,6 +2838,7 @@ func TestProgressDeadlockNeverFiresForTopLevelOrchestrator(t *testing.T) {
 }
 
 func TestProgressDeadlockFiresOncePerCheckpointThenAgainForANewOne(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -2911,6 +2984,7 @@ func recordingGitCalls(s *Store) *[]string {
 // with a live session must not be a candidate at all -- no git command runs
 // against its worktree.
 func TestReclaimExcludesAnOwnerWithALiveSession(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -2943,6 +3017,7 @@ func TestReclaimExcludesAnOwnerWithALiveSession(t *testing.T) {
 
 // TestReclaimWaitsOutTheGraceWindow is scenario 8.
 func TestReclaimWaitsOutTheGraceWindow(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -2969,6 +3044,7 @@ func TestReclaimWaitsOutTheGraceWindow(t *testing.T) {
 
 // TestReclaimExcludesAnOwnerWithALiveDescendant is scenario 9.
 func TestReclaimExcludesAnOwnerWithALiveDescendant(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3002,6 +3078,7 @@ func TestReclaimExcludesAnOwnerWithALiveDescendant(t *testing.T) {
 // TestReclaimExcludesAWorktreeWithAnotherAgentsUnreleasedReservation is
 // scenario 10.
 func TestReclaimExcludesAWorktreeWithAnotherAgentsUnreleasedReservation(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3041,6 +3118,7 @@ func TestReclaimExcludesAWorktreeWithAnotherAgentsUnreleasedReservation(t *testi
 // already gives the owner its own unreleased rw reservation (C4) -- 91 real
 // rows look exactly like this -- and it must never block its own reclaim.
 func TestReclaimIgnoresTheOwnersOwnUnreleasedReservation(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3070,6 +3148,7 @@ func TestReclaimIgnoresTheOwnersOwnUnreleasedReservation(t *testing.T) {
 // worktree, so the daemon never revealed that path to B (§2.11's accepted
 // residual risk) -- A's worktree must still reclaim.
 func TestReclaimIncludesASiblingOrchestratorsWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3095,6 +3174,7 @@ func TestReclaimIncludesASiblingOrchestratorsWorktree(t *testing.T) {
 // OnRetained, so the middle candidate's own retain transaction fails while
 // the other two succeed.
 func TestReclaimContinuesPastOneCandidatesFailure(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3146,6 +3226,7 @@ func TestReclaimContinuesPastOneCandidatesFailure(t *testing.T) {
 // TestReclaimProcessesFiveHundredCandidatesInOnePass is §8.4's Exhaust path:
 // every candidate is processed, no early return, one summary log line.
 func TestReclaimProcessesFiveHundredCandidatesInOnePass(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3196,6 +3277,7 @@ func TestReclaimProcessesFiveHundredCandidatesInOnePass(t *testing.T) {
 // own retain transaction fails (rolled back, so its row is untouched too),
 // and the loop's own ctx.Err() check stops it from ever reaching the rest.
 func TestReclaimStopsPromptlyOnCancellation(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "owner_a", ep.ID, "")
@@ -3289,6 +3371,7 @@ func dumpTable(t *testing.T, s *Store, query string) string {
 // scenarios 1, 2, 3, 4, 5, 6 and 13 in one fixture, one ReclaimWorktrees
 // pass, then a second with nothing changed.
 func TestReclaimWorktreesEndToEndOverTwoPasses(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	s.Worktree.OnRetained = s.OnWorktreeRetained // not wired by newStore; see the plan's fixture pitfalls
@@ -3437,6 +3520,7 @@ func repoPathFor(t *testing.T, s *Store, repoID string) string {
 // While the parent's kind is exhausted, no_ack still notifies once but the
 // relay is held — and the next tick stays quiet (the hold counts as handled).
 func TestNoAckHeldWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3481,6 +3565,7 @@ func TestNoAckHeldWhileExhausted(t *testing.T) {
 // While the ancestor's kind is exhausted, the progress-deadlock relay is held,
 // not enqueued.
 func TestProgressDeadlockHeldWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3524,6 +3609,7 @@ func relaysWithReplyTo(t *testing.T, s *Store, q string) int {
 }
 
 func TestUnansweredQuestionRelaysOnceToTheOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3562,6 +3648,7 @@ func TestUnansweredQuestionRelaysOnceToTheOrchestrator(t *testing.T) {
 // (Send refuses a reply to an agent that can't receive), so the daemon must
 // not nag the orchestrator about it with a question_unanswered relay.
 func TestUnansweredQuestionOfAnEndedAskerNeverRelays(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3584,6 +3671,7 @@ func TestUnansweredQuestionOfAnEndedAskerNeverRelays(t *testing.T) {
 }
 
 func TestAnsweredQuestionNeverRelays(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3608,6 +3696,7 @@ func TestAnsweredQuestionNeverRelays(t *testing.T) {
 // as answered, not flood a stale question_unanswered relay on first deploy
 // (finding 2, docs/specs/2026-09-25-needs-you-and-child-approval-routing.md).
 func TestOldStyleAnswerWithOnlyCorrelationIDNeverRelays(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -3634,6 +3723,7 @@ func TestOldStyleAnswerWithOnlyCorrelationIDNeverRelays(t *testing.T) {
 }
 
 func TestApprovalAnsweredViaNativeAnswerNeverRelays(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -3667,6 +3757,7 @@ func TestApprovalAnsweredViaNativeAnswerNeverRelays(t *testing.T) {
 // <home>/cx entry that isn't one of the resumable agent ids given, and leave
 // resumable ones and unrelated files alone.
 func TestReclaimCodexHomesRemovesOnlyDeadAgentDirs(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	cx := filepath.Join(home, "cx")
 	liveDir := filepath.Join(cx, adapter.CodexHomeDirName("ag_live"))
@@ -3690,6 +3781,7 @@ func TestReclaimCodexHomesRemovesOnlyDeadAgentDirs(t *testing.T) {
 // No <home>/cx directory at all (codex never launched, or a bare test home)
 // must not be an error, and must not log anything.
 func TestReclaimCodexHomesToleratesNoCxDir(t *testing.T) {
+	t.Parallel()
 	logged := false
 	reclaimCodexHomes(t.TempDir(), nil, s0Now(t), func(string, ...any) { logged = true })
 	if logged {
@@ -3701,6 +3793,7 @@ func TestReclaimCodexHomesToleratesNoCxDir(t *testing.T) {
 // filepath.Join("", "cx") == "cx" -- a relative path that would read/remove
 // a "cx" directory in whatever the process's cwd happens to be.
 func TestReclaimCodexHomesWithEmptyHomeIsANoOp(t *testing.T) {
+	t.Parallel()
 	cwdCx := "cx"
 	if _, err := os.Stat(cwdCx); err == nil {
 		t.Fatalf("a %q directory already exists in the test's cwd; this test can't tell empty-home-is-a-no-op from an accident", cwdCx)
@@ -3715,6 +3808,7 @@ func TestReclaimCodexHomesWithEmptyHomeIsANoOp(t *testing.T) {
 // read-only parent) must not stop the rest of the sweep -- log and keep
 // going.
 func TestReclaimCodexHomesLogsARemoveFailureAndKeepsSweeping(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	cx := filepath.Join(home, "cx")
 	stuckDir := filepath.Join(cx, adapter.CodexHomeDirName("ag_stuck"))
@@ -3756,6 +3850,7 @@ func TestReclaimCodexHomesLogsARemoveFailureAndKeepsSweeping(t *testing.T) {
 // snapshot time, since such an entry could not have been accounted for by a
 // keep-set queried at or before that instant.
 func TestReclaimCodexHomesSkipsADirNewerThanTheSnapshot(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	cx := filepath.Join(home, "cx")
 	racingDir := filepath.Join(cx, adapter.CodexHomeDirName("ag_racing"))
@@ -3789,6 +3884,7 @@ func s0Now(t *testing.T) time.Time {
 // resume hit the same "no rollout found for thread id ..." this fix's Wake
 // half was written to eliminate.
 func TestReconcileKeepsAPausedSessionsCodexHomeButRemovesADeadOnesSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -3824,6 +3920,7 @@ func TestReconcileKeepsAPausedSessionsCodexHomeButRemovesADeadOnesSession(t *tes
 // is older than 7 days (a younger orphan may be a launch whose row has not
 // landed yet).
 func TestReclaimLaunchDirsRemovesOldTerminalAndOrphanDirsOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	_, _, liveSes := worker(t, s)
@@ -3890,6 +3987,7 @@ func TestReclaimLaunchDirsRemovesOldTerminalAndOrphanDirsOnly(t *testing.T) {
 // under <home>/work or <home>/worktrees, never a path outside home or one
 // that merely shares that prefix textually.
 func TestSwarmOwnedWorkspaceMatchesOnlyWorkAndWorktreeRoots(t *testing.T) {
+	t.Parallel()
 	home := "/Users/alex/.swarm"
 	cases := []struct {
 		path string
@@ -3916,6 +4014,7 @@ func TestSwarmOwnedWorkspaceMatchesOnlyWorkAndWorktreeRoots(t *testing.T) {
 // session whose workspace is NOT Swarm-owned (an entry the user could have
 // by hand) is never touched, even once its agent is finished.
 func TestReconcileForgetsClaudeTrustForASwarmOwnedWorkspaceOfAFinishedAgent(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	userHome := t.TempDir()
@@ -3998,6 +4097,7 @@ func TestReconcileForgetsClaudeTrustForASwarmOwnedWorkspaceOfAFinishedAgent(t *t
 // by re-seeding the entry by hand between two ticks: a second, unthrottled
 // pass would remove it again.
 func TestReconcileForgetsClaudeTrustOnlyOncePerSession(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	userHome := t.TempDir()
@@ -4058,6 +4158,7 @@ func TestReconcileForgetsClaudeTrustOnlyOncePerSession(t *testing.T) {
 // than on every 5s tick. A dir that becomes eligible between two ticks a few
 // seconds apart is left for the next hourly pass.
 func TestReclaimLaunchDirsRunsAtMostHourly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	ended := func(name string) string {
@@ -4137,6 +4238,7 @@ func finishedClaudeAgents(t *testing.T, s *Store, tm *fakeTmux, userHome string,
 // per session), write nothing and mark nothing done, so the next tick
 // retries. Once the lock frees, one pass forgets them all.
 func TestReconcileForgetClaudeTrustIsOneBoundedPassUnderAStuckLock(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	userHome := t.TempDir()
 	cfg, seed := finishedClaudeAgents(t, s, tm, userHome, 5)
@@ -4179,6 +4281,7 @@ func TestReconcileForgetClaudeTrustIsOneBoundedPassUnderAStuckLock(t *testing.T)
 // Review round 3, item 3: a ~/.claude.json that doesn't parse stops the
 // pass with nothing marked done (and nothing written).
 func TestReconcileForgetClaudeTrustMarksNothingDoneOnAParseError(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	userHome := t.TempDir()
 	cfg, _ := finishedClaudeAgents(t, s, tm, userHome, 3)
@@ -4207,6 +4310,7 @@ func (a *sweepAdapter) SweepLeaders(live map[string]bool) { a.swept = append(a.s
 // Grok leaders outlive their TUI, so every reconcile tick tells the adapter
 // which sessions are still live and it stops the rest.
 func TestReconcileSweepsLeadersOfEndedSessions(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	sw := &sweepAdapter{Adapter: s.Adapters[Fake]}
@@ -4245,6 +4349,7 @@ func (b *busyLeaderAdapter) LeaderBusy(string) bool { return b.busy }
 // A pane can read idle for a moment while the leader has already started a
 // queued turn; the leader's "working" keeps the session from being waiting.
 func TestLeaderBusyKeepsAnIdlePaneFromWaiting(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	bl := &busyLeaderAdapter{Fake: s.Adapters[Fake].(*adapter.Fake), busy: true}

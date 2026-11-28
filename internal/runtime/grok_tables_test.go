@@ -20,6 +20,7 @@ func newGrokStore(t *testing.T) (*Store, *adapter.Fake) {
 }
 
 func TestLoginCommandNamesEveryKindsOwnLogin(t *testing.T) {
+	t.Parallel()
 	for k, want := range map[AgentKind]string{
 		Claude: "claude /login", Codex: "codex login", Agy: "agy login", Cursor: "cursor-agent login",
 		Muse: "muse login", Grok: "grok login",
@@ -33,6 +34,7 @@ func TestLoginCommandNamesEveryKindsOwnLogin(t *testing.T) {
 // Grok's resume keeps the kickoff (probed 2026-10-16), so unlike muse the
 // low-token guidance rides the kickoff and no assignment_update note is queued.
 func TestGrokResumeKeepsLowTokenBlockOnTheKickoff(t *testing.T) {
+	t.Parallel()
 	s, fa := newGrokStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -63,6 +65,7 @@ func TestGrokResumeKeepsLowTokenBlockOnTheKickoff(t *testing.T) {
 // signals.json carries the real window: a grok launch leaves it unset until a
 // sample arrives.
 func TestGrokLowTokenLaunchSetsCapButNotTheWindow(t *testing.T) {
+	t.Parallel()
 	s, fa := newGrokStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)

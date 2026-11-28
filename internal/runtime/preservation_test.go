@@ -18,6 +18,7 @@ import (
 // permissions, and is denied delegation, new workflow steps, push/deploy
 // and completed checkpoints.
 func TestPreservationAllowsSaveButNotNewWork(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"swarm_sync", "swarm_read", "swarm_checkpoint", "swarm_ask", "swarm_blocker", "swarm_artifact"} {
 		if err := PreservationMCPAllowed(tool); err != nil {
 			t.Fatalf("PreservationMCPAllowed(%q) = %v, want nil (save path)", tool, err)
@@ -67,6 +68,7 @@ func TestPreservationAllowsSaveButNotNewWork(t *testing.T) {
 // mode, while ordinary saves -- including a commit message that merely
 // mentions secrets -- still pass.
 func TestPreservationCommandDeniesSecretPaths(t *testing.T) {
+	t.Parallel()
 	for _, cmd := range []string{
 		"git add .env",
 		"git add .env.local",
@@ -455,6 +457,7 @@ func TestSharedRWTreeWithLiveWriterBlocksReady(t *testing.T) {
 // binding path: 500 multi-byte runes fit, 501 do not. Bytes are not the
 // unit -- a rune-safe cut never lands mid character.
 func TestHandoffSummaryRuneLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)

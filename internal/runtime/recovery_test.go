@@ -16,6 +16,7 @@ import (
 // acked inbox rows. A later sync of the same session carries the assignment
 // but no recovery bundle.
 func TestSyncRecoverySurvivesAckedAssignment(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -114,6 +115,7 @@ func TestSyncRecoverySurvivesAckedAssignment(t *testing.T) {
 // resource discovery names the agent's worktrees and artifact
 // revisions/hashes so the successor re-checks disk HEADs before editing.
 func TestRecoveryHistoryAcrossGenerations(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -235,6 +237,7 @@ func TestRecoveryHistoryAcrossGenerations(t *testing.T) {
 // fresh handoff, resumed history, broken predecessor, live-children
 // orchestrator and reviewer wordings. New notices never carry [swarm].
 func TestPauseNoticeGolden(t *testing.T) {
+	t.Parallel()
 	got := PauseHandoffNotice("PAUSE", "login-coder", "TASK-101")
 	want := "PAUSE requested for login-coder (TASK-101). Stop taking new work and call swarm_sync. " +
 		"Safely finish or interrupt your current operation, collect its status, and preserve your work. " +
@@ -249,6 +252,7 @@ func TestPauseNoticeGolden(t *testing.T) {
 }
 
 func TestFreshHandoffKickoffGolden(t *testing.T) {
+	t.Parallel()
 	got := SuccessorKickoff("login-coder", RoleCoder, items.Task, "TASK-101", "Build it", "handoff")
 	if !startsWith(got, "You are swarm agent login-coder (coder) for TASK-101: Build it, continuing in a fresh session after handoff. ") {
 		t.Fatalf("kickoff head mismatch: %q", got)
@@ -265,6 +269,7 @@ func TestFreshHandoffKickoffGolden(t *testing.T) {
 }
 
 func TestResumedHistoryGolden(t *testing.T) {
+	t.Parallel()
 	got := SuccessorKickoff("login-coder", RoleCoder, items.Task, "TASK-101", "Build it", "resume") + " " + ResumeAddition
 	for _, want := range []string{"resuming", "durable state wins"} {
 		if !contains(got, want) {
@@ -274,6 +279,7 @@ func TestResumedHistoryGolden(t *testing.T) {
 }
 
 func TestBrokenPredecessorGolden(t *testing.T) {
+	t.Parallel()
 	got := BrokenPredecessorWarning([]string{"/tmp/repo1-wt"}, []string{"ckp_9"})
 	for _, want := range []string{"incomplete recovery", "/tmp/repo1-wt", "ckp_9",
 		"never reset/clean", "invent test results"} {
@@ -284,6 +290,7 @@ func TestBrokenPredecessorGolden(t *testing.T) {
 }
 
 func TestLiveChildrenOrchestratorGolden(t *testing.T) {
+	t.Parallel()
 	got := OrchestratorHandoffAddition([]string{"lane-a", "lane-b"})
 	want := "Your children keep running through this handoff (lane-a, lane-b): record their IDs and decisions, " +
 		"reconcile their progress after resume, and never report their work complete or fabricate their checkpoints."
@@ -293,6 +300,7 @@ func TestLiveChildrenOrchestratorGolden(t *testing.T) {
 }
 
 func TestReviewerKickoffGolden(t *testing.T) {
+	t.Parallel()
 	got := SuccessorKickoff("ui-1", RoleReviewer, items.Task, "TASK-101", "Review it", "handoff")
 	for _, want := range []string{"ui-1", "reviewer", "swarm-reviewer", "Call swarm_sync first"} {
 		if !contains(got, want) {
@@ -305,6 +313,7 @@ func TestReviewerKickoffGolden(t *testing.T) {
 // a spike-item orchestrator's successor kickoff names swarm-spike (like
 // Kickoff/ResumeKickoff via RoleSkills), never swarm-orchestrator.
 func TestSuccessorKickoffSpikeNamesSpikeSkill(t *testing.T) {
+	t.Parallel()
 	got := SuccessorKickoff("spike-orch", RoleOrchestrator, items.Spike, "SPIKE-7", "Probe it", "handoff")
 	if !contains(got, "`swarm-spike`") {
 		t.Fatalf("spike successor kickoff missing `swarm-spike`: %q", got)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestResolveAgentForModelPrefersEnabledThenFallsBackToAnyKind(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 
@@ -43,6 +44,7 @@ func TestResolveAgentForModelPrefersEnabledThenFallsBackToAnyKind(t *testing.T) 
 }
 
 func TestRoleDefaultKindModelFallbacks(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	// settings.Put refuses the fake adapter, so write the rows directly.
@@ -86,6 +88,7 @@ func TestRoleDefaultKindModelFallbacks(t *testing.T) {
 }
 
 func TestWorkerRoleOverridesSetRestoreAndRefusals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)

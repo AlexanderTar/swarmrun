@@ -34,6 +34,7 @@ func cardRows(t *testing.T, s *Store, sessionID string) int {
 // must not also open a "Grok is showing a card" dialog row for it, while a
 // real card (the usage-limit offer) still escalates.
 func TestReconcileOpensNoDialogRowForGrokQuestionCard(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogSession(t, Grok) // a bound question row is open
 	clk := tm.clk
 	ctx := context.Background()
@@ -75,6 +76,7 @@ func TestReconcileOpensNoDialogRowForGrokQuestionCard(t *testing.T) {
 // The usage-limit card is a source of grok's exhaustion record: reconcile hands
 // every capture it reads to an adapter that wants them.
 func TestReconcileFeedsTheUsageLimitCardToGrokExhaustion(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogSession(t, Grok)
 	ctx := context.Background()
 	real, err := adapter.New(kinds.Grok, adapter.Deps{Home: t.TempDir()})

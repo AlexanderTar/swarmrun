@@ -46,6 +46,7 @@ func reviewBriefFits(t *testing.T, s *Store, orch Agent, taskKey, stepID, role, 
 // Start must refuse it up front, when every step's brief is known, instead of
 // escalating after the build finished.
 func TestStartWorkflowRefusesBriefOnlyTheReviewerOverflows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -117,6 +118,7 @@ func TestStartWorkflowRefusesBriefOnlyTheReviewerOverflows(t *testing.T) {
 // the cap is written, one over is refused at write, and a task whose brief is already over it
 // (written before the write-time check) is refused at Start with the same text.
 func TestBriefLimitIsSharedWithItems(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -158,6 +160,7 @@ func TestBriefLimitIsSharedWithItems(t *testing.T) {
 }
 
 func TestStartWorkflowRefusesLegacyOverlongBriefBeforeSpawning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -188,6 +191,7 @@ func TestStartWorkflowRefusesLegacyOverlongBriefBeforeSpawning(t *testing.T) {
 // write check accepts could otherwise overflow the reviewer's kickoff after the
 // coder finished.
 func TestLiveWorkflowRefusesBriefUpdateThatOverflowsAStep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -231,6 +235,7 @@ func TestLiveWorkflowRefusesBriefUpdateThatOverflowsAStep(t *testing.T) {
 // Workflow section, which RenderBrief never truncates; Context, where it used
 // to live, collapses to a pointer when the kickoff is over the cap.
 func TestGateDirLineSurvivesContextTruncation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -272,6 +277,7 @@ func TestGateDirLineSurvivesContextTruncation(t *testing.T) {
 // "retry" flips it back to running and spawns the build and then the review
 // without a preflight), so a brief update during escalation is measured too.
 func TestEscalatedWorkflowRefusesBriefUpdateThatOverflowsAStep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -300,6 +306,7 @@ func TestEscalatedWorkflowRefusesBriefUpdateThatOverflowsAStep(t *testing.T) {
 // and the largest update it accepts leaves every step's kickoff renderable,
 // the reviewer's included.
 func TestLiveWorkflowAcceptedUpdateStillFitsTheReviewKickoff(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -360,6 +367,7 @@ func TestLiveWorkflowAcceptedUpdateStillFitsTheReviewKickoff(t *testing.T) {
 // again; one that can still start keeps being measured, since a longer title
 // would push its kickoff over the cap.
 func TestRetitleOverCapTaskIsAllowedOnlyWhenItCanNoLongerStart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		status  items.Status

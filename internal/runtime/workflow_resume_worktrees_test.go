@@ -78,6 +78,7 @@ func removeWorktree(t *testing.T, s *Store, id, dir string) {
 }
 
 func TestResumeRetryReplacesStoryWorktreeAndBriefsReviewerOnIt(t *testing.T) {
+	t.Parallel()
 	s, orch, wfID, oldWT, oldDir := escalatedStoryReview(t)
 	ctx := context.Background()
 	removeWorktree(t, s, oldWT, oldDir)
@@ -104,6 +105,7 @@ func TestResumeRetryReplacesStoryWorktreeAndBriefsReviewerOnIt(t *testing.T) {
 }
 
 func TestResumeRetryWorktreeRefusalsMirrorStart(t *testing.T) {
+	t.Parallel()
 	s, orch, _, oldWT, oldDir := escalatedStoryReview(t)
 	ctx := context.Background()
 	removeWorktree(t, s, oldWT, oldDir)
@@ -132,6 +134,7 @@ func TestResumeRetryWorktreeRefusalsMirrorStart(t *testing.T) {
 }
 
 func TestResumeAcceptFailRefuseWorktrees(t *testing.T) {
+	t.Parallel()
 	s, orch, _, _, _ := escalatedStoryReview(t)
 	ctx := context.Background()
 	newWT, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
@@ -148,6 +151,7 @@ func TestResumeAcceptFailRefuseWorktrees(t *testing.T) {
 }
 
 func TestResumeRetryRefusesGoneStoredWorktreeAtResumeTime(t *testing.T) {
+	t.Parallel()
 	s, orch, _, oldWT, oldDir := escalatedStoryReview(t)
 	ctx := context.Background()
 	removeWorktree(t, s, oldWT, oldDir)
@@ -175,6 +179,7 @@ func TestResumeRetryRefusesGoneStoredWorktreeAtResumeTime(t *testing.T) {
 }
 
 func TestResumeRetryRefusesStoredWorktreeWithNoRow(t *testing.T) {
+	t.Parallel()
 	s, orch, wfID, _, _ := escalatedStoryReview(t)
 	ctx := context.Background()
 	const missing = "wt_missing_row"

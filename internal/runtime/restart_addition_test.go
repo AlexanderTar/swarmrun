@@ -30,6 +30,7 @@ func stopOrchestrator(t *testing.T, s *Store, itemKey string) Agent {
 }
 
 func TestRestartOnStoppedOrchestratorCarriesRequestAndFile(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -91,6 +92,7 @@ func TestRestartOnStoppedOrchestratorCarriesRequestAndFile(t *testing.T) {
 }
 
 func TestRestartRefusalsLeaveNoBatch(t *testing.T) {
+	t.Parallel()
 	t.Run("in flight", func(t *testing.T) {
 		s, _, _ := newStore(t)
 		ctx := context.Background()
@@ -149,6 +151,7 @@ func TestRestartRefusalsLeaveNoBatch(t *testing.T) {
 }
 
 func TestRestartOverCapIs400WithNothingSaved(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -177,6 +180,7 @@ func TestRestartOverCapIs400WithNothingSaved(t *testing.T) {
 }
 
 func TestRestartSaveFailureStillRestartsAndSaysToAsk(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -218,6 +222,7 @@ func TestRestartSaveFailureStillRestartsAndSaysToAsk(t *testing.T) {
 }
 
 func TestBlockedRestartKeepsTextAndFiles(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -243,6 +248,7 @@ func TestBlockedRestartKeepsTextAndFiles(t *testing.T) {
 // The batch and the task description stay; only an uncommitted transaction
 // removes the batch.
 func TestRestartWalkErrorKeepsFilesAndDescription(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -268,6 +274,9 @@ func TestRestartWalkErrorKeepsFilesAndDescription(t *testing.T) {
 	}
 }
 
+// Serial on purpose: it swaps the package global attachments.WriteFile and
+// counts every write, so a parallel test that saves an attachment inflates the
+// count ("first restart writes = 3, want 1" in 3 of 5 -race -count=5 runs).
 func TestRestartReplayWritesNoFiles(t *testing.T) {
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
@@ -313,6 +322,7 @@ func TestRestartReplayWritesNoFiles(t *testing.T) {
 }
 
 func TestRetriedBlockedRestartWithSameRequestIDSavesOnce(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -342,6 +352,7 @@ func TestRetriedBlockedRestartWithSameRequestIDSavesOnce(t *testing.T) {
 }
 
 func TestReplayedRestartReportsStoredAttachmentsFailed(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -386,6 +397,7 @@ func TestReplayedRestartReportsStoredAttachmentsFailed(t *testing.T) {
 }
 
 func TestPlainRestartRetrySucceedsAfterRecovery(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -406,6 +418,7 @@ func TestPlainRestartRetrySucceedsAfterRecovery(t *testing.T) {
 }
 
 func TestRestartFilesOnCancelledRootAreRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -430,6 +443,7 @@ func TestRestartFilesOnCancelledRootAreRefused(t *testing.T) {
 }
 
 func TestRestartWithNoEntriesLeavesBriefAndDescriptionUnchanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)

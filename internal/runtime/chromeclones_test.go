@@ -42,6 +42,7 @@ func cloneResult(rs []CleanupResult, path string) *CleanupResult {
 }
 
 func TestReclaimChromeClonesRemovesStaleUnheldKeepsHeldAndFresh(t *testing.T) {
+	t.Parallel()
 	s, root := cloneStore(t)
 	stale := mkClone(t, s, root, "com.google.Chrome", "AAA", 2*time.Hour)
 	comet := mkClone(t, s, root, "ai.perplexity.comet", "BBB", 2*time.Hour)
@@ -83,6 +84,7 @@ func TestReclaimChromeClonesRemovesStaleUnheldKeepsHeldAndFresh(t *testing.T) {
 }
 
 func TestReclaimChromeClonesDryRunAndNoGrace(t *testing.T) {
+	t.Parallel()
 	s, root := cloneStore(t)
 	young := mkClone(t, s, root, "com.google.Chrome", "AAA", time.Minute)
 	res, err := s.ReclaimChromeClones(context.Background(), CleanupOptions{DryRun: true, NoGrace: true})
@@ -98,6 +100,7 @@ func TestReclaimChromeClonesDryRunAndNoGrace(t *testing.T) {
 }
 
 func TestReclaimChromeClonesKeepsEverythingWhenOpenFilesUnknown(t *testing.T) {
+	t.Parallel()
 	s, root := cloneStore(t)
 	stale := mkClone(t, s, root, "com.google.Chrome", "AAA", 2*time.Hour)
 	s.OpenPaths = func() ([]string, error) { return nil, os.ErrPermission }
@@ -109,6 +112,7 @@ func TestReclaimChromeClonesKeepsEverythingWhenOpenFilesUnknown(t *testing.T) {
 }
 
 func TestReclaimChromeClonesMissingRootIsNoop(t *testing.T) {
+	t.Parallel()
 	s, _ := cloneStore(t)
 	s.CloneRoot = filepath.Join(s.CloneRoot, "nope")
 	res, err := s.ReclaimChromeClones(context.Background(), CleanupOptions{})
@@ -120,6 +124,7 @@ func TestReclaimChromeClonesMissingRootIsNoop(t *testing.T) {
 // lsof reports real paths (/private/var/...) while DARWIN_USER_DIR is spelled
 // through the /var symlink, so a held clone must match across both spellings.
 func TestReclaimChromeClonesHeldOpenMatchesAcrossSymlinkedRoot(t *testing.T) {
+	t.Parallel()
 	s, _ := cloneStore(t)
 	real, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

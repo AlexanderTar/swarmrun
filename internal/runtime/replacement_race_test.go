@@ -14,6 +14,7 @@ import (
 // compare-and-swap plus the per-agent driver lock, the loser re-read the
 // replaced session and overwrote succeeded with blocked.
 func TestConcurrentDriversLaunchOneSuccessor(t *testing.T) {
+	t.Parallel()
 	for i := 0; i < 8; i++ {
 		s, tm, _ := newStore(t)
 		ctx := context.Background()
@@ -57,6 +58,7 @@ func TestConcurrentDriversLaunchOneSuccessor(t *testing.T) {
 // finished first and Cancel stopped that successor. Never a cancelled
 // operation with a live successor it launched anyway.
 func TestCancelRacingDriverNeverLeavesLiveSuccessor(t *testing.T) {
+	t.Parallel()
 	for i := 0; i < 8; i++ {
 		s, tm, _ := newStore(t)
 		ctx := context.Background()

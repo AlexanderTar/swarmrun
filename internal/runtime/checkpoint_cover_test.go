@@ -15,6 +15,7 @@ import (
 )
 
 func TestShaMatches(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		a, b string
 		want bool
@@ -47,6 +48,7 @@ func seedCheckpointRow(t *testing.T, s *Store, a Agent, ses Session, verdict, gi
 }
 
 func TestHasIntegrationVerifyPassedReadsCurrentAndPastEvidence(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -88,6 +90,7 @@ func TestHasIntegrationVerifyPassedReadsCurrentAndPastEvidence(t *testing.T) {
 // The latest run of the command decides: an old pass can't hide a newer
 // failure, and a newer pass fixes an older failure. Red-phase runs are skipped.
 func TestHasIntegrationVerifyPassedLatestRunWins(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -120,6 +123,7 @@ func TestHasIntegrationVerifyPassedLatestRunWins(t *testing.T) {
 }
 
 func TestHasFinalReviewPassedMatchesReviewerShas(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -186,6 +190,7 @@ func TestHasFinalReviewPassedMatchesReviewerShas(t *testing.T) {
 }
 
 func TestCommitGateRefusesDirtyUnknownAndStaleGitEntries(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 2))
@@ -224,6 +229,7 @@ func TestCommitGateRefusesDirtyUnknownAndStaleGitEntries(t *testing.T) {
 }
 
 func TestResearchNotesGateRequiresAndRegistersNotes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -269,6 +275,7 @@ func TestResearchNotesGateRequiresAndRegistersNotes(t *testing.T) {
 // was materialized from a spike, and never specs/: the refusal names both
 // accepted directories.
 func TestResearchNotesGateAcceptsOriginSpikeDir(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -321,6 +328,7 @@ func TestResearchNotesGateAcceptsOriginSpikeDir(t *testing.T) {
 // The task and its root can come from different spikes; notes under either
 // spike's research dir pass.
 func TestResearchNotesGateAcceptsTaskAndRootSpikeDirs(t *testing.T) {
+	t.Parallel()
 	for _, pick := range []string{"task", "root"} {
 		t.Run(pick, func(t *testing.T) {
 			s, _, _ := newStore(t)
@@ -364,6 +372,7 @@ func TestResearchNotesGateAcceptsTaskAndRootSpikeDirs(t *testing.T) {
 // A notes/design step's brief names the directory the gate checks, resolved
 // from SWARM_HOME rather than a hardcoded ~/.swarm.
 func TestStepBriefNamesGateDirUnderSwarmHome(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		gate     workflow.Gate
 		run, dir string
@@ -405,6 +414,7 @@ func TestStepBriefNamesGateDirUnderSwarmHome(t *testing.T) {
 // refused without a report under research/<ROOT>/, and once the debugger
 // completes with one, the coder's fix step brief carries that path.
 func TestDebugWorkflowReportReachesCoder(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Template: "debug"}, false)

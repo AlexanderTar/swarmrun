@@ -41,6 +41,7 @@ func worker(t *testing.T, s *Store) (orch Agent, w Agent, wSes Session) {
 }
 
 func TestAcceptedStartsTheItemAndRelaysToTheParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -62,6 +63,7 @@ func TestAcceptedStartsTheItemAndRelaysToTheParent(t *testing.T) {
 }
 
 func TestATopLevelOrchestratorGetsNoRelay(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Solo", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -96,6 +98,7 @@ func titlePendingSpike(t *testing.T, s *Store) (a Agent, ses Session, key string
 }
 
 func TestCheckpointTitleAppliesOnceForTheOrchestratorsOwnRootItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses, key := titlePendingSpike(t, s)
@@ -134,6 +137,7 @@ func TestCheckpointTitleAppliesOnceForTheOrchestratorsOwnRootItem(t *testing.T) 
 }
 
 func TestCheckpointTitleFromAChildAgentIsIgnored(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -151,6 +155,7 @@ func TestCheckpointTitleFromAChildAgentIsIgnored(t *testing.T) {
 }
 
 func TestCheckpointTitleTooShortIsIgnoredAndFlagStays(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, ses, key := titlePendingSpike(t, s)
@@ -171,6 +176,7 @@ func TestCheckpointTitleTooShortIsIgnoredAndFlagStays(t *testing.T) {
 }
 
 func TestBlockedThenProgressBlocksAndUnblocksTheItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -201,6 +207,7 @@ func TestBlockedThenProgressBlocksAndUnblocksTheItem(t *testing.T) {
 // crashed relay shape exactly) the moment TASK-1 actually reaches Done, not
 // before.
 func TestDependencyDoneRelaysToTheOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.DepUnblocked = s.OnDepUnblocked // cmd/swarm/daemon.go wires this in production
 	ctx := context.Background()
@@ -279,6 +286,7 @@ func TestDependencyDoneRelaysToTheOrchestrator(t *testing.T) {
 // TASK-2 has no dependency on TASK-1 here, so finishing TASK-1 must not relay
 // anything: the fix must key off item_deps, not "some sibling item finished."
 func TestDependencyDoneDoesNothingWithoutADependencyEdge(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.DepUnblocked = s.OnDepUnblocked // cmd/swarm/daemon.go wires this in production
 	ctx := context.Background()
@@ -320,6 +328,7 @@ func TestDependencyDoneDoesNothingWithoutADependencyEdge(t *testing.T) {
 
 // Ported from writeHandoff: a handoff never changes the item status.
 func TestHandoffLeavesTheItemStatusAlone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -342,6 +351,7 @@ func TestHandoffLeavesTheItemStatusAlone(t *testing.T) {
 // told it to stop). The orchestrator completing TASK-1 on the coder's behalf
 // must close the coder's still-live session out from under it.
 func TestCompletedChecksClosesTheOtherLiveSessionOnTheSameItem(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -389,6 +399,7 @@ func TestCompletedChecksClosesTheOtherLiveSessionOnTheSameItem(t *testing.T) {
 // swarm_items update next, not a guess that assumes every completed
 // checkpoint bumps revision.
 func TestCompletedChecksReportsTheRealRevisionEvenWhenItsOwnTransitionIsANoOp(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -428,6 +439,7 @@ func TestCompletedChecksReportsTheRealRevisionEvenWhenItsOwnTransitionIsANoOp(t 
 // own live session down out from under it: WriteCheckpoint hasn't returned
 // yet, so it is still mid-turn.
 func TestCompletedChecksNeverClosesTheCallersOwnSession(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -455,6 +467,7 @@ func TestCompletedChecksNeverClosesTheCallersOwnSession(t *testing.T) {
 
 // L24: the generalist verification gate.
 func TestVerificationGate(t *testing.T) {
+	t.Parallel()
 	red := Verify{Cmd: "go test ./internal/x -run TestLogin", Phase: "red", OK: false, Note: "got 1, want 2"}
 	green := Verify{Cmd: "go test ./internal/x -run TestLogin", Phase: "green", OK: true}
 	cases := []struct {
@@ -494,6 +507,7 @@ func TestVerificationGate(t *testing.T) {
 }
 
 func TestTDDGateSkippedForExemptTasksAndReviewRoles(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -537,6 +551,7 @@ func TestTDDGateSkippedForExemptTasksAndReviewRoles(t *testing.T) {
 // operator needs a log line to find out why (matching changedFiles' own
 // lenient-but-logged pattern in this file).
 func TestTryTransitionLogsADeniedTransitionInsteadOfSilence(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -576,6 +591,7 @@ func TestTryTransitionLogsADeniedTransitionInsteadOfSilence(t *testing.T) {
 
 // The evidence carries across a pause and resume inside one attempt.
 func TestTDDEvidenceCarriesAcrossGenerations(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -598,6 +614,7 @@ func TestTDDEvidenceCarriesAcrossGenerations(t *testing.T) {
 
 // I1: item may be any descendant of the assignment, and nothing else.
 func TestCheckpointItemMustBeADescendantOfTheAssignment(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -675,6 +692,7 @@ func assertRefusesCompleted(t *testing.T, s *Store, target items.Item) {
 // checkpoint from a gated role must be refused outright on any item type
 // with no consumer for it, forcing the caller to pass item: "<TASK-KEY>".
 func TestWriteCheckpointRefusesCompletedOnAStory(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedEpicWithTask(t, s) // EPIC-1 > STORY-1 > TASK-1, all ready
 	story, err := s.Items.Get(context.Background(), "STORY-1")
@@ -685,12 +703,14 @@ func TestWriteCheckpointRefusesCompletedOnAStory(t *testing.T) {
 }
 
 func TestWriteCheckpointRefusesCompletedOnAnEpic(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	it := seedTopLevelItem(t, s, items.Epic)
 	assertRefusesCompleted(t, s, it)
 }
 
 func TestWriteCheckpointRefusesCompletedOnABug(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	it := seedTopLevelItem(t, s, items.Bug)
 	assertRefusesCompleted(t, s, it)
@@ -702,6 +722,7 @@ func TestWriteCheckpointRefusesCompletedOnABug(t *testing.T) {
 // entirely. This closes that gap at the one place every root item's
 // completion already passes through.
 func TestCompletedOnEpicRequiresARegisteredPlan(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Epic)
@@ -724,6 +745,7 @@ func TestCompletedOnEpicRequiresARegisteredPlan(t *testing.T) {
 }
 
 func TestCompletedOnBugRequiresARegisteredDebugReport(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Bug)
@@ -748,6 +770,7 @@ func TestCompletedOnBugRequiresARegisteredDebugReport(t *testing.T) {
 // BUG-20/21: the required_artifact gate belongs to the root's orchestrator;
 // a reviewer completing on the bug root is not refused for a missing report.
 func TestRequiredArtifactGateAppliesOnlyToRootOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Bug)
@@ -777,6 +800,7 @@ func TestRequiredArtifactGateAppliesOnlyToRootOrchestrator(t *testing.T) {
 }
 
 func TestCompletedOnBugSucceedsOnceADebugReportIsRegistered(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -798,6 +822,7 @@ func TestCompletedOnBugSucceedsOnceADebugReportIsRegistered(t *testing.T) {
 }
 
 func TestCompletedOnChoreNeedsNoArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Chore)
@@ -815,6 +840,7 @@ func TestCompletedOnChoreNeedsNoArtifact(t *testing.T) {
 }
 
 func TestCompletedOnTddExemptEpicNeedsNoArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Epic)
@@ -845,6 +871,7 @@ func TestCompletedOnTddExemptEpicNeedsNoArtifact(t *testing.T) {
 // ending its own Epic, and a reviewer ending a story-wide review, must not
 // be blocked -- only gatedRoles are.
 func TestWriteCheckpointAllowsOrchestratorCompletedOnItsOwnEpic(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -866,6 +893,7 @@ func TestWriteCheckpointAllowsOrchestratorCompletedOnItsOwnEpic(t *testing.T) {
 }
 
 func TestWriteCheckpointAllowsReviewerCompletedOnAStory(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s) // EPIC-1 > STORY-1 > TASK-1, all ready
@@ -885,6 +913,7 @@ func TestWriteCheckpointAllowsReviewerCompletedOnAStory(t *testing.T) {
 
 // C1: integrated is orchestrator-only and needs git plus verification.
 func TestIntegratedRequiresGitAndVerificationAndIsOrchestratorOnly(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -906,6 +935,7 @@ func TestIntegratedRequiresGitAndVerificationAndIsOrchestratorOnly(t *testing.T)
 
 // C3: during a pause only handoff, blocked and failed are accepted.
 func TestCheckpointKindsDuringAPause(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -925,6 +955,7 @@ func TestCheckpointKindsDuringAPause(t *testing.T) {
 }
 
 func TestProcessedAcksMessagesInTheSameTransaction(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -958,6 +989,7 @@ func TestProcessedAcksMessagesInTheSameTransaction(t *testing.T) {
 // notice (never delivered by swarm_sync) must not swallow it; the full body
 // still comes back on the next sync.
 func TestProcessedLeavesUndeliveredMessagePending(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -982,6 +1014,7 @@ func TestProcessedLeavesUndeliveredMessagePending(t *testing.T) {
 }
 
 func TestSummaryLengthIsEnforced(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1000,6 +1033,7 @@ func TestSummaryLengthIsEnforced(t *testing.T) {
 // may still land on, because its resolution is how a spike reports
 // no_change/duplicate_of:<KEY>.
 func TestCompletedWithAResolutionOpensCloseSpike(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Nothing to build", Intent: "feature",
@@ -1025,6 +1059,7 @@ func TestCompletedWithAResolutionOpensCloseSpike(t *testing.T) {
 }
 
 func TestResolutionValidation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1049,6 +1084,7 @@ func TestResolutionValidation(t *testing.T) {
 }
 
 func TestWriteCheckpointRefusesAnUnknownSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	if _, err := s.WriteCheckpoint(context.Background(), "ses_nope", CheckpointInput{Kind: Progress, Summary: "x"}); err == nil {
 		t.Fatal("an unknown session must be refused")
@@ -1056,6 +1092,7 @@ func TestWriteCheckpointRefusesAnUnknownSession(t *testing.T) {
 }
 
 func TestCheckpointsListsMostRecentFirstAndRespectsLimit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1083,6 +1120,7 @@ func TestCheckpointsListsMostRecentFirstAndRespectsLimit(t *testing.T) {
 
 // changedFiles is the daemon-computed diff for L24's lenient orchestrator path.
 func TestChangedFilesCountsShortstatOutputAndIsLenientOnErrors(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, _ := worker(t, s)
@@ -1109,6 +1147,7 @@ func TestChangedFilesCountsShortstatOutputAndIsLenientOnErrors(t *testing.T) {
 }
 
 func TestBlockedCheckpointOpensHITLRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "BlockMe", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1144,6 +1183,7 @@ func TestBlockedCheckpointOpensHITLRequest(t *testing.T) {
 // agent write `accepted` right after its first sync, so accepting acks it.
 // Only a delivered assignment: one the agent never synced stays pending.
 func TestAcceptedAcksADeliveredAssignmentOnly(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1167,6 +1207,7 @@ func TestAcceptedAcksADeliveredAssignmentOnly(t *testing.T) {
 }
 
 func TestAcceptedLeavesAnUnreadAssignmentPending(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1181,6 +1222,7 @@ func TestAcceptedLeavesAnUnreadAssignmentPending(t *testing.T) {
 }
 
 func TestParentedBlockedCheckpointRelaysButOpensNoRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -1212,6 +1254,7 @@ func TestParentedBlockedCheckpointRelaysButOpensNoRequest(t *testing.T) {
 // While the parent's kind is confirmed exhausted, a checkpoint relay must be
 // held (one suppressed_relays row), not enqueued.
 func TestCheckpointRelayHeldWhileExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -1233,6 +1276,7 @@ func TestCheckpointRelayHeldWhileExhausted(t *testing.T) {
 // --- Unit 8.1: verdicts and findings (spec B5) ---
 
 func TestVerdictRequiredForWorkflowReviewer(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1268,6 +1312,7 @@ func TestVerdictRequiredForWorkflowReviewer(t *testing.T) {
 }
 
 func TestVerdictRefusedForCoder(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1288,6 +1333,7 @@ func TestVerdictRefusedForCoder(t *testing.T) {
 // constraint on checkpoints.verdict (an ugly, unclear error), and not only
 // checked within the completed+hasRun+reviewer path.
 func TestInvalidVerdictValueRefused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1310,6 +1356,7 @@ func TestInvalidVerdictValueRefused(t *testing.T) {
 // Finding 7: an unknown finding severity is refused server-side (not just
 // left to the MCP schema's own advisory enum).
 func TestFindingSeverityValidated(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1338,6 +1385,7 @@ func TestFindingSeverityValidated(t *testing.T) {
 }
 
 func TestPassVerdictRefusesMajorFindings(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1422,6 +1470,7 @@ func liveSessionState(t *testing.T, s *Store, agentID string) SessionState {
 }
 
 func TestReviewerCompletedDoesNotCloseBuilder(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coder, _, _, revSes := buildAndReview(t, s)
@@ -1435,6 +1484,7 @@ func TestReviewerCompletedDoesNotCloseBuilder(t *testing.T) {
 }
 
 func TestBuilderCompletedDoesNotCloseReviewer(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, coderSes, rev, _ := buildAndReview(t, s)
@@ -1452,6 +1502,7 @@ func TestBuilderCompletedDoesNotCloseReviewer(t *testing.T) {
 // still closed by the first coder's completed -- the role+step rule narrows
 // who gets torn down, it doesn't disable teardown altogether.
 func TestSameRoleSiblingStillClosed(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes, _, _ := buildAndReview(t, s)
@@ -1493,6 +1544,7 @@ func TestSameRoleSiblingStillClosed(t *testing.T) {
 // filter alone isn't the whole story once the caller has a run; step must
 // also match.
 func TestSameRoleDifferentStepNotClosed(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes, _, _ := buildAndReview(t, s)
@@ -1547,6 +1599,7 @@ func buildOnly(t *testing.T, s *Store, gates ...workflow.Gate) (coder Agent, cod
 }
 
 func TestTDDGateNeedsRedBeforeGreen(t *testing.T) {
+	t.Parallel()
 	t.Run("green only", func(t *testing.T) {
 		s, _, _ := newStore(t)
 		ctx := context.Background()
@@ -1597,6 +1650,7 @@ func TestTDDGateNeedsRedBeforeGreen(t *testing.T) {
 }
 
 func TestTDDGatePerUnit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -1633,6 +1687,7 @@ func TestTDDGatePerUnit(t *testing.T) {
 }
 
 func TestTDDGateSkippedWhenExempt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -1646,6 +1701,7 @@ func TestTDDGateSkippedWhenExempt(t *testing.T) {
 }
 
 func TestVerifyGateMatchesDeclaredCommands(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateVerify)
@@ -1673,6 +1729,7 @@ func TestVerifyGateMatchesDeclaredCommands(t *testing.T) {
 // also carries other passing entries. A red-phase run is expected to fail and
 // is not evidence about the declared command.
 func TestVerifyGateRefusesFailedDeclaredCommand(t *testing.T) {
+	t.Parallel()
 	failed := `Declared verify command failed: go test ./... (recorded ok:false). Fix it and rerun, or write a blocked checkpoint.` + hintCopy
 
 	t.Run("failing entry alone", func(t *testing.T) {
@@ -1742,6 +1799,7 @@ func TestVerifyGateRefusesFailedDeclaredCommand(t *testing.T) {
 // only the units the previous round's reviewer actually flagged -- unit 3
 // (untouched, unnamed) needs nothing new, unlike round 1's "every unit".
 func TestTDDGateFixRoundScopesToNamedUnits(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1773,6 +1831,7 @@ func TestTDDGateFixRoundScopesToNamedUnits(t *testing.T) {
 // nothing at all is refused with the generic round copy, not the
 // unit(s)-list copy (there's no specific unit to name).
 func TestTDDGatePackageWideFindingNeedsAnyPairRoundCopy(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1810,6 +1869,7 @@ func TestTDDGatePackageWideFindingNeedsAnyPairRoundCopy(t *testing.T) {
 // own fix-round requirement -- a NEW workflow_runs row for the retried
 // agent starts the evidence window over.
 func TestTDDGateRoundEvidenceDoesNotCarryForward(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1863,6 +1923,7 @@ func TestTDDGateRoundEvidenceDoesNotCarryForward(t *testing.T) {
 // unit, not be mistaken for a fix round of review-build, which has never
 // run at all.
 func TestTDDGateMultiLoopFirstRunNeedsEveryUnit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1907,6 +1968,7 @@ func TestTDDGateMultiLoopFirstRunNeedsEveryUnit(t *testing.T) {
 // findings and targets this exact build step -- the round only bumped
 // because of some other retry, nothing here was actually asked to change.
 func TestTDDGateReviewStepPassedOnlyNeedsEveryUnit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1944,6 +2006,7 @@ func TestTDDGateReviewStepPassedOnlyNeedsEveryUnit(t *testing.T) {
 // review step, same round, merge -- a passing ui_reviewer who still left a
 // finding counts too (same inclusive rule as B4's mergeFindings).
 func TestTDDGateFixRoundMergesFindingsFromBothReviewers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -1983,6 +2046,7 @@ func TestTDDGateFixRoundMergesFindingsFromBothReviewers(t *testing.T) {
 // behaviour -- any single entry with a non-empty cmd, no red/green needed --
 // even after the gates refactor.
 func TestLegacyCoderKeepsVerifyOK(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -2015,6 +2079,7 @@ func seedCommitRepo(t *testing.T, s *Store, coder Agent) (dir, head string) {
 }
 
 func TestCommitGateRefusesDirtyWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -2036,6 +2101,7 @@ func TestCommitGateRefusesDirtyWorktree(t *testing.T) {
 }
 
 func TestCommitGateRefusesShaMismatch(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -2056,6 +2122,7 @@ func TestCommitGateRefusesShaMismatch(t *testing.T) {
 // BUG-14/15/19: a >=7 hex prefix of HEAD passes and the full HEAD is stored;
 // a short sha that is not a prefix is refused with full shas in the copy.
 func TestCommitGateAcceptsShortShaPrefix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, workflowID := buildOnly(t, s, workflow.GateCommit)
@@ -2076,6 +2143,7 @@ func TestCommitGateAcceptsShortShaPrefix(t *testing.T) {
 }
 
 func TestCommitGateRefusesShortShaNotPrefix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -2097,6 +2165,7 @@ func TestCommitGateRefusesShortShaNotPrefix(t *testing.T) {
 }
 
 func TestCommitGateStoresSha(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, workflowID := buildOnly(t, s, workflow.GateCommit)
@@ -2120,6 +2189,7 @@ func TestCommitGateStoresSha(t *testing.T) {
 // silently pass (before this fix, an empty rwWorktreesFor loop never
 // touched `sha` and returned nil).
 func TestCommitGateRefusesWithNoRWWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -2138,6 +2208,7 @@ func TestCommitGateRefusesWithNoRWWorktree(t *testing.T) {
 // checkpoint gets its own named error, not a confusing sha-mismatch against
 // an empty declared sha.
 func TestCommitGateRefusesMissingGitEntryForRepo(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateCommit)
@@ -2154,6 +2225,7 @@ func TestCommitGateRefusesMissingGitEntryForRepo(t *testing.T) {
 }
 
 func TestDesignArtifactGateRegistersArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2217,6 +2289,7 @@ func TestDesignArtifactGateRegistersArtifact(t *testing.T) {
 // loop over them does nothing) -- a corrupted or stale run row silently
 // skipped every gate instead of refusing.
 func TestApplyGatesRefusesUnknownWorkflowStep(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -2244,6 +2317,7 @@ func TestApplyGatesRefusesUnknownWorkflowStep(t *testing.T) {
 // tasks keep it. An orchestrator "verifying it myself" on a workflow task
 // must not tear down the builder out from under it.
 func TestOrchestratorCompletedOnWorkflowTaskDoesNotCloseBuilder(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, _ := worker(t, s)
@@ -2269,6 +2343,7 @@ func TestOrchestratorCompletedOnWorkflowTaskDoesNotCloseBuilder(t *testing.T) {
 // verifySince's json.Unmarshal (which used to discard the error and just
 // leave that checkpoint's entries out, masking real evidence).
 func TestVerifySinceSurfacesUnmarshalErrors(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	coder, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -2294,6 +2369,7 @@ func TestVerifySinceSurfacesUnmarshalErrors(t *testing.T) {
 // design notes must not be silently dropped), and dedupes when it's
 // byte-identical to what's already the head revision.
 func TestRegisterArtifactAsDaemonRecordsRevisionsAndDedupes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2363,6 +2439,7 @@ func TestRegisterArtifactAsDaemonRecordsRevisionsAndDedupes(t *testing.T) {
 // (parameterized rather than calling os.UserHomeDir() itself, so this is a
 // plain deterministic unit test, not dependent on the real environment).
 func TestExpandHomeResolvesTilde(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ in, home, want string }{
 		{"~/designs/x/flow.md", "/home/agent", "/home/agent/designs/x/flow.md"},
 		{"~", "/home/agent", "/home/agent"},
@@ -2380,6 +2457,7 @@ func TestExpandHomeResolvesTilde(t *testing.T) {
 // against its own directory -- a path that only resolves under the gate's
 // directory after normalization must still be accepted.
 func TestArtifactGateCleansDotDotSegments(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2440,6 +2518,7 @@ func TestArtifactGateCleansDotDotSegments(t *testing.T) {
 // a story's after_tasks reviewer with a workflow run was refused "workflow
 // step ... not found" on every completed checkpoint.
 func TestApplyGatesAcceptsStoryAfterTasksReviewStep(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s) // EPIC-1 > STORY-1 > TASK-1, all ready
@@ -2473,6 +2552,7 @@ func TestApplyGatesAcceptsStoryAfterTasksReviewStep(t *testing.T) {
 // OTHER requested changes on a specific unit, the gate fell back to "every
 // unit" instead of narrowing to what was actually named.
 func TestTDDGateMergesAcrossMultipleReviewStepsForSameBuildStep(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -2510,6 +2590,7 @@ func TestTDDGateMergesAcrossMultipleReviewStepsForSameBuildStep(t *testing.T) {
 // structured findings still needs at least one red-before-green pair
 // somewhere, it is never "nothing required".
 func TestTDDGateBlockedWithZeroFindingsStillNeedsAPair(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -2546,6 +2627,7 @@ func TestTDDGateBlockedWithZeroFindingsStillNeedsAPair(t *testing.T) {
 // there's no unit space for that tag to address; an untagged pair
 // satisfies it.
 func TestTDDGateUnitTaggedFindingOnNonBatchedTaskIsPackageWide(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -2587,6 +2669,7 @@ func TestTDDGateUnitTaggedFindingOnNonBatchedTaskIsPackageWide(t *testing.T) {
 // approve_section request doesn't stay pinned to content a fix round has
 // already superseded.
 func TestRegisterArtifactAsDaemonStalesOpenApprovals(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -2644,6 +2727,7 @@ func TestRegisterArtifactAsDaemonStalesOpenApprovals(t *testing.T) {
 }
 
 func TestIntegratedNeedsIntegrationVerify(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -2686,6 +2770,7 @@ func TestIntegratedNeedsIntegrationVerify(t *testing.T) {
 }
 
 func TestIntegratedNeedsFinalReviewPass(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -2757,6 +2842,7 @@ func TestIntegratedNeedsFinalReviewPass(t *testing.T) {
 // spec "Agent name follows the agent-authored title": a generated orchestrator
 // name follows the title the agent chose on its first accepted checkpoint.
 func TestAcceptedTitleRenamesAGeneratedOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	a, ses, _ := titlePendingSpike(t, s) // generated name "fix-the-login-redirect-orchestrator"
@@ -2788,6 +2874,7 @@ func TestAcceptedTitleRenamesAGeneratedOrchestrator(t *testing.T) {
 }
 
 func TestAcceptedTitleNeverRenamesATypedName(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Login work", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2805,6 +2892,7 @@ func TestAcceptedTitleNeverRenamesATypedName(t *testing.T) {
 }
 
 func TestAcceptedTitleRenameGetsASuffixOnCollision(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, _, _, err := s.StartSpike(ctx, SpikeInput{Name: "fix login redirect loop orchestrator", Intent: "feature", Kind: Fake, Model: "fake-1"}); err != nil {
@@ -2820,6 +2908,7 @@ func TestAcceptedTitleRenameGetsASuffixOnCollision(t *testing.T) {
 }
 
 func TestMessagesToTheRenamedOrchestratorReachIt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	a, ses, key := titlePendingSpike(t, s)
@@ -2853,6 +2942,7 @@ func TestMessagesToTheRenamedOrchestratorReachIt(t *testing.T) {
 // BUG-22: a child's blocked checkpoint blocks the root it is assigned to; its
 // own later completed must restore the root rather than strand it.
 func TestChildCompletedRestoresRootItBlocked(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it := seedTopLevelItem(t, s, items.Bug)
@@ -2888,6 +2978,7 @@ func TestChildCompletedRestoresRootItBlocked(t *testing.T) {
 // BUG-22: integrated on a Blocked root restores it first, so the finish
 // request still opens.
 func TestIntegratedOnBlockedRootOpensAcceptFix(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Bump deps", Intent: "chore", Kind: Fake, Model: "fake-1"})
@@ -2921,6 +3012,7 @@ func TestIntegratedOnBlockedRootOpensAcceptFix(t *testing.T) {
 // completed under ..."), mid-task, with no checkpoint and no relay. A
 // researcher answers one sub-question; its completed never closes another.
 func TestResearcherCompletedDoesNotCloseSiblingResearchers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Grind", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -2954,6 +3046,7 @@ func TestResearcherCompletedDoesNotCloseSiblingResearchers(t *testing.T) {
 // no completed/failed/blocked/handoff checkpoint since its accepted must not
 // vanish silently -- its parent gets an ended_without_checkpoint relay.
 func TestClosedSiblingWithoutCheckpointRelaysToParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -3007,6 +3100,7 @@ func TestClosedSiblingWithoutCheckpointRelaysToParent(t *testing.T) {
 // package-wide findings needs a pair only for the tagged units; round 1 of
 // the same step still needs every unit.
 func TestTDDGateFixRoundMixedFindingsNeedOnlyTaggedUnits(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -3034,6 +3128,7 @@ func TestTDDGateFixRoundMixedFindingsNeedOnlyTaggedUnits(t *testing.T) {
 }
 
 func TestTDDGateRoundOneStillNeedsEveryUnit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -3051,6 +3146,7 @@ func TestTDDGateRoundOneStillNeedsEveryUnit(t *testing.T) {
 // BUG-41 (spec decision 9): progress from a workflow run step is not a turn
 // boundary; the response says so. Completed carries no such hint.
 func TestProgressOnWorkflowRunStepReturnsKeepWorkingNext(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -3067,6 +3163,7 @@ func TestProgressOnWorkflowRunStepReturnsKeepWorkingNext(t *testing.T) {
 // BUG-38: a chore has no worktree commits, so integrated with git: [] plus
 // verification is accepted; without verification it is still refused.
 func TestIntegratedChoreEmptyGitAccepted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Bump deps", Intent: "chore", Kind: Fake, Model: "fake-1"})
@@ -3096,6 +3193,7 @@ func TestIntegratedChoreEmptyGitAccepted(t *testing.T) {
 // BUG-43 (revised decision 8), TASK-546's real shape: a major finding on unit
 // 2 plus minor/nit findings on units 1, 3 and 4 needs a pair for unit 2 only.
 func TestTDDGateFixRoundIgnoresMinorAndNitUnits(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -3127,6 +3225,7 @@ func TestTDDGateFixRoundIgnoresMinorAndNitUnits(t *testing.T) {
 // Every finding minor or nit: the round needs no tdd pair at all. An untagged
 // major finding still needs one pair (any unit).
 func TestTDDGateFixRoundAllMinorNeedsNoPair(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)
@@ -3200,6 +3299,7 @@ func seedPriorWorkflow(t *testing.T, s *Store, state string, units ...int) {
 // A reopened batched task: units 1-3 were proven by another coder in a
 // succeeded workflow, so the new coder only owes the appended unit 4.
 func TestTDDGateCarriesUnitsFromPriorSucceededWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -3216,6 +3316,7 @@ func TestTDDGateCarriesUnitsFromPriorSucceededWorkflow(t *testing.T) {
 
 // Evidence from a workflow that did not succeed never carries.
 func TestTDDGateDoesNotCarryFromFailedWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -3235,6 +3336,7 @@ func TestTDDGateDoesNotCarryFromFailedWorkflow(t *testing.T) {
 // Every unit carried and the new coder records nothing tagged: the gate
 // passes rather than falling through to the untagged unit-0 check.
 func TestTDDGateAllUnitsCarriedPasses(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, coderSes, _ := buildOnly(t, s, workflow.GateTDD)
@@ -3248,6 +3350,7 @@ func TestTDDGateAllUnitsCarriedPasses(t *testing.T) {
 // TASK-1221: a verify command recorded inside quotes still matches its declared
 // command, while a longer command sharing its prefix does not.
 func TestContainsCmdQuotedCommands(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		cmd, want string
 		match     bool

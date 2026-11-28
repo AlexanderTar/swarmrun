@@ -153,6 +153,7 @@ func countEvent(events []string, want string) int {
 }
 
 func TestWorkflowHappyPath(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -199,6 +200,7 @@ func TestWorkflowHappyPath(t *testing.T) {
 }
 
 func TestWorkflowFixRound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -276,6 +278,7 @@ func TestWorkflowFixRound(t *testing.T) {
 }
 
 func TestWorkflowEscalatesWhenRoundsExhausted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
@@ -323,6 +326,7 @@ func TestWorkflowEscalatesWhenRoundsExhausted(t *testing.T) {
 }
 
 func TestWorkflowAutoRetryOnCrash(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -392,6 +396,7 @@ func TestWorkflowAutoRetryOnCrash(t *testing.T) {
 // orchestrator's inbox as raw relays (the engine owns those), but blocked
 // still does, alongside the engine's own workflow_succeeded.
 func TestWorkflowRelaysSuppressed(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -442,6 +447,7 @@ func TestWorkflowRelaysSuppressed(t *testing.T) {
 }
 
 func TestStartWorkflowValidates(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("no workflow", func(t *testing.T) {
@@ -538,6 +544,7 @@ func TestStartWorkflowValidates(t *testing.T) {
 // the index. An earlier version of this match string looked for
 // "workflows_one_live" itself and could never have matched anything.
 func TestWorkflowsOneLiveErrMapsConstraintText(t *testing.T) {
+	t.Parallel()
 	raw := fmt.Errorf("constraint failed: UNIQUE constraint failed: workflows.item_id (2067)")
 	got := workflowsOneLiveErr(raw, "TASK-1")
 	want := "TASK-1 already has a running workflow."
@@ -554,6 +561,7 @@ func TestWorkflowsOneLiveErrMapsConstraintText(t *testing.T) {
 }
 
 func TestWorkflowSpawnsBuilderWithSharedWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -602,6 +610,7 @@ func TestWorkflowSpawnsBuilderWithSharedWorktree(t *testing.T) {
 }
 
 func TestWorkflowSpawnsReviewersOnReviewWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -652,6 +661,7 @@ func TestWorkflowSpawnsReviewersOnReviewWorktree(t *testing.T) {
 }
 
 func TestWorkflowParallelReviewers(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -713,6 +723,7 @@ func TestWorkflowParallelReviewers(t *testing.T) {
 }
 
 func TestAdvanceIsIdempotent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -776,6 +787,7 @@ func TestAdvanceIsIdempotent(t *testing.T) {
 // anywhere in this test, must move a finished build step straight into a
 // spawned review step.
 func TestCheckpointTriggersAdvance(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -809,6 +821,7 @@ func TestCheckpointTriggersAdvance(t *testing.T) {
 // FailedCkp would -- here landing on AutoRetry (default retries: 1) since
 // nothing has exhausted it yet.
 func TestCrashTriggersAdvance(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -857,6 +870,7 @@ func TestCrashTriggersAdvance(t *testing.T) {
 // without a terminal checkpoint in that attempt, resolveDead does not overwrite
 // an already-completed workflow run back to 'failed'.
 func TestResolveDeadPreservesCompletedWorkflowRun(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -902,6 +916,7 @@ func TestResolveDeadPreservesCompletedWorkflowRun(t *testing.T) {
 // escalates straight away instead of re-occupying the slot with an
 // auto-retry -- the freed slot must go to TASK-2's still-waiting build run.
 func TestSlotReleaseSpawnsWaitingRun(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -995,6 +1010,7 @@ func TestSlotReleaseSpawnsWaitingRun(t *testing.T) {
 // loop's stall scan must recover it on its own, with no checkpoint or
 // direct s.advance() call in this test at all.
 func TestRecoverStalledWorkflow(t *testing.T) {
+	t.Parallel()
 	s, tm, clk := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1066,6 +1082,7 @@ func TestRecoverStalledWorkflow(t *testing.T) {
 // orchestrator's own swarm_items-style transition attempt is refused, no
 // workflows row required -- it.Workflow != nil alone is enough to gate it.
 func TestOrchestratorCannotMarkWorkflowTaskDone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1100,6 +1117,7 @@ func escalateViaRoundsExhausted(t *testing.T, s *Store, orch Agent, taskKey stri
 }
 
 func TestResumeAccept(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
@@ -1133,6 +1151,7 @@ func TestResumeAccept(t *testing.T) {
 }
 
 func TestResumeFail(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
@@ -1161,6 +1180,7 @@ func TestResumeFail(t *testing.T) {
 }
 
 func TestResumeRefusedWhenNotEscalated(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1177,6 +1197,7 @@ func TestResumeRefusedWhenNotEscalated(t *testing.T) {
 }
 
 func TestResumeRetryGrantsExtraRound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
@@ -1224,6 +1245,7 @@ func TestResumeRetryGrantsExtraRound(t *testing.T) {
 }
 
 func TestCancelWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1270,6 +1292,7 @@ func TestCancelWorkflow(t *testing.T) {
 // retrying the SAME agent -- never fall back to a fresh spawn just because
 // the old session hadn't been closed yet.
 func TestRetryFixClosesLiveBuilderBeforeRetrying(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -1365,6 +1388,7 @@ func TestRetryFixClosesLiveBuilderBeforeRetrying(t *testing.T) {
 // A failed Retry keeps the next round bound to the original builder, so
 // AutoRetry can retry that same agent without spawning another builder.
 func TestRetryFixMarksFailedWhenRetryErrorsAfterClose(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -1425,6 +1449,7 @@ func TestRetryFixMarksFailedWhenRetryErrorsAfterClose(t *testing.T) {
 }
 
 func TestFailedWorkflowCheckpointClosesPaneAfterRetryExhausted(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1462,6 +1487,7 @@ func TestFailedWorkflowCheckpointClosesPaneAfterRetryExhausted(t *testing.T) {
 }
 
 func TestFailedCheckpointAdvanceSurvivesRequestCancellation(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1497,6 +1523,7 @@ func TestFailedCheckpointAdvanceSurvivesRequestCancellation(t *testing.T) {
 }
 
 func TestRecoverClaimedFixRunWithOlderCompletedSession(t *testing.T) {
+	t.Parallel()
 	s, _, clk := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1546,6 +1573,7 @@ func TestRecoverClaimedFixRunWithOlderCompletedSession(t *testing.T) {
 // (what the old code granted, having matched on changes_requested first)
 // can never un-escalate a crash; the round must bump.
 func TestResumeRetryMixedFailureAndChangesRequested(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -1630,6 +1658,7 @@ func TestResumeRetryMixedFailureAndChangesRequested(t *testing.T) {
 // (still 'active', waiting) so a human's later swarm_control resume is
 // what starts it going again, not the engine.
 func TestPauseDeadlineLeavesWorkflowRunActive(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1718,6 +1747,7 @@ func agentSessionForStep2(t *testing.T, s *Store, agentID string) Session {
 // things (direct SetSessionState, no WriteCheckpoint) so the run is
 // genuinely stranded before advance ever runs again.
 func TestHealStrandedActiveRunStartupFailure(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1763,6 +1793,7 @@ func TestHealStrandedActiveRunStartupFailure(t *testing.T) {
 // its auto-retry showed "active / failed" for ~15 s before the escalation
 // reached the orchestrator. failSession must advance the workflow itself.
 func TestFailedLaunchAfterAutoRetryEscalatesWithoutATick(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1811,6 +1842,7 @@ func TestFailedLaunchAfterAutoRetryEscalatesWithoutATick(t *testing.T) {
 // cancelled run (it never auto-retries one -- see internal/workflow/next.go),
 // so healing to 'cancelled' here must not un-cancel it.
 func TestHealStrandedActiveRunDirectCancel(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1857,6 +1889,7 @@ func TestHealStrandedActiveRunDirectCancel(t *testing.T) {
 // retried). recoverWorkflows' stall scan is what has to notice this one:
 // nothing else will ever trigger this workflow again.
 func TestHealStrandedActiveRunCrashBetweenClaimAndRetry(t *testing.T) {
+	t.Parallel()
 	s, tm, clk := clockStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1913,6 +1946,7 @@ func TestHealStrandedActiveRunCrashBetweenClaimAndRetry(t *testing.T) {
 // fatal) can't do that: the run ends up 'active' with exactly one agent, and
 // a later advance has nothing waiting left to spawn again.
 func TestShareFailureDoesNotDoubleSpawn(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -1984,6 +2018,7 @@ func TestShareFailureDoesNotDoubleSpawn(t *testing.T) {
 // via applyAutoRetry's existing AgentID=="" branch, and a repeated failure
 // escalates once the budget (default 1) is spent, same as any other crash.
 func TestRepeatedSpawnFailureEscalates(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -2040,6 +2075,7 @@ func TestRepeatedSpawnFailureEscalates(t *testing.T) {
 // with no review_worktree_id, exactly the shape a crash-then-replay leaves
 // behind.
 func TestApplySpawnReplayAttachesReviewWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -2086,6 +2122,7 @@ func TestApplySpawnReplayAttachesReviewWorktree(t *testing.T) {
 // TestFIFOAcrossWorkflows is Opus review finding 7: the oldest queued
 // workflow agent takes a freed slot first.
 func TestFIFOAcrossWorkflows(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -2155,6 +2192,7 @@ func TestFIFOAcrossWorkflows(t *testing.T) {
 // resume/cancel on it directly, the same root check StartWorkflow's own
 // validation already applies.
 func TestResumeCancelRefuseForeignOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -2194,6 +2232,7 @@ func TestResumeCancelRefuseForeignOrchestrator(t *testing.T) {
 // CancelWorkflow's state flip (guarded, first) plus its own per-workflow
 // lock keeps the cancellation ordered with other advances.
 func TestCancelledWorkflowIgnoresLaterSlotRelease(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -2278,6 +2317,7 @@ func TestCancelledWorkflowIgnoresLaterSlotRelease(t *testing.T) {
 // deterministic rather than a real race left to insertWaitingRun's ON
 // CONFLICT DO NOTHING alone.
 func TestConcurrentAdvanceSpawnsOnce(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -2347,6 +2387,7 @@ func TestConcurrentAdvanceSpawnsOnce(t *testing.T) {
 // the registered design artifact's path in its Context (finding 4, spec
 // B6).
 func TestDesignThenBuildStatusFlow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	spec, err := workflow.Resolve(workflow.Spec{Steps: []workflow.Step{
@@ -2452,6 +2493,7 @@ func TestDesignThenBuildStatusFlow(t *testing.T) {
 // escalation too, landing on a fresh Spawn at the new round (matching
 // internal/workflow/next_test.go's own blocked-resume cases).
 func TestResumeRetryAfterBlocked(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2521,6 +2563,7 @@ func TestResumeRetryAfterBlocked(t *testing.T) {
 // findings and the orchestrator note) to a swarm_read pointer that leads to
 // neither. The fresh builder must still receive both in full in its inbox.
 func TestResumeRetryDeliversFindingsAndNoteWhenBriefContextTruncated(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2576,6 +2619,7 @@ func TestResumeRetryDeliversFindingsAndNoteWhenBriefContextTruncated(t *testing.
 
 // A replay returns Wait when every review role row exists; the waiting-run path must attach the SHA worktree.
 func TestReplayAdvanceAttachesReviewWorktree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2616,6 +2660,7 @@ func TestReplayAdvanceAttachesReviewWorktree(t *testing.T) {
 }
 
 func TestRetryFixRoundAndBoundRunCommitTogether(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, task := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2667,6 +2712,7 @@ func TestRetryFixRoundAndBoundRunCommitTogether(t *testing.T) {
 }
 
 func TestExhaustedFixRetryFinalizesBuilder(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, task := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2736,6 +2782,7 @@ func TestExhaustedFixRetryFinalizesBuilder(t *testing.T) {
 }
 
 func TestExhaustedAutoRetryEarlyStartFailureFinalizesBuilder(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, task := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -2786,6 +2833,7 @@ func TestExhaustedAutoRetryEarlyStartFailureFinalizesBuilder(t *testing.T) {
 }
 
 func TestStaleChangesRequestedEscalatesWithoutFixRound(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, task := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -2823,6 +2871,7 @@ func TestStaleChangesRequestedEscalatesWithoutFixRound(t *testing.T) {
 }
 
 func TestStoryReadyForReviewRelay(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -2883,6 +2932,7 @@ func TestStoryReadyForReviewRelay(t *testing.T) {
 }
 
 func TestStoryDoneWaitsForAfterTasksReview(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -2969,6 +3019,7 @@ func TestStoryDoneWaitsForAfterTasksReview(t *testing.T) {
 }
 
 func TestStoryReviewChangesEscalates(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE settings SET value_json = '["fake"]' WHERE key = 'enabled_agents'`); err != nil {
@@ -3048,6 +3099,7 @@ func TestStoryReviewChangesEscalates(t *testing.T) {
 }
 
 func TestStoryWithoutAfterTasksUnchanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -3111,6 +3163,7 @@ func startedForReplay(t *testing.T, s *Store, requestID string) (orch Agent, tas
 // A replayed start returns the same workflow instead of refusing with "already
 // has a running workflow".
 func TestStartWorkflowReplayReturnsTheSameWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 1))
@@ -3137,6 +3190,7 @@ func TestStartWorkflowReplayReturnsTheSameWorkflow(t *testing.T) {
 // A replayed resume returns the state the first resume produced instead of
 // refusing because the workflow no longer waits on the caller.
 func TestResumeWorkflowReplayReturnsTheSameState(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, st, head := startedForReplay(t, s, "req-wf-start-1")
@@ -3162,6 +3216,7 @@ func TestResumeWorkflowReplayReturnsTheSameState(t *testing.T) {
 // A replayed cancel returns the cancelled workflow instead of refusing because
 // nothing is left to cancel.
 func TestCancelWorkflowReplayReturnsTheSameState(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey, _, _ := startedForReplay(t, s, "req-wf-start-1")
@@ -3186,6 +3241,7 @@ func TestCancelWorkflowReplayReturnsTheSameState(t *testing.T) {
 // over-long one is refused with the key and ErrBriefTooLong instead of
 // leaving a committed workflow with a silently failed run.
 func TestStartWorkflowRefusesOverlongBrief(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -3216,6 +3272,7 @@ func TestStartWorkflowRefusesOverlongBrief(t *testing.T) {
 // BUG-55 unit 2: a Spawn error is stored on the run, shown in the run view
 // and named by the escalation reason.
 func TestSpawnFailureRecordedOnRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	zero := 0
@@ -3255,6 +3312,7 @@ func TestSpawnFailureRecordedOnRun(t *testing.T) {
 // (no auto-retry burned, error named), and shortening the brief + resume
 // retry spawns the reviewer.
 func TestBriefTooLongMidWorkflowEscalatesWithoutAutoRetry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))

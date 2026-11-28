@@ -42,6 +42,7 @@ func scratchStore(t *testing.T) (*Store, *testClock) {
 }
 
 func TestScratchSlugMatchesRealLayout(t *testing.T) {
+	t.Parallel()
 	got := scratchSlug("/Users/x/.swarm/work/foo-bar")
 	if want := "-Users-x--swarm-work-foo-bar"; got != want {
 		t.Fatalf("slug = %q, want %q", got, want)
@@ -49,6 +50,7 @@ func TestScratchSlugMatchesRealLayout(t *testing.T) {
 }
 
 func TestReclaimScratchpadsRemovesFinishedPastGraceKeepsLiveAndFresh(t *testing.T) {
+	t.Parallel()
 	s, at := scratchStore(t)
 	ep := seedEpicWithTask(t, s)
 	for _, id := range []string{"gone", "live", "fresh"} {
@@ -92,6 +94,7 @@ func TestReclaimScratchpadsRemovesFinishedPastGraceKeepsLiveAndFresh(t *testing.
 }
 
 func TestReclaimScratchpadsDoesNotConfuseFooWithFoo2(t *testing.T) {
+	t.Parallel()
 	s, at := scratchStore(t)
 	ep := seedEpicWithTask(t, s)
 	for _, id := range []string{"foo", "foo-2"} {
@@ -114,6 +117,7 @@ func TestReclaimScratchpadsDoesNotConfuseFooWithFoo2(t *testing.T) {
 }
 
 func TestReclaimScratchpadsOrphanByMtimeAndForeignUntouched(t *testing.T) {
+	t.Parallel()
 	s, at := scratchStore(t)
 	old := mkScratchpad(t, s, "ghost")
 	fresh := mkScratchpad(t, s, "newghost")
@@ -140,6 +144,7 @@ func TestReclaimScratchpadsOrphanByMtimeAndForeignUntouched(t *testing.T) {
 }
 
 func TestReclaimScratchpadsNeverFollowsSymlinksOrTouchesFiles(t *testing.T) {
+	t.Parallel()
 	s, _ := scratchStore(t)
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "keep"), []byte("x"), 0o600); err != nil {
@@ -166,6 +171,7 @@ func TestReclaimScratchpadsNeverFollowsSymlinksOrTouchesFiles(t *testing.T) {
 }
 
 func TestReclaimScratchpadsDryRunRemovesNothing(t *testing.T) {
+	t.Parallel()
 	s, at := scratchStore(t)
 	ep := seedEpicWithTask(t, s)
 	seedReclaimAgent(t, s, "done", ep.ID, "")

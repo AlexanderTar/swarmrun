@@ -105,6 +105,7 @@ func bgDeadlockRelays(t *testing.T, s *Store, orch Agent) int {
 // The deadlock relay holds for the self-waking kinds while the pane signal is
 // seen, and still fires for every kind with no signal.
 func TestBackgroundSignalSuppressesDeadlockForSelfWakingKinds(t *testing.T) {
+	t.Parallel()
 	for _, kind := range AgentKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, orch, w, _ := bgDeadlockSetup(t, kind)
@@ -123,6 +124,7 @@ func TestBackgroundSignalSuppressesDeadlockForSelfWakingKinds(t *testing.T) {
 }
 
 func TestDeadlockFiresWithoutBackgroundSignal(t *testing.T) {
+	t.Parallel()
 	for _, kind := range AgentKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			s, _, at, orch, _, _ := bgDeadlockSetup(t, kind)
@@ -139,6 +141,7 @@ func TestDeadlockFiresWithoutBackgroundSignal(t *testing.T) {
 // hookless wake gap, and a command that exited without ever waking its
 // agent), then it fires.
 func TestDeadlockFiresAfterBackgroundSignalGoesQuiet(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, orch, w, _ := bgDeadlockSetup(t, kind)
@@ -168,6 +171,7 @@ func TestDeadlockFiresAfterBackgroundSignalGoesQuiet(t *testing.T) {
 // and the relay says a background command was running so the orchestrator
 // checks it instead of nudging blindly.
 func TestDeadlockFiresPastBackgroundCapWithPayload(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, orch, w, _ := bgDeadlockSetup(t, kind)
@@ -192,6 +196,7 @@ func TestDeadlockFiresPastBackgroundCapWithPayload(t *testing.T) {
 // started after the first one went quiet for longer than the quiet window,
 // gets its own hold even when it starts more than an hour after the first.
 func TestBackgroundCapRestartsForANewCommand(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, orch, w, wSes := bgDeadlockSetup(t, kind)
@@ -220,6 +225,7 @@ func TestBackgroundCapRestartsForANewCommand(t *testing.T) {
 // A kind that shows the signal but has no wake fact keeps the alert, and the
 // relay carries background_running so the orchestrator checks the command.
 func TestDeadlockCarriesBackgroundHintForNonWakingKind(t *testing.T) {
+	t.Parallel()
 	s, tm, at, orch, w, _ := bgDeadlockSetup(t, Codex)
 	s.Adapters[Codex] = &bgSignalAdapter{Fake: s.Adapters[Fake].(*adapter.Fake),
 		signal: regexp.MustCompile("BACKGROUND_TASK_RUNNING"), wake: false}
@@ -275,6 +281,7 @@ func bgStaleSetup(t *testing.T, kind AgentKind) (*Store, *fakeTmux, *testClock, 
 }
 
 func TestBackgroundSignalSuppressesStaleForSelfWakingKinds(t *testing.T) {
+	t.Parallel()
 	for _, kind := range AgentKinds {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, name := bgStaleSetup(t, kind)
@@ -293,6 +300,7 @@ func TestBackgroundSignalSuppressesStaleForSelfWakingKinds(t *testing.T) {
 }
 
 func TestStaleFiresAfterBackgroundSignalGoesQuiet(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, name := bgStaleSetup(t, kind)
@@ -313,6 +321,7 @@ func TestStaleFiresAfterBackgroundSignalGoesQuiet(t *testing.T) {
 }
 
 func TestStaleFiresPastBackgroundCap(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, at, name := bgStaleSetup(t, kind)
@@ -329,6 +338,7 @@ func TestStaleFiresPastBackgroundCap(t *testing.T) {
 // The background signal stays out of the busy readout: no busy label, no
 // 15-minute progress reminder clock, no urgent-interrupt change.
 func TestBackgroundSignalLeavesBusySinceAlone(t *testing.T) {
+	t.Parallel()
 	for _, kind := range selfWakingKinds() {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, _, name := bgStaleSetup(t, kind)
@@ -350,6 +360,7 @@ func TestBackgroundSignalLeavesBusySinceAlone(t *testing.T) {
 // (claude, muse, grok) it may end the turn after naming its background command and
 // must not poll; every other kind keeps waiting in the foreground.
 func TestProgressNextDiffersForSelfWakingKinds(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind     AgentKind
 		selfWake bool

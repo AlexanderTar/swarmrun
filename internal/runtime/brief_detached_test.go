@@ -14,6 +14,7 @@ import (
 // '@' with a detached marker, never an empty branch and never its own head
 // as the base.
 func TestReviewBriefLineDetachedHonest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -49,6 +50,7 @@ func TestReviewBriefLineDetachedHonest(t *testing.T) {
 // after '@' and, as base, the base_sha of the workflow's rw worktree for the
 // same repo -- not the reviewed head.
 func TestReviewBriefLineCarriesCoderBase(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))

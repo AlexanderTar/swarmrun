@@ -45,6 +45,7 @@ func workflowStateOf(t *testing.T, s *Store, wfID string) string {
 // scan, so an orchestrator acting within seconds found no way to restart the
 // step. Cancel now advances the workflow in the same call.
 func TestCancelStepAgentEscalatesWorkflowAtOnce(t *testing.T) {
+	t.Parallel()
 	s, orch, _, wfID, coder := startCancelFixture(t)
 	ctx := context.Background()
 
@@ -71,6 +72,7 @@ func TestCancelStepAgentEscalatesWorkflowAtOnce(t *testing.T) {
 // not turn into an escalation (CancelWorkflow flips the workflow first and
 // holds its lock across the agent cancels).
 func TestCancelWorkflowDoesNotEscalate(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, wfID, _ := startCancelFixture(t)
 	ctx := context.Background()
 
@@ -89,6 +91,7 @@ func TestCancelWorkflowDoesNotEscalate(t *testing.T) {
 // transaction; Reconcile then cancels the step agent through Cancel, which
 // must not escalate the already-cancelled workflow.
 func TestForcedDoneDoesNotEscalate(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, wfID, coder := startCancelFixture(t)
 	ctx := context.Background()
 
@@ -117,6 +120,7 @@ func TestForcedDoneDoesNotEscalate(t *testing.T) {
 
 // Cancelling the task's item cancels the workflow first, then the agents.
 func TestItemCancelDoesNotEscalate(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, wfID, coder := startCancelFixture(t)
 	ctx := context.Background()
 
@@ -141,6 +145,7 @@ func TestItemCancelDoesNotEscalate(t *testing.T) {
 // swarm_workflow resume retry must restart the build step and leave the
 // earlier rounds' run rows untouched.
 func TestResumeRetryRestartsCancelledStepKeepingRounds(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -225,6 +230,7 @@ func TestResumeRetryRestartsCancelledStepKeepingRounds(t *testing.T) {
 // A cancelled reviewer escalates at once too, and resume retry restarts the
 // review at the same sha in a fresh round without touching round 1's rows.
 func TestResumeRetryRestartsCancelledReviewer(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -279,6 +285,7 @@ func TestResumeRetryRestartsCancelledReviewer(t *testing.T) {
 // leave a live agent with no active run row, so it goes through the engine:
 // same effect as swarm_workflow resume retry with the note.
 func TestRetryCancelledStepAgentRestartsThroughWorkflow(t *testing.T) {
+	t.Parallel()
 	s, _, _, wfID, coder := startCancelFixture(t)
 	ctx := context.Background()
 	if _, err := s.Cancel(ctx, coder.Name, "", ""); err != nil {
@@ -324,6 +331,7 @@ func TestRetryCancelledStepAgentRestartsThroughWorkflow(t *testing.T) {
 
 // A live agent can't be retried: the refusal names the next step.
 func TestRetryLiveStepAgentRefusalNamesNextStep(t *testing.T) {
+	t.Parallel()
 	s, _, _, _, coder := startCancelFixture(t)
 	_, err := s.Retry(context.Background(), coder.Name, "", "", "")
 	if err == nil {
@@ -339,6 +347,7 @@ func TestRetryLiveStepAgentRefusalNamesNextStep(t *testing.T) {
 // A cancelled agent that is not a workflow step has no retry path either; the
 // refusal says to spawn a replacement.
 func TestRetryCancelledPlainAgentRefusalNamesNextStep(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, _ := worker(t, s)
@@ -356,6 +365,7 @@ func TestRetryCancelledPlainAgentRefusalNamesNextStep(t *testing.T) {
 // another round. The refusal points at the resume that restarts the current
 // step.
 func TestRetryStaleRoundStepAgentRefusedWithoutNewRound(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -417,6 +427,7 @@ func TestRetryStaleRoundStepAgentRefusedWithoutNewRound(t *testing.T) {
 // A terminal workflow has no escalation to wait for: the refusal names how to
 // begin again, not "once it is escalated".
 func TestRetryTerminalWorkflowRefusalNamesStart(t *testing.T) {
+	t.Parallel()
 	s, orch, taskKey, _, coder := startCancelFixture(t)
 	ctx := context.Background()
 	if _, err := s.CancelWorkflow(ctx, orch, taskKey, "", ""); err != nil {

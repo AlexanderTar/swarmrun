@@ -47,6 +47,7 @@ func daemonCompleted(t *testing.T, s *Store, agentID string) int {
 // daemon-written completed after the 60 s grace, but a live orchestrator gets
 // no daemon checkpoint and stays active until its own final note.
 func TestRootDoneLiveAgentsEndCompletedAfterGrace(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -112,6 +113,7 @@ func TestRootDoneLiveAgentsEndCompletedAfterGrace(t *testing.T) {
 // but a paused or interrupted orchestrator is left resumable (no daemon
 // checkpoint, no operation cancel), so its final note can still close it.
 func TestRootDoneFinishesPausedAndPausingAgentsAtOnce(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -155,6 +157,7 @@ func TestRootDoneFinishesPausedAndPausingAgentsAtOnce(t *testing.T) {
 // Spec R5: close_spike approved -> spike Done; its orchestrator already wrote
 // completed + resolution and ends through that, not a daemon checkpoint.
 func TestRootDoneLeavesTheLiveSpikeOrchestratorAlone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.RootDone = s.OnRootDone
 	ctx := context.Background()
@@ -202,6 +205,7 @@ func spikeReviewer(t *testing.T, s *Store, key, orchID string) Agent {
 // Spec R5: the skip is for the spike's orchestrator only; a reviewer still
 // live on the spike when close_spike is approved ends completed.
 func TestCloseSpikeFinishesALiveReviewerOnTheSpike(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.RootDone = s.OnRootDone
 	ctx := context.Background()
@@ -236,6 +240,7 @@ func TestCloseSpikeFinishesALiveReviewerOnTheSpike(t *testing.T) {
 // Spec R6: materialize skips only the orchestrator; a live reviewer on the
 // spike ends completed.
 func TestMaterializeFinishesALiveReviewerOnTheSpike(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.RootDone = s.OnRootDone
 	ctx := context.Background()
@@ -255,6 +260,7 @@ func TestMaterializeFinishesALiveReviewerOnTheSpike(t *testing.T) {
 // Spec R6: swarm_materialize moves the spike to Done inside its own call;
 // the calling orchestrator must not be finished under it.
 func TestMaterializeDoesNotFinishTheSpikeOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Items.RootDone = s.OnRootDone
 	ctx := context.Background()
@@ -278,6 +284,7 @@ func TestMaterializeDoesNotFinishTheSpikeOrchestrator(t *testing.T) {
 // Spec R4: a root Done before RootDone existed (no hook ran); closing its
 // agents records completed, live or paused.
 func TestCancelOnADoneRootRecordsCompleted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -301,6 +308,7 @@ func TestCancelOnADoneRootRecordsCompleted(t *testing.T) {
 
 // Spec R3.
 func TestHandoffRefusedOnceTheRootIsDone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -329,6 +337,7 @@ func TestHandoffRefusedOnceTheRootIsDone(t *testing.T) {
 // and the coder on the cascaded task; the Done sibling's coder and the
 // orchestrator are untouched; a second tick finds nothing left.
 func TestReconcileCancelsWorkOnCancelledItems(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTwoTasks(t, s)
@@ -393,6 +402,7 @@ func TestReconcileCancelsWorkOnCancelledItems(t *testing.T) {
 // swarm_control) on a done root is refused like the checkpoint handoff:
 // its successor would never be finished.
 func TestReplacementRefusedOnceTheRootIsDone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -411,6 +421,7 @@ func TestReplacementRefusedOnceTheRootIsDone(t *testing.T) {
 // CHORE-18: a task an orchestrator forced to Done must not keep a coder running
 // on it; one Reconcile tick stops it, and the orchestrator is untouched.
 func TestReconcileStopsWorkOnAnOverriddenDoneTask(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTwoTasks(t, s)

@@ -18,6 +18,7 @@ import (
 )
 
 func TestAskQuestionOpensARequestAndNotifies(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Ask me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -65,6 +66,7 @@ func TestAskQuestionOpensARequestAndNotifies(t *testing.T) {
 // muse's request_user_input the same (confirmed live, Task 4), so both keep
 // swarm_ask as their only path to Needs you.
 func TestSwarmAskQuestionIsRefusedForHookedKindsOnly(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind    AgentKind
 		refused bool
@@ -87,6 +89,7 @@ func TestSwarmAskQuestionIsRefusedForHookedKindsOnly(t *testing.T) {
 }
 
 func TestQuestionHookKindsMembership(t *testing.T) {
+	t.Parallel()
 	for k, want := range map[AgentKind]bool{Claude: true, Codex: true, Agy: true, Grok: true, Muse: false, Cursor: false, Fake: false} {
 		if questionHookKinds[k] != want {
 			t.Errorf("questionHookKinds[%s] = %v, want %v", k, questionHookKinds[k], want)
@@ -98,6 +101,7 @@ func TestQuestionHookKindsMembership(t *testing.T) {
 }
 
 func TestHITLRequestWire(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Ask me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -139,6 +143,7 @@ func TestHITLRequestWire(t *testing.T) {
 }
 
 func TestAnswerSendsAUserAnswerAndClosesTheRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Answer me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -170,6 +175,7 @@ func TestAnswerSendsAUserAnswerAndClosesTheRequest(t *testing.T) {
 
 // §10.2 step 4: an answer typed in the terminal is valid, and the agent withdraws.
 func TestWithdrawClosesTheRequestWithNoMessage(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Withdraw", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -191,6 +197,7 @@ func TestWithdrawClosesTheRequestWithNoMessage(t *testing.T) {
 
 // L7: approving with the current hash sends approval_result; an old hash conflicts.
 func TestApproveBindsToTheSectionHash(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	req, ses, art := seedSectionApproval(t, s)
@@ -229,6 +236,7 @@ func TestApproveBindsToTheSectionHash(t *testing.T) {
 // staleness check and silently approve a request whose underlying integration
 // or item revision has already moved on.
 func TestApproveRefusesAnAcceptRequestWhoseBindingIsOmittedOrStale(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -255,6 +263,7 @@ func TestApproveRefusesAnAcceptRequestWhoseBindingIsOmittedOrStale(t *testing.T)
 }
 
 func TestRequestChangesNeedsAComment(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	req, _, _ := seedSectionApproval(t, s)
@@ -282,6 +291,7 @@ func TestRequestChangesNeedsAComment(t *testing.T) {
 
 // §10.1: an open approval on a spike drives awaiting_approval and back.
 func TestAnOpenApprovalMovesTheSpikeToAwaitingApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	req, _, art := seedSectionApproval(t, s)
@@ -301,6 +311,7 @@ func TestAnOpenApprovalMovesTheSpikeToAwaitingApproval(t *testing.T) {
 // L7, §23.3: no MCP path can produce a user_action message. This reads the
 // package source, so a future handler that tries is caught at test time.
 func TestOnlyTheUserPathsWriteUserActionMessages(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -353,6 +364,7 @@ func TestOnlyTheUserPathsWriteUserActionMessages(t *testing.T) {
 // (or any other kind but the one deliberate, evidence-guarded exception,
 // native_answer -- see TestNativeAnswer* in native_answer_test.go).
 func TestAskNeverProducesAnApprovalResult(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Forge", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -368,6 +380,7 @@ func TestAskNeverProducesAnApprovalResult(t *testing.T) {
 }
 
 func TestRequestsListsOpenRequestsScopedToAnItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "List", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -409,6 +422,7 @@ func TestRequestsListsOpenRequestsScopedToAnItem(t *testing.T) {
 }
 
 func TestRequestPayloadAndOnRequestOpenedAreWired(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Wired", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -436,6 +450,7 @@ func TestRequestPayloadAndOnRequestOpenedAreWired(t *testing.T) {
 }
 
 func TestWithdrawRefusesSomeoneElsesOrAnAlreadyResolvedRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "W1", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -458,6 +473,7 @@ func TestWithdrawRefusesSomeoneElsesOrAnAlreadyResolvedRequest(t *testing.T) {
 }
 
 func TestApproveAndAnswerRefuseAnUnknownRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if _, err := s.Approve(ctx, "req_nope", ApproveInput{Via: "board"}); err == nil {
@@ -469,6 +485,7 @@ func TestApproveAndAnswerRefuseAnUnknownRequest(t *testing.T) {
 }
 
 func TestAnswerRefusesAnEmptyText(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Empty", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -480,6 +497,7 @@ func TestAnswerRefusesAnEmptyText(t *testing.T) {
 }
 
 func TestWithdrawRefusesAnUnknownRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "W3", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -490,6 +508,7 @@ func TestWithdrawRefusesAnUnknownRequest(t *testing.T) {
 }
 
 func TestAskApprovalValidatesTheArtifact(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Val", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -521,6 +540,7 @@ func TestAskApprovalValidatesTheArtifact(t *testing.T) {
 }
 
 func TestRequestsRefusesAnUnknownItem(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	if _, err := s.Requests(context.Background(), "TASK-999"); err == nil {
 		t.Fatal("an unknown item must be refused")
@@ -528,6 +548,7 @@ func TestRequestsRefusesAnUnknownItem(t *testing.T) {
 }
 
 func TestOnRequestOpenedRefusesAnUnknownRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	err := s.tx(ctx, func(tx *sql.Tx) error { return s.OnRequestOpened(ctx, tx, "req_nope") })
@@ -537,6 +558,7 @@ func TestOnRequestOpenedRefusesAnUnknownRequest(t *testing.T) {
 }
 
 func TestNotifyIsANoOpWithoutANotifier(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	s.Notify = nil
 	if err := s.notify(context.Background(), nil, NotifyInput{Kind: "x"}); err != nil {
@@ -545,6 +567,7 @@ func TestNotifyIsANoOpWithoutANotifier(t *testing.T) {
 }
 
 func TestPromptLengthIsEnforced(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Long", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -555,6 +578,7 @@ func TestPromptLengthIsEnforced(t *testing.T) {
 }
 
 func TestResolvePromptResolvesAndSendsNoKeys(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Prompt spike", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -592,6 +616,7 @@ func TestResolvePromptResolvesAndSendsNoKeys(t *testing.T) {
 }
 
 func TestResolveQuestionFromTerminal(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Question spike", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -626,6 +651,7 @@ func TestResolveQuestionFromTerminal(t *testing.T) {
 }
 
 func TestResolvePromptEmptyActionDoesNotSendKeys(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Prompt spike empty", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -661,6 +687,7 @@ func TestResolvePromptEmptyActionDoesNotSendKeys(t *testing.T) {
 }
 
 func TestParentedAgentCannotOpenQuestionOrBlocker(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -683,6 +710,7 @@ func TestParentedAgentCannotOpenQuestionOrBlocker(t *testing.T) {
 }
 
 func TestResolveAnsweredInTerminalClosesQuestionAndBlockerButNotPrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Human", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -711,6 +739,7 @@ func TestResolveAnsweredInTerminalClosesQuestionAndBlockerButNotPrompt(t *testin
 }
 
 func TestRequestWireTerminalAgent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	want := func(t *testing.T, s *Store, id string, name *string) {
 		t.Helper()
@@ -784,6 +813,7 @@ func TestRequestWireTerminalAgent(t *testing.T) {
 // TestRequestWireNativePending is Task 13e: an approval hides its
 // native-pending state once the bound question row closes.
 func TestRequestWireNativePending(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	ctx := context.Background()
 	if _, err := s.AskQuestion(ctx, ses, req.NativePrompt.Question, req.NativePrompt.Options); err != nil {
@@ -809,6 +839,7 @@ func TestRequestWireNativePending(t *testing.T) {
 }
 
 func TestOpenDialogPromptDedupesPerSessionAndTitle(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Dlg", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -836,6 +867,7 @@ func TestOpenDialogPromptDedupesPerSessionAndTitle(t *testing.T) {
 }
 
 func TestResolveDialogPromptClosesOnlyThatTitle(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Dlg2", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -864,6 +896,7 @@ func TestResolveDialogPromptClosesOnlyThatTitle(t *testing.T) {
 // at the live session, and answerable. The orphan sweep must not withdraw
 // them while an operation owns the agent -- only after it clears.
 func TestRequestsSurviveReplacement(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Ask me", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -962,6 +995,7 @@ func TestRequestsSurviveReplacement(t *testing.T) {
 // generation, resolving by the retired predecessor session still closes
 // them. A live session with no match still resolves nothing.
 func TestRetiredSessionResolversFollowRepoint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Prompts", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1023,6 +1057,7 @@ func TestRetiredSessionResolversFollowRepoint(t *testing.T) {
 // prompt; an unknown ref is a silent no-op; a ref'd row repointed at a
 // successor session still resolves from the retired one.
 func TestResolveQuestionReplyBindsByRefThenByPrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Replies", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1091,6 +1126,7 @@ func TestResolveQuestionReplyBindsByRefThenByPrompt(t *testing.T) {
 // picks the newest (msgB) and finds no open row bound to it, leaving the
 // right row open. The fix resolves through the already-bound row instead.
 func TestResolveQuestionReplyUsesAlreadyBoundRowNotFreshRebind(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, childA, childASes := worker(t, s)
@@ -1134,6 +1170,7 @@ func TestResolveQuestionReplyUsesAlreadyBoundRowNotFreshRebind(t *testing.T) {
 // among them -- it falls through to the plain-prompt fallback (which has
 // its own separate, pre-existing tie-break) and logs the ambiguity.
 func TestResolveQuestionReplyFallsThroughOnAmbiguousBoundMatch(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, childA, childASes := worker(t, s)
@@ -1214,6 +1251,7 @@ func registerSpecSection(t *testing.T, s *Store, ses Session, key, heading, body
 // TestAskApprovalNothingToReviewRefusedOnPlan is locked decision 2: the
 // field is refused on any approval kind other than approve_section.
 func TestAskApprovalNothingToReviewRefusedOnPlan(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -1239,6 +1277,7 @@ func TestAskApprovalNothingToReviewRefusedOnPlan(t *testing.T) {
 // TestAskApprovalNothingToReviewLengthValidated is locked decision 1: the
 // reason is 3-200 runes.
 func TestAskApprovalNothingToReviewLengthValidated(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		reason string
@@ -1275,6 +1314,7 @@ func TestAskApprovalNothingToReviewLengthValidated(t *testing.T) {
 // (heading stripped, trimmed) is refused with the exact character count,
 // and no request row is created.
 func TestAskApprovalNothingToReviewRefusedWhenSectionHasContent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR content", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1311,6 +1351,7 @@ func TestAskApprovalNothingToReviewRefusedWhenSectionHasContent(t *testing.T) {
 // (each line well under 120 runes) is still refused -- only a single
 // non-empty line auto-approves.
 func TestAskApprovalNothingToReviewRefusesMultiLineBody(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR multiline", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1334,6 +1375,7 @@ func TestAskApprovalNothingToReviewRefusesMultiLineBody(t *testing.T) {
 // tightened guard: a table row, a list item or a code fence refuses the
 // auto-approve even when the body is short.
 func TestAskApprovalNothingToReviewRefusesTableListOrFence(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		body string
@@ -1370,6 +1412,7 @@ func TestAskApprovalNothingToReviewRefusesTableListOrFence(t *testing.T) {
 // coordinator's canonical allowed body: a single short line naming what's
 // absent, no tables, lists or code.
 func TestAskApprovalNothingToReviewAllowsShortSingleLineReason(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR allowed", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1395,6 +1438,7 @@ func TestAskApprovalNothingToReviewAllowsShortSingleLineReason(t *testing.T) {
 // TestAskApprovalNothingToReviewRefusedForLongHeading is the coordinator's
 // tightened guard: a section heading over 80 runes is refused.
 func TestAskApprovalNothingToReviewRefusedForLongHeading(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR heading", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1420,6 +1464,7 @@ func TestAskApprovalNothingToReviewRefusedForLongHeading(t *testing.T) {
 // stripping it unconditionally would let a long single-line preamble slip
 // under the 300-rune guard.
 func TestAskApprovalNothingToReviewRefusedForHeadinglessPreambleContent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR preamble", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1451,6 +1496,7 @@ func TestAskApprovalNothingToReviewRefusedForHeadinglessPreambleContent(t *testi
 // approval (same message, same event, same reconcile), with no native
 // question ever issued.
 func TestAskApprovalNothingToReviewAutoApproves(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR auto", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1513,6 +1559,7 @@ func TestAskApprovalNothingToReviewAutoApproves(t *testing.T) {
 // the spec's materialization gate treats an auto-approved section exactly
 // like a user-approved one.
 func TestSpecApprovedWhenAllSectionsIncludingAutoApproved(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR rollup", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1562,6 +1609,7 @@ func TestSpecApprovedWhenAllSectionsIncludingAutoApproved(t *testing.T) {
 // the new hash, exactly like any other stale-revision rule -- no new
 // production code, the existing section_sha256 match already covers it.
 func TestAutoApprovedSectionRevisedRequiresNormalApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "NTR stale", Intent: "feature", Kind: Fake, Model: "fake-1"})

@@ -16,6 +16,7 @@ import (
 )
 
 func TestPreservationGatesRefuseNonSaveToolsAndEmptyCommands(t *testing.T) {
+	t.Parallel()
 	if err := PreservationMCPAllowed("swarm_sync"); err != nil {
 		t.Fatalf("swarm_sync = %v, want allowed", err)
 	}

@@ -15,6 +15,7 @@ import (
 // sweeping add stages whatever is dirty (other agents' work, secrets), so
 // preservation denies both. Explicit task-owned paths still pass.
 func TestPreservationDeniesGlobalOptionPushAndSweepingAdd(t *testing.T) {
+	t.Parallel()
 	for _, cmd := range []string{
 		"git -C /tmp/wt push origin HEAD",
 		"git -C wt push",

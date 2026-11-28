@@ -62,6 +62,7 @@ func switchRow(t *testing.T, s *Store, id string) (kind, model, effort, advKind,
 }
 
 func TestHandoffSwitchAppliesAtSuccessor(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch, ses := claudeOrch(t, s, tm)
@@ -92,6 +93,7 @@ func TestHandoffSwitchAppliesAtSuccessor(t *testing.T) {
 }
 
 func TestHandoffSwitchReplayReturnsSameOp(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch, _ := claudeOrch(t, s, tm)
@@ -113,6 +115,7 @@ func TestHandoffSwitchReplayReturnsSameOp(t *testing.T) {
 }
 
 func TestHandoffSwitchRejects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		name string
@@ -153,6 +156,7 @@ func TestHandoffSwitchRejects(t *testing.T) {
 }
 
 func TestHandoffSwitchPreflightFailsAtStartBlocks(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch, ses := claudeOrch(t, s, tm)
@@ -175,6 +179,7 @@ func TestHandoffSwitchPreflightFailsAtStartBlocks(t *testing.T) {
 }
 
 func TestHandoffSwitchNativeAdvisorReResolved(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -199,6 +204,7 @@ func TestHandoffSwitchNativeAdvisorReResolved(t *testing.T) {
 }
 
 func TestPlainHandoffLeavesSwitchEmpty(t *testing.T) {
+	t.Parallel()
 	s, tm := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch, ses := claudeOrch(t, s, tm)
@@ -230,6 +236,7 @@ func cancelledClaudeOrch(t *testing.T, s *Store) Agent {
 }
 
 func TestStartAfterCancelAppliesPicks(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch := cancelledClaudeOrch(t, s)
@@ -252,6 +259,7 @@ func TestStartAfterCancelAppliesPicks(t *testing.T) {
 }
 
 func TestStartAfterCancelWithoutPicksKeepsKind(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch := cancelledClaudeOrch(t, s)
@@ -266,6 +274,7 @@ func TestStartAfterCancelWithoutPicksKeepsKind(t *testing.T) {
 }
 
 func TestStartAfterCancelBadPicksIsPreflightError(t *testing.T) {
+	t.Parallel()
 	s, _ := newStoreWithFallback(t)
 	ctx := context.Background()
 	orch := cancelledClaudeOrch(t, s)

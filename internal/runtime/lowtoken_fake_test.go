@@ -102,6 +102,7 @@ func (f *fakeLowTokenRepo) noteCount(id, prefix string) int {
 }
 
 func TestLowTokenRuleFor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	on, off := true, false
 	cases := []struct {
@@ -135,6 +136,7 @@ func TestLowTokenRuleFor(t *testing.T) {
 }
 
 func TestLowTokenRuleNotifiesChangedOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFakeLowTokenRepo()
 	off := false
@@ -163,6 +165,7 @@ func TestLowTokenRuleNotifiesChangedOnly(t *testing.T) {
 }
 
 func TestLowTokenRuleRejectsWorkerAndFinished(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFakeLowTokenRepo()
 	orch := f.add("orch", RoleOrchestrator, "", nil)
@@ -187,6 +190,7 @@ func TestLowTokenRuleRejectsWorkerAndFinished(t *testing.T) {
 }
 
 func TestLowTokenRuleAllClearsOverrides(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFakeLowTokenRepo()
 	off, on := false, true

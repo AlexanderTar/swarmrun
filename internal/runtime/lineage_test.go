@@ -13,6 +13,7 @@ import (
 // root of its own chain without touching the agent row itself -- no
 // deletion, no rename -- and later generations append to that history.
 func TestLegacyLineagePreservesHistory(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -72,6 +73,7 @@ func TestLegacyLineagePreservesHistory(t *testing.T) {
 // anything when two workers share the assignment -- two coders on one task
 // are never the same agent.
 func TestResolveCanonicalAmbiguity(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)

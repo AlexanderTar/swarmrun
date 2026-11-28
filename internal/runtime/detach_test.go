@@ -10,6 +10,7 @@ import (
 
 // BUG-46/47/48: an agent whose parent sits in another root is detached once.
 func TestReconcileDetachesCrossRootParents(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep1, err := s.Items.Create(ctx, items.CreateInput{Type: items.Epic, Title: "First"}, items.User("board"))

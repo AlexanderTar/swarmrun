@@ -45,6 +45,7 @@ var effortCases = []struct{ model, want string }{
 // A Claude agent with no effort set must still launch with a concrete level,
 // and the agent row must store it.
 func TestSpawnPassesAndStoresAConcreteClaudeEffort(t *testing.T) {
+	t.Parallel()
 	for _, c := range effortCases {
 		t.Run(c.model, func(t *testing.T) {
 			s, fa := claudeEffortStore(t)
@@ -66,6 +67,7 @@ func TestSpawnPassesAndStoresAConcreteClaudeEffort(t *testing.T) {
 // A row that already has no effort (spawned before this fix) is resolved at the
 // Spec seam on resume, wake and replacement too.
 func TestRelaunchOfAnEmptyEffortRowPassesTheResolvedEffort(t *testing.T) {
+	t.Parallel()
 	for _, c := range effortCases {
 		t.Run(c.model, func(t *testing.T) {
 			s, fa := claudeEffortStore(t)
@@ -91,6 +93,7 @@ func TestRelaunchOfAnEmptyEffortRowPassesTheResolvedEffort(t *testing.T) {
 
 // Only Claude is resolved: cursor's bare "default" slug level and other kinds keep their behaviour.
 func TestResolveLaunchEffortLeavesOtherKindsAlone(t *testing.T) {
+	t.Parallel()
 	s, _ := claudeEffortStore(t)
 	ctx := context.Background()
 	if got := s.resolveLaunchEffort(ctx, Claude, "sonnet", "max"); got != "max" {

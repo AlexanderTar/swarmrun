@@ -3,6 +3,7 @@ package runtime
 import "testing"
 
 func TestSessionTitleStatusAndFallbackEmoji(t *testing.T) {
+	t.Parallel()
 	running := sessionTitle(false, RoleCoder, "root-1", "login-form-coder")
 	waiting := sessionTitle(true, RoleCoder, "root-1", "login-form-coder")
 	if running == waiting {
@@ -17,6 +18,7 @@ func TestSessionTitleStatusAndFallbackEmoji(t *testing.T) {
 // the exact tmux/agent name (the same boundary the old "swarm:" prefix gave
 // it) -- so the name must always be the last token, right after one space.
 func TestSessionTitleEndsWithASpaceThenTheExactName(t *testing.T) {
+	t.Parallel()
 	title := sessionTitle(true, RoleOrchestrator, "root-1", "login-form-orchestrator")
 	const suffix = " login-form-orchestrator"
 	if len(title) < len(suffix) || title[len(title)-len(suffix):] != suffix {
@@ -31,6 +33,7 @@ func TestSessionTitleEndsWithASpaceThenTheExactName(t *testing.T) {
 }
 
 func TestGroupCircleIsDeterministicAndVaries(t *testing.T) {
+	t.Parallel()
 	a1 := groupCircle("root-1")
 	a2 := groupCircle("root-1")
 	if a1 != a2 {

@@ -8,6 +8,7 @@ import (
 // BUG-60: a tree the owner removed but Swarm retained (unmerged) is still the
 // owner's tree, so Start accepts it and the step's share reactivates it.
 func TestStartWorkflowAcceptsARetainedWorktreeYouOwn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))

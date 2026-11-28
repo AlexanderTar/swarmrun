@@ -7,6 +7,7 @@ import (
 )
 
 func TestKindKickoffNote(t *testing.T) {
+	t.Parallel()
 	note := KindKickoffNote(Grok)
 	for _, want := range []string{"superpowers", "/fork"} {
 		if !strings.Contains(note, want) {
@@ -36,6 +37,7 @@ func TestKindKickoffNote(t *testing.T) {
 }
 
 func TestStartContextDropped(t *testing.T) {
+	t.Parallel()
 	if !StartContextDropped(Grok) {
 		t.Error("grok drops SessionStart and UserPromptSubmit context")
 	}
@@ -49,6 +51,7 @@ func TestStartContextDropped(t *testing.T) {
 // A grok kickoff carries the note; the graphify hint (which SessionStart would
 // say, but its context never reaches grok) is built per agent for the kickoff.
 func TestGrokKickoffCarriesNoteAndGraphifyHint(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	s.Adapters[Grok] = fa

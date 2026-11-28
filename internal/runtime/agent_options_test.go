@@ -19,6 +19,7 @@ var shipOptions = []FinishOption{
 const changesDesc = "Say what to change; I'll re-integrate and ask again."
 
 func TestFinishPromptUsesAgentOptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, _, _, err := s.StartSpike(ctx, SpikeInput{Name: "Bump deps", Intent: "chore", Kind: Fake, Model: "fake-1"})
@@ -91,6 +92,7 @@ func bindingValue(t *testing.T, s *Store, id, path string) string {
 }
 
 func TestNativeAnswerApproveWithChoiceRecordsCustomMerge(t *testing.T) {
+	t.Parallel()
 	s, ses, req := acceptWithOptions(t)
 	ctx := context.Background()
 	np := decodeNP(t, func() map[string]any { p, _ := relayFor(t, s, req.AgentID, req.ID); return p }())
@@ -132,6 +134,7 @@ func TestNativeAnswerApproveWithChoiceRecordsCustomMerge(t *testing.T) {
 }
 
 func TestSwarmAskApprovalOptionsStoredAndUsedInNativePrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -196,6 +199,7 @@ func approvalResultPayload(t *testing.T, s *Store, reqID string) map[string]any 
 }
 
 func TestApproveWithChoiceOnFinishRecordsCustomMerge(t *testing.T) {
+	t.Parallel()
 	s, _, req := acceptWithOptions(t)
 	ctx := context.Background()
 	in := ApproveInput{Binding: req.Binding, Via: "board", Merge: "custom", Comment: "ship it"}
@@ -223,6 +227,7 @@ func TestApproveWithChoiceOnFinishRecordsCustomMerge(t *testing.T) {
 }
 
 func TestApproveRefusesChoiceWithoutOptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	req, _, _ := seedSectionApproval(t, s)
 	if _, err := s.Approve(context.Background(), req.ID, ApproveInput{SectionSHA256: req.SectionSHA256, Via: "board", Choice: "x"}); err == nil ||
@@ -232,6 +237,7 @@ func TestApproveRefusesChoiceWithoutOptions(t *testing.T) {
 }
 
 func TestApproveWithChoiceOnApprovalKind(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -255,6 +261,7 @@ func TestApproveWithChoiceOnApprovalKind(t *testing.T) {
 }
 
 func TestRequestWireFlattensAgentOptions(t *testing.T) {
+	t.Parallel()
 	s, _, req := acceptWithOptions(t)
 	ctx := context.Background()
 	w, err := s.RequestWireByID(ctx, req.ID)
@@ -274,6 +281,7 @@ func TestRequestWireFlattensAgentOptions(t *testing.T) {
 }
 
 func TestRequestWireWithoutOptionsIsUnchanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	req, _, _ := seedSectionApproval(t, s)
 	w, err := s.RequestWireByID(context.Background(), req.ID)

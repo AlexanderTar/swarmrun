@@ -14,6 +14,7 @@ import (
 // mutex cannot stop it racing the daemon's loop; two `git worktree remove`s on
 // one tree leave it half deleted. Passes serialize on a file lock in Home.
 func TestReclaimPassWaitsForAnotherPassHoldingTheLock(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	f, err := os.OpenFile(filepath.Join(s.Home, "reclaim.lock"), os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
@@ -44,6 +45,7 @@ func TestReclaimPassWaitsForAnotherPassHoldingTheLock(t *testing.T) {
 // A Go-side delete that fails must be reported kept, with the error, and the
 // row stays retained -- never removed.
 func TestReclaimReportsAFailedRemoveAsKeptWithTheError(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

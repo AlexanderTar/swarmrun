@@ -80,6 +80,7 @@ func (f *evidenceFixture) reclaim(t *testing.T, wt worktree.Worktree) (string, s
 // pass keeps it; after the same content is on origin/main (HEAD is not an
 // ancestor) the next pass removes it.
 func TestReclaimWorktreesRemovesARetainedTreeAfterASquashLands(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/retained-squash")
 	mustExec(t, f.s.DB, `UPDATE worktrees SET state = 'retained', retained_reason = 'unmerged' WHERE id = ?`, wt.ID)
@@ -120,6 +121,7 @@ func TestReclaimWorktreesRemovesARetainedTreeAfterASquashLands(t *testing.T) {
 }
 
 func TestReclaimUsesMergedItemMergeHeadBranch(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/via-item-merge")
 	head := strings.TrimSpace(gitOutput(t, wt.Path, "rev-parse", "HEAD"))
@@ -144,6 +146,7 @@ func TestReclaimUsesMergedItemMergeHeadBranch(t *testing.T) {
 }
 
 func TestReclaimUsesAMergedPRHeadOIDFetchedFromPullRef(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/squashed")
 	head := strings.TrimSpace(gitOutput(t, wt.Path, "rev-parse", "HEAD"))
@@ -165,6 +168,7 @@ func TestReclaimUsesAMergedPRHeadOIDFetchedFromPullRef(t *testing.T) {
 }
 
 func TestReclaimTreatsAGhFailureAsNoEvidence(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/gh-down")
 	f.ghErr = errors.New("gh: not logged in")
@@ -176,6 +180,7 @@ func TestReclaimTreatsAGhFailureAsNoEvidence(t *testing.T) {
 // A reclaim pass caches fetches; once the pass ends, a direct ReclaimOne must
 // fetch afresh and see what was pushed since.
 func TestReclaimOneFetchesAfreshAfterAPassEnds(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/stale-cache")
 	f.ghErr = errors.New("gh unavailable")
@@ -198,6 +203,7 @@ func TestReclaimOneFetchesAfreshAfterAPassEnds(t *testing.T) {
 // gh output is untrusted: a headRefOid that is not a full hex object id must
 // never reach git as an argument.
 func TestReclaimIgnoresANonHexHeadRefOid(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/bad-oid")
 	const bad = "--upload-pack=touch-pwned"
@@ -222,6 +228,7 @@ func TestReclaimIgnoresANonHexHeadRefOid(t *testing.T) {
 
 // HEAD in no ref and no merged PR (gh answers, with nothing): retained unmerged.
 func TestReclaimRetainsATreeWithNoMergeEvidence(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/no-evidence")
 	f.ghOut = `[]`
@@ -233,6 +240,7 @@ func TestReclaimRetainsATreeWithNoMergeEvidence(t *testing.T) {
 // A task branch merged (true merge) into an integration branch whose PR was
 // merged counts as merged, though the PR's head branch is a different one.
 func TestReclaimUsesAnIntegrationPRHeadContainingHEAD(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/via-integration")
 	head := strings.TrimSpace(gitOutput(t, wt.Path, "rev-parse", "HEAD"))
@@ -252,6 +260,7 @@ func TestReclaimUsesAnIntegrationPRHeadContainingHEAD(t *testing.T) {
 
 // A merged PR on another branch that does not contain HEAD is no evidence.
 func TestReclaimRetainsATreeNotInAnyMergedPRHead(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/not-in-integration")
 	gitOutput(t, f.repoPath, "branch", "integ/other", "origin/main")
@@ -265,6 +274,7 @@ func TestReclaimRetainsATreeNotInAnyMergedPRHead(t *testing.T) {
 // A dry run must not touch the network or write the repo: no git fetch at all
 // (origin or refs/pull), and worktree status is read without the index lock.
 func TestReclaimDryRunRunsNoGitFetch(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	wt := f.tree(t, "task/dry")
 	head := strings.TrimSpace(gitOutput(t, wt.Path, "rev-parse", "HEAD"))
@@ -319,6 +329,7 @@ func mergeInto(t *testing.T, integ worktree.Worktree, branch string) {
 // BUG-108: two clean package trees of one root, both merged into a sibling
 // worktree's integration branch (not main), are both removed.
 func TestReclaimTreatsAHeadInASiblingWorktreeBranchAsMerged(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	f.ghErr = errors.New("gh unavailable")
 	integ := seedReclaimWorktree(t, f.s, f.repoID, f.repoPath, "chore/integ", "owner_1", f.epic.ID)
@@ -361,6 +372,7 @@ func (f *evidenceFixture) wantRetainedUnmerged(t *testing.T, wt worktree.Worktre
 }
 
 func TestReclaimRetainsATreeNoSiblingBranchContains(t *testing.T) {
+	t.Parallel()
 	f, integ, a := newSiblingFixture(t)
 	b := f.tree(t, "task/b")
 	commitFile(t, b.Path, "b.txt", "b")
@@ -369,6 +381,7 @@ func TestReclaimRetainsATreeNoSiblingBranchContains(t *testing.T) {
 }
 
 func TestReclaimIgnoresASiblingOfAnotherRoot(t *testing.T) {
+	t.Parallel()
 	f, _, a := newSiblingFixture(t)
 	other := seedEpicWithTask(t, f.s)
 	seedReclaimAgent(t, f.s, "owner_2", other.ID, "")
@@ -379,6 +392,7 @@ func TestReclaimIgnoresASiblingOfAnotherRoot(t *testing.T) {
 }
 
 func TestReclaimIgnoresASiblingOfAnotherRepo(t *testing.T) {
+	t.Parallel()
 	f, _, a := newSiblingFixture(t)
 	repo2 := seedRepo(t, f.s, "other")
 	seedReclaimWorktree(t, f.s, repo2, repoPathFor(t, f.s, repo2), "chore/other-repo", "owner_1", f.epic.ID)
@@ -388,6 +402,7 @@ func TestReclaimIgnoresASiblingOfAnotherRepo(t *testing.T) {
 }
 
 func TestReclaimIgnoresARemovedSibling(t *testing.T) {
+	t.Parallel()
 	f, integ, a := newSiblingFixture(t)
 	mergeInto(t, integ, "task/a")
 	mustExec(t, f.s.DB, `UPDATE worktrees SET state = 'removed' WHERE id = ?`, integ.ID)
@@ -395,6 +410,7 @@ func TestReclaimIgnoresARemovedSibling(t *testing.T) {
 }
 
 func TestReclaimCountsARetainedSibling(t *testing.T) {
+	t.Parallel()
 	f, integ, a := newSiblingFixture(t)
 	mergeInto(t, integ, "task/a")
 	mustExec(t, f.s.DB, `UPDATE worktrees SET state = 'retained', retained_reason = 'unmerged' WHERE id = ?`, integ.ID)
@@ -404,6 +420,7 @@ func TestReclaimCountsARetainedSibling(t *testing.T) {
 }
 
 func TestReclaimTreatsADetachedHeadInASiblingBranchAsMerged(t *testing.T) {
+	t.Parallel()
 	f, integ, _ := newSiblingFixture(t)
 	sha := strings.TrimSpace(gitOutput(t, f.repoPath, "rev-parse", "HEAD"))
 	rev, err := f.s.Worktree.Review(context.Background(), worktree.CreateInput{RepoID: f.repoID,
@@ -484,6 +501,7 @@ func unitPair(unit int) []Verify {
 // before this run is round 4, so only unit 3 needs a new pair. An older
 // major on unit 1 must not come back.
 func TestFixRoundReadsLatestReviewBeforeThisRun(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	ctx := context.Background()
 	ses, workflowID := f.fixRoundCoder(t, tddBuildSpec(), 6, "one", "two", "three", "four", "five")
@@ -503,6 +521,7 @@ func TestFixRoundReadsLatestReviewBeforeThisRun(t *testing.T) {
 
 // A round-4 major on unit 5 is still required when the coder only records unit 3.
 func TestFixRoundLatestReviewStillRequiresTheNamedUnit(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	ctx := context.Background()
 	ses, workflowID := f.fixRoundCoder(t, tddBuildSpec(), 6, "one", "two", "three", "four", "five")
@@ -521,6 +540,7 @@ func TestFixRoundLatestReviewStillRequiresTheNamedUnit(t *testing.T) {
 
 // No reviewer rows at all is a first run, however high the round is.
 func TestFixRoundWithNoReviewStillRequiresEveryUnit(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	ctx := context.Background()
 	ses, workflowID := f.fixRoundCoder(t, tddBuildSpec(), 6, "one", "two", "three", "four", "five")
@@ -536,6 +556,7 @@ func TestFixRoundWithNoReviewStillRequiresEveryUnit(t *testing.T) {
 // Another step's review loop can leave this build's first run at a high
 // round. That review is not this step's, so every unit is still required.
 func TestFixRoundMultiLoopGuardIgnoresAnotherStepsReview(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	ctx := context.Background()
 	spec := workflow.Spec{Steps: []workflow.Step{
@@ -562,6 +583,7 @@ func TestFixRoundMultiLoopGuardIgnoresAnotherStepsReview(t *testing.T) {
 // A fresh round-6 build brief includes the round-4 findings, not the empty
 // cancelled round in between, and not an older review.
 func TestRoundFindingLinesUsesLatestReviewBeforeThisRun(t *testing.T) {
+	t.Parallel()
 	f := newEvidenceFixture(t)
 	_, workflowID := f.fixRoundCoder(t, tddBuildSpec(), 6, "one", "two", "three", "four", "five")
 	seedReviewFindings(t, f.s, workflowID, 2, []workflow.Finding{

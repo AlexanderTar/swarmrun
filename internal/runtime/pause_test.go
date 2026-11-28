@@ -80,6 +80,7 @@ func mustSessionID(t *testing.T, s *Store, agentID string) string {
 }
 
 func TestPauseRequestEnqueuesAControlMessageAndMovesTheSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -118,6 +119,7 @@ func TestPauseRequestEnqueuesAControlMessageAndMovesTheSession(t *testing.T) {
 // Required fix 4 (I-5): Pause and Resume must raise agent.changed (contracts
 // §5) so P3's board invalidates its agent list.
 func TestPauseAndResumePublishAgentChanged(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -156,6 +158,7 @@ func TestPauseAndResumePublishAgentChanged(t *testing.T) {
 // contradicted the implementation on the same page (D50); the allow-list is right
 // and the expectation was wrong.
 func TestPauseAllowList(t *testing.T) {
+	t.Parallel()
 	allowed := map[string]bool{"swarm_sync": true, "swarm_read": true,
 		"swarm_checkpoint": true, "swarm_ask": true}
 	for _, state := range PausingStates {
@@ -179,6 +182,7 @@ func TestPauseAllowList(t *testing.T) {
 // And the narrowing the allow-list delegates: a `completed` checkpoint from a
 // quiescing session is refused even though swarm_checkpoint passes PauseAllowed.
 func TestQuiescingRefusesANonHandoffCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -204,6 +208,7 @@ func TestQuiescingRefusesANonHandoffCheckpoint(t *testing.T) {
 
 // §10.5: a newer generation with the same tmux name survives the kill.
 func TestTeardownOnlyKillsAMatchingSession(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -226,6 +231,7 @@ func TestTeardownOnlyKillsAMatchingSession(t *testing.T) {
 }
 
 func TestPauseIsIdempotentAndRefusedForACompletedSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -247,6 +253,7 @@ func TestPauseIsIdempotentAndRefusedForACompletedSession(t *testing.T) {
 
 // §10.5: children first, deepest first, then the orchestrator with their checkpoints.
 func TestSubtreePausePausesChildrenBeforeTheOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -286,6 +293,7 @@ func TestSubtreePausePausesChildrenBeforeTheOrchestrator(t *testing.T) {
 
 // §10.5: an unresponsive orchestrator gets a daemon-written combined checkpoint.
 func TestUnresponsiveOrchestratorGetsADaemonWrittenCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -321,6 +329,7 @@ func TestUnresponsiveOrchestratorGetsADaemonWrittenCheckpoint(t *testing.T) {
 // the worker before overdueSubtreePauses gained its EXISTS(children) guard
 // (found writing scripts/e2e/pause_test.go's scenario 9).
 func TestSubtreePauseNeverWritesADaemonCheckpointForAChildlessWorker(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -361,6 +370,7 @@ func TestSubtreePauseNeverWritesADaemonCheckpointForAChildlessWorker(t *testing.
 // two advances: one past the original deadline (promotes running ->
 // pause_requested), one past the fresh one (triggers the fallback).
 func TestChildlessSubtreePauseStillGetsTheDaemonFallbackCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -408,6 +418,7 @@ func TestChildlessSubtreePauseStillGetsTheDaemonFallbackCheckpoint(t *testing.T)
 // the EXISTS(children) guard let mid race TickPause's own interrupt loop the
 // same way the original worker bug did.
 func TestMidTreeDescendantNeverGetsItsOwnDaemonCheckpoint(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -464,6 +475,7 @@ func TestMidTreeDescendantNeverGetsItsOwnDaemonCheckpoint(t *testing.T) {
 // per-agent scope="session" loop and re-running this test: it failed with
 // the queued sibling admitted immediately).
 func TestPauseAllFreezesAQueuedSpawnTheSameWayASubtreePauseDoes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 2) // orchestrator + one child fill the shared pool
@@ -535,6 +547,7 @@ func TestPauseAllFreezesAQueuedSpawnTheSameWayASubtreePauseDoes(t *testing.T) {
 // reverting hasWaitingDescendant's queued() branch back to liveDescendants:
 // this test then fails with the sibling admitted.
 func TestPauseAllFreezesAQueuedSpawnWithNoLiveSiblingLeft(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 2) // orchestrator + one child fill the shared pool
@@ -666,6 +679,7 @@ func TestPauseAllFreezesAQueuedSpawnWithNoLiveSiblingLeft(t *testing.T) {
 // this is the actual state machine producing a finished root with a still-
 // live child, not a synthetic one.
 func TestPauseAllStillReachesALiveChildUnderAFinishedRoot(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -739,6 +753,7 @@ func TestPauseAllStillReachesALiveChildUnderAFinishedRoot(t *testing.T) {
 // directly, bypassing PauseAll's own grouping, since Pause/pauseSubtree is
 // the actual fix location.
 func TestPauseUpgradesAnAlreadySessionPausingTargetToSubtree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -812,6 +827,7 @@ func TestPauseUpgradesAnAlreadySessionPausingTargetToSubtree(t *testing.T) {
 // count only the descendant PauseAll's cascade actually reaches -- the
 // orchestrator itself was already pausing, not newly requested.
 func TestPauseAllUpgradesAnAlreadySessionPausedTargetToSubtree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -871,6 +887,7 @@ func TestPauseAllUpgradesAnAlreadySessionPausedTargetToSubtree(t *testing.T) {
 // Required test #2 (round 4): the same shape, but with a queued sibling
 // present, proving the queue-freeze guarantee actually holds for it now.
 func TestPauseAllUpgradeFreezesAQueuedSiblingSpawn(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 2) // orchestrator + one child fill the shared pool
@@ -940,6 +957,7 @@ func TestPauseAllUpgradeFreezesAQueuedSiblingSpawn(t *testing.T) {
 // the pre-upgrade idempotency guarantee exactly, just reached via the new
 // code path instead of the old unconditional early return.
 func TestPauseAllLeavesAnAlreadyPausingChildlessTargetAtSessionScope(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -980,6 +998,7 @@ func TestPauseAllLeavesAnAlreadyPausingChildlessTargetAtSessionScope(t *testing.
 // gets picked up by promotePendingSubtreePauses as a live descendant on the
 // very next tick and blocks the pause from ever completing.
 func TestDrainQueueSkipsARootUnderALiveSubtreePause(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 2) // orchestrator + one child fill the shared pool
@@ -1055,6 +1074,7 @@ func TestDrainQueueSkipsARootUnderALiveSubtreePause(t *testing.T) {
 
 // C3: resume is refused while stopping, allowed from paused and interrupted.
 func TestResumePreconditionAndNewGeneration(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1090,6 +1110,7 @@ func TestResumePreconditionAndNewGeneration(t *testing.T) {
 
 // §10.5: a resume with no provider id, or one that dies fast, falls back to Launch.
 func TestResumeFallsBackToAFreshLaunch(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1110,6 +1131,7 @@ func TestResumeFallsBackToAFreshLaunch(t *testing.T) {
 // Resume also reactivates an agent that was left acknowledged while its
 // session sat paused.
 func TestResumeReactivatesAnAcknowledgedAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1128,6 +1150,7 @@ func TestResumeReactivatesAnAcknowledgedAgent(t *testing.T) {
 // killIfOurs logs and does nothing when it cannot even read SWARM_SESSION —
 // a real tmux failure must not be mistaken for a matching pane.
 func TestKillIfOursLogsAnEnvError(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	et := &erroringTmux{fakeTmux: tm, envErr: errors.New("tmux is gone")}
 	s.Tmux = et
@@ -1151,6 +1174,7 @@ func TestKillIfOursLogsAnEnvError(t *testing.T) {
 
 // A real Kill failure surfaces to the reconciler instead of being swallowed.
 func TestTickPausePropagatesAKillError(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	// P0-crash-1: startSession now kills any stale pane before it starts one,
 	// so killErr must not be set until after worker()'s own spawns are done,
@@ -1173,6 +1197,7 @@ func TestTickPausePropagatesAKillError(t *testing.T) {
 
 // A real interrupt-keys failure surfaces too.
 func TestTickPausePropagatesAKeysError(t *testing.T) {
+	t.Parallel()
 	s, tm, at := clockStore(t)
 	et := &erroringTmux{fakeTmux: tm, keysErr: errors.New("tmux send-keys failed")}
 	s.Tmux = et
@@ -1190,6 +1215,7 @@ func TestTickPausePropagatesAKeysError(t *testing.T) {
 // An agent that never got a session (preflight failed before one was
 // started) can be neither paused nor resumed.
 func TestPauseAndResumeRefuseAnAgentWithNoSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	// Claude isn't wired into this fixture's Adapters map, so Preflight fails
@@ -1208,6 +1234,7 @@ func TestPauseAndResumeRefuseAnAgentWithNoSession(t *testing.T) {
 
 // Pause and Resume both refuse an unknown agent name outright.
 func TestPauseAndResumeRefuseAnUnknownAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	if _, err := s.Pause(ctx, "no-such-agent", "session"); err == nil {
@@ -1220,6 +1247,7 @@ func TestPauseAndResumeRefuseAnUnknownAgent(t *testing.T) {
 
 // §10.5: pause-all covers every root, children first.
 func TestPauseAllCountsEverySession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	worker(t, s)
@@ -1241,6 +1269,7 @@ func TestPauseAllCountsEverySession(t *testing.T) {
 // Renamed from ...CountsAnAlreadyPausingSessionOnce, body kept: the count
 // contract changed under it (F5), the shape it probes did not.
 func TestPauseAllDoesNotCountAnAlreadyPausingSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, _, wSes := worker(t, s)
@@ -1337,6 +1366,7 @@ func threeLevel(t *testing.T, s *Store) (root, mid, leaf Agent) {
 // tick later, exactly the state Ruling A defines pause_root to make
 // impossible for a mid-tree descendant.
 func TestSubtreePauseOnACascadedMemberIsANoOp(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	root, mid, _ := threeLevel(t, s)
@@ -1385,6 +1415,7 @@ func TestSubtreePauseOnACascadedMemberIsANoOp(t *testing.T) {
 // promises ("the list of child checkpoints in the payload"). An inner subtree
 // pause manages itself; the outer pause waits on it like any live descendant.
 func TestOuterSubtreePauseSkipsADescendantThatIsItselfAPendingRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	root, mid, leaf := threeLevel(t, s)
@@ -1453,6 +1484,7 @@ func TestOuterSubtreePauseSkipsADescendantThatIsItselfAPendingRoot(t *testing.T)
 // target (TestPauseAllLeavesAnAlreadyPausingChildlessTargetAtSessionScope);
 // this is the same guarantee for the direct entry point.
 func TestSubtreePauseOnAChildlessAlreadyPausingTargetIsANoOp(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)
@@ -1500,6 +1532,7 @@ func TestSubtreePauseOnAChildlessAlreadyPausingTargetIsANoOp(t *testing.T) {
 // longer 'running') AND out of rootHasLiveSubtreePause once its descendants
 // finish, so the tail-window queue freeze reopens. Two ordinary CLI calls.
 func TestSessionPauseOnAPendingSubtreeRootIsANoOp(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -1564,6 +1597,7 @@ func TestSessionPauseOnAPendingSubtreeRootIsANoOp(t *testing.T) {
 // transitions nothing, so n is 0, and a repeated pause-all must not re-stamp
 // the root's deadline either.
 func TestPauseAllCountsNothingForATreeAlreadyPaused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -1603,6 +1637,7 @@ func TestPauseAllCountsNothingForATreeAlreadyPaused(t *testing.T) {
 // promotion eligibility, overdue detection, queue freeze) is then just "which
 // roles does this gate accept", proved by the DB-level tests below.
 func TestSubtreeRoleTable(t *testing.T) {
+	t.Parallel()
 	type cell struct {
 		state SessionState
 		scope string
@@ -1756,6 +1791,7 @@ func TestSubtreeRoleTable(t *testing.T) {
 // given a fallback checkpoint, not re-paused -- and both keep the root's queue
 // frozen, since a row nothing here understands must not thaw one.
 func TestUnactionableSubtreeRowsAreInertButStillFreezeTheQueue(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		state, scope string
@@ -1835,6 +1871,7 @@ func TestUnactionableSubtreeRowsAreInertButStillFreezeTheQueue(t *testing.T) {
 // re-stamping it on every repeat call is what the deadline-extension guard
 // exists to prevent.
 func TestRepeatedPauseAllCascadesOntoAChildSpawnedUnderAPendingRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 4)
@@ -1890,6 +1927,7 @@ func TestRepeatedPauseAllCascadesOntoAChildSpawnedUnderAPendingRoot(t *testing.T
 }
 
 func TestResumeEmitsRelayToParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -1935,6 +1973,7 @@ func TestResumeEmitsRelayToParent(t *testing.T) {
 // immediate message and pastes the generic "call swarm_sync" nudge once the
 // pane goes idle -- this is what actually gets a resumed muse agent to act.
 func TestResumeQueuesSelfMessageForKickoff(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1969,6 +2008,7 @@ func TestResumeQueuesSelfMessageForKickoff(t *testing.T) {
 // Launch carrying the SuccessorKickoff template in resume mode plus the
 // durable-state-wins addition -- not the fresh-assignment Kickoff.
 func TestResumeFreshLaunchUsesSuccessorKickoff(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1994,6 +2034,7 @@ func TestResumeFreshLaunchUsesSuccessorKickoff(t *testing.T) {
 // on argv for every adapter including muse -- queuing a redundant self
 // message here would be pointless.
 func TestResumeFreshLaunchQueuesNoSelfMessage(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -2017,6 +2058,7 @@ func TestResumeFreshLaunchQueuesNoSelfMessage(t *testing.T) {
 }
 
 func TestRelayPausedIncludesItemAndSummary(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
@@ -2043,6 +2085,7 @@ func TestRelayPausedIncludesItemAndSummary(t *testing.T) {
 }
 
 func TestHandoffCheckpointMovesRunningSessionToStopping(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{
@@ -2145,6 +2188,7 @@ func openQuestions(t *testing.T, s *Store, sesID string) int {
 // instead of stalling to the deadline, close the orphaned question row, leave
 // the approval open, and not start the kill-after-interrupt timer.
 func TestPauseDismissesAnOpenNativeQuestionDialogImmediately(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, req := questionDialogPause(t, Claude)
 	ctx := context.Background()
 	if w, _ := s.RequestWireByID(ctx, req.ID); !w.NativePending {
@@ -2201,6 +2245,7 @@ func TestPauseDismissesAnOpenNativeQuestionDialogImmediately(t *testing.T) {
 // unmatched hook reply can leave one open forever. Neither means a dialog is
 // on screen, so no Escape before the deadline.
 func TestPauseIgnoresAQuestionRowFromAnEarlierSession(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogPause(t, Claude)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE requests SET created_at = ? WHERE session_id = ? AND kind = 'question'`,
@@ -2222,6 +2267,7 @@ func TestPauseIgnoresAQuestionRowFromAnEarlierSession(t *testing.T) {
 // A dismissal withdraws only this session's dialog row; an older row
 // repointed onto the session stays open for the user to answer.
 func TestPauseDismissalLeavesAnEarlierSessionsQuestionOpen(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogPause(t, Claude)
 	ctx := context.Background()
 	stale, err := s.AskQuestion(ctx, ses.ID, "Older question?", []string{"Yes", "No"})
@@ -2254,6 +2300,7 @@ func TestPauseDismissalLeavesAnEarlierSessionsQuestionOpen(t *testing.T) {
 // The handoff route reaches pause_requested through RequestReplacement, not
 // Pause; a dialog open at that moment is dismissed on the next tick too.
 func TestHandoffDismissesAnOpenNativeQuestionDialog(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogSession(t, Claude)
 	ctx := context.Background()
 	if err := s.SetSessionState(ctx, ses.ID, Running); err != nil {
@@ -2291,6 +2338,7 @@ func TestHandoffDismissesAnOpenNativeQuestionDialog(t *testing.T) {
 // trigger an interrupt before the deadline (a C-c at grok's idle prompt arms
 // quit).
 func TestPauseLeavesUnhookedQuestionRowsAlone(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, tm, ses, _ := questionDialogPause(t, kind)
@@ -2311,6 +2359,7 @@ func TestPauseLeavesUnhookedQuestionRowsAlone(t *testing.T) {
 // grok denies an unbound ask_user_question before its card renders, so there
 // is no dialog to dismiss and its row is a real Needs-you question: left alone.
 func TestPauseLeavesAnUnboundGrokQuestionAlone(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, _ := questionDialogSession(t, Grok)
 	ctx := context.Background()
 	if _, err := s.DB.ExecContext(ctx, `UPDATE requests SET binding_json = NULL WHERE session_id = ? AND kind = 'question'`, ses.ID); err != nil {
@@ -2336,6 +2385,7 @@ func TestPauseLeavesAnUnboundGrokQuestionAlone(t *testing.T) {
 // native_answer evidence), so pausing dismisses it and withdraws the row,
 // clearing the approval's native_pending.
 func TestPauseDismissesABoundGrokQuestionDialog(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, req := questionDialogPause(t, Grok)
 	ctx := context.Background()
 	if w, _ := s.RequestWireByID(ctx, req.ID); !w.NativePending {
@@ -2360,6 +2410,7 @@ func TestPauseDismissesABoundGrokQuestionDialog(t *testing.T) {
 // With no open question a pause_requested session gets no keys before the
 // deadline (unchanged behavior).
 func TestPauseSendsNoKeysBeforeTheDeadlineWithoutADialog(t *testing.T) {
+	t.Parallel()
 	s, tm, ses, req := questionDialogPause(t, Claude)
 	ctx := context.Background()
 	if _, err := s.ResolveQuestionByPrompt(ctx, ses.ID, req.NativePrompt.Question, "Approve"); err != nil {
@@ -2419,6 +2470,7 @@ func resumedRelays(t *testing.T, s *Store, toAgentID, about string) int {
 // TASK-754: resuming the root of a subtree pause resumes the children that
 // pause paused, after the orchestrator, each relaying "resumed" to it.
 func TestResumeCascadesToSubtreePausedChildren(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w1, _ := worker(t, s)
@@ -2461,6 +2513,7 @@ func TestResumeCascadesToSubtreePausedChildren(t *testing.T) {
 // TASK-754: a nested subtree-pause root owns its own subtree; an outer resume
 // leaves it, and everything under it, paused.
 func TestResumeCascadeSkipsANestedSubtreeRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	root, mid, leaf := threeLevel(t, s)
@@ -2484,6 +2537,7 @@ func TestResumeCascadeSkipsANestedSubtreeRoot(t *testing.T) {
 
 // TASK-754: a child paused on its own (session scope) stays paused.
 func TestResumeCascadeSkipsASessionScopedChild(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -2502,6 +2556,7 @@ func TestResumeCascadeSkipsASessionScopedChild(t *testing.T) {
 // TASK-754: a child with no free slot queues for one; the orchestrator's own
 // resume still succeeds.
 func TestResumeCascadeQueuesAChildWhenThePoolIsFull(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -2529,6 +2584,7 @@ func TestResumeCascadeQueuesAChildWhenThePoolIsFull(t *testing.T) {
 // queues each child its pause paused, the orchestrator's op first; freed
 // slots then start the orchestrator before its children.
 func TestQueuedResumeCascadesToSubtreePausedChildren(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w1, _ := worker(t, s)
@@ -2609,6 +2665,7 @@ func sessionGeneration(t *testing.T, s *Store, agentID string) int {
 // ResumeAll resumes a subtree-paused tree once, from its root: the root's own
 // Resume cascades to the children, so none of them is resumed a second time.
 func TestResumeAllResumesASubtreePausedTreeOnceFromItsRoot(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w1, _ := worker(t, s)
@@ -2647,6 +2704,7 @@ func TestResumeAllResumesASubtreePausedTreeOnceFromItsRoot(t *testing.T) {
 
 // A standalone paused agent is its own target.
 func TestResumeAllResumesAStandalonePausedAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -2667,6 +2725,7 @@ func TestResumeAllResumesAStandalonePausedAgent(t *testing.T) {
 // A paused child whose parent is not paused (still live, or ended) is the
 // topmost paused agent of its own run, so it is resumed on its own.
 func TestResumeAllResumesAPausedChildUnderALiveParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -2689,6 +2748,7 @@ func TestResumeAllResumesAPausedChildUnderALiveParent(t *testing.T) {
 
 // Only 'paused' counts: an interrupted session is left for an explicit resume.
 func TestResumeAllIgnoresInterruptedSessions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -2714,6 +2774,7 @@ func TestResumeAllIgnoresInterruptedSessions(t *testing.T) {
 
 // Nothing paused: nothing to do.
 func TestResumeAllWithNothingPausedResumesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	worker(t, s)
 	n, err := s.ResumeAll(context.Background())
@@ -2728,6 +2789,7 @@ func TestResumeAllWithNothingPausedResumesNothing(t *testing.T) {
 // Only the latest generation counts: an old paused generation under a live
 // session is history, not something to resume.
 func TestResumeAllIgnoresASupersededPausedGeneration(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -2751,6 +2813,7 @@ func TestResumeAllIgnoresASupersededPausedGeneration(t *testing.T) {
 // A session-paused child under a paused parent is not part of the parent's
 // subtree pause, so Resume's cascade leaves it alone: it is its own target.
 func TestResumeAllResumesASessionPausedChildUnderAPausedParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)
@@ -2777,6 +2840,7 @@ func TestResumeAllResumesASessionPausedChildUnderAPausedParent(t *testing.T) {
 // A nested subtree-pause root owns its own subtree: the parent's cascade
 // prunes it, so it is its own target.
 func TestResumeAllResumesANestedSubtreePauseRootUnderAPausedParent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	orch, w, _ := worker(t, s)

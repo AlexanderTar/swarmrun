@@ -11,6 +11,7 @@ import (
 )
 
 func TestSetItemReposValidatesThenVersionsTheRootScope(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoA, repoB := seedRepo(t, s, "chat"), seedRepo(t, s, "api")
@@ -53,6 +54,7 @@ func TestSetItemReposValidatesThenVersionsTheRootScope(t *testing.T) {
 }
 
 func TestReclaimLaunchDirsKeepsLiveAndRecentRemovesStale(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -119,6 +121,7 @@ func TestReclaimLaunchDirsKeepsLiveAndRecentRemovesStale(t *testing.T) {
 }
 
 func TestPauseAllReportsOnlyWhatItPaused(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if n, err := s.PauseAll(ctx); err != nil || n != 0 {
@@ -140,6 +143,7 @@ func TestPauseAllReportsOnlyWhatItPaused(t *testing.T) {
 }
 
 func TestReclaimWorktreesLoopReturnsOnceTheContextIsCanceled(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	// A tick that is always ready: the loop only ever exits through ctx.
 	tick := make(chan time.Time)

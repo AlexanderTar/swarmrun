@@ -10,6 +10,7 @@ import (
 // agent-written checkpoint superseded still occupies its max_concurrent_agents
 // slot. Replays accepted, progress, completed, (close declined) progress.
 func TestSupersededCompletedStillHoldsASlot(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)
@@ -45,6 +46,7 @@ func TestSupersededCompletedStillHoldsASlot(t *testing.T) {
 
 // A stray note after a genuine completed (no declined close) frees the slot.
 func TestStrayNoteAfterACompletedStillFreesTheSlot(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	setLimits(t, s, 1)

@@ -79,6 +79,7 @@ const (
 )
 
 func TestFinishPromptCopy(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -136,6 +137,7 @@ func TestFinishPromptCopy(t *testing.T) {
 }
 
 func TestFinishPromptFreezesOptionsAndReplays(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -173,6 +175,7 @@ func TestFinishPromptFreezesOptionsAndReplays(t *testing.T) {
 }
 
 func TestFinishChatBlock(t *testing.T) {
+	t.Parallel()
 	got := ApprovalChatBlock(ChatBlockInput{Kind: "accept_epic", ItemKey: "EPIC-14", Summary: "S", Git: []GitRef{
 		{Repo: "agent-swarm", Branch: "swarm/epic-14", SHA: "3f9c2ab0123"},
 		{Repo: "endurio", Branch: "swarm/epic-14", SHA: "81d0e44abc"}}})
@@ -205,6 +208,7 @@ func TestFinishChatBlock(t *testing.T) {
 }
 
 func TestNativePromptNextStepMapsEachOptionToItsDecision(t *testing.T) {
+	t.Parallel()
 	finishOpts := []string{"Create PR, auto-merge when checks pass", "Create PR, I'll merge it myself", "Request changes"}
 	got := NativePromptNextStep("req_A", finishOpts, []string{"auto_merge", "manual_merge", "request_changes"})
 	if !strings.HasPrefix(got, "Ask this now with your native question tool:") {
@@ -221,6 +225,7 @@ func TestNativePromptNextStepMapsEachOptionToItsDecision(t *testing.T) {
 }
 
 func TestPromptDecisionsFollowTheRequestKind(t *testing.T) {
+	t.Parallel()
 	if d := PromptDecisions(KindAcceptEpic, NativePrompt{Options: []string{"Merge into main locally", "Request changes"}}); !reflect.DeepEqual(d, []string{"merge_locally", "request_changes"}) {
 		t.Fatalf("local decisions = %v", d)
 	}
@@ -230,6 +235,7 @@ func TestPromptDecisionsFollowTheRequestKind(t *testing.T) {
 }
 
 func TestFinishDecisionForReadsTheOptionText(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"Create PR, auto-merge when checks pass":            "auto_merge",
 		"Create PR, I'll merge it myself: go":               "manual_merge",
@@ -245,6 +251,7 @@ func TestFinishDecisionForReadsTheOptionText(t *testing.T) {
 }
 
 func TestNativeAnswerNextStepForwardsTheRecordedDecision(t *testing.T) {
+	t.Parallel()
 	r := Request{Binding: []byte(`{"ref":"req_A"}`), ResponseText: "Create PR, I'll merge it myself"}
 	if got := NativeAnswerNextStep(r); got != `[swarm] Recorded "Create PR, I'll merge it myself" for req_A. Forward it now: swarm_ask kind:"native_answer", ref:"req_A", decision:"manual_merge"` {
 		t.Fatalf("answer next = %s", got)
@@ -274,6 +281,7 @@ func wantBadRequest(t *testing.T, err error, msg string) {
 }
 
 func TestFinishNativeAnswer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	t.Run("auto_merge", func(t *testing.T) {
 		s, orch, ses, key, reqID := routedFinish(t, githubRemote, "Create PR, auto-merge when checks pass")
@@ -352,6 +360,7 @@ func TestFinishNativeAnswer(t *testing.T) {
 }
 
 func TestFinishBoardApprove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _, key, reqID := finishFixture(t, githubRemote, "")
 	req, _ := s.RequestByID(ctx, reqID)
@@ -393,6 +402,7 @@ func approvalResults(t *testing.T, s *Store, reqID string) (n int, merge string)
 }
 
 func TestResurfaceDeliversAgentlessFinishApproval(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, orch, ses, _, reqID := finishFixture(t, githubRemote, "")
 	req, _ := s.RequestByID(ctx, reqID)
@@ -435,6 +445,7 @@ func TestResurfaceDeliversAgentlessFinishApproval(t *testing.T) {
 // CHORE-18: the finish question tells the user when the tree was finished with
 // waived gates or forced statuses, so "accept" is never blind to them.
 func TestFinishPromptDisclosesWaiversAndOverrides(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ep := seedEpicWithTask(t, s)
 	plain := promptFor(t, s, KindAcceptEpic, ep.ID, gitOne)
@@ -484,6 +495,7 @@ func finishOptionsFixture(t *testing.T, opts []FinishOption) (*Store, string, er
 }
 
 func TestIntegratedStoresFinishOptionsInAcceptBinding(t *testing.T) {
+	t.Parallel()
 	want := []FinishOption{{Label: "Squash-merge PR", Description: "Push, open PR"}, {Label: "Keep branch"}}
 	s, key, err := finishOptionsFixture(t, want)
 	if err != nil {
@@ -503,6 +515,7 @@ func TestIntegratedStoresFinishOptionsInAcceptBinding(t *testing.T) {
 }
 
 func TestIntegratedWithoutFinishOptionsLeavesBindingUnchanged(t *testing.T) {
+	t.Parallel()
 	s, key, err := finishOptionsFixture(t, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -518,6 +531,7 @@ func TestIntegratedWithoutFinishOptionsLeavesBindingUnchanged(t *testing.T) {
 }
 
 func TestIntegratedRefusesInvalidFinishOptions(t *testing.T) {
+	t.Parallel()
 	const shape = "finish_options needs 1–4 options with unique labels of 1–80 characters."
 	five := []FinishOption{{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}}
 	for name, c := range map[string]struct {
@@ -543,6 +557,7 @@ func TestIntegratedRefusesInvalidFinishOptions(t *testing.T) {
 // A custom approval made on the board with no orchestrator routed still tells the orchestrator which
 // option the user picked once it binds.
 func TestResurfaceDeliversCustomChoiceToOrchestrator(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, orch, ses, _, reqID := finishFixture(t, githubRemote, "")
 	mustExec(t, s.DB, `UPDATE requests SET binding_json = json_set(binding_json, '$.finish_options', json(?)) WHERE id = ?`,
@@ -565,6 +580,7 @@ func TestResurfaceDeliversCustomChoiceToOrchestrator(t *testing.T) {
 // A waiver removed or an override cleared before finishing is still disclosed:
 // the count comes from the audit events, not the live item columns.
 func TestFinishPromptDisclosesRemovedWaiversAndClearedOverrides(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ep := seedEpicWithTask(t, s)
 	plain := promptFor(t, s, KindAcceptEpic, ep.ID, gitOne)
@@ -590,6 +606,7 @@ func TestFinishPromptDisclosesRemovedWaiversAndClearedOverrides(t *testing.T) {
 // A finish request that carries agent options only accepts one of them: auto/manual/local with no
 // choice would bypass the options the user was shown.
 func TestApproveRefusesMergeWithoutChoiceWhenOptionsExist(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _, _, reqID := finishFixture(t, githubRemote, "")
 	mustExec(t, s.DB, `UPDATE requests SET binding_json = json_set(binding_json, '$.finish_options', json(?)) WHERE id = ?`,
@@ -609,6 +626,7 @@ func TestApproveRefusesMergeWithoutChoiceWhenOptionsExist(t *testing.T) {
 // The count reads events the real Waive and Override paths wrote, so the payload shape
 // (empty reason = removal, one override event per forced move) stays pinned to the writers.
 func TestWaiverHistoryCountsRealWritePaths(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	ep := seedEpicWithTask(t, s)
@@ -643,6 +661,7 @@ func TestWaiverHistoryCountsRealWritePaths(t *testing.T) {
 }
 
 func TestRequestWireCarriesWaiverHistory(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, orch, _, key, reqID := finishFixture(t, githubRemote, "")
 	it, _ := s.Items.Get(ctx, key)
@@ -666,6 +685,7 @@ func TestRequestWireCarriesWaiverHistory(t *testing.T) {
 // CHORE-64 review: with no integrated checkpoint to read, the finish notification falls back to the
 // request prompt.
 func TestFinishNotificationFallsBackToRequestPrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ep := seedEpicWithTask(t, s)
 	openAcceptRowGit(t, s, "req_fallback", "accept_epic", ep.Key, gitOne)
@@ -676,6 +696,7 @@ func TestFinishNotificationFallsBackToRequestPrompt(t *testing.T) {
 
 // CHORE-64 review: a repo-less finish with the orchestrator's own options doesn't say "Not pushed."
 func TestFinishPromptNoReposWithAgentOptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	chore, err := s.Items.Create(ctx, items.CreateInput{Type: items.Chore, Title: "Clean caches"}, items.User("board"))

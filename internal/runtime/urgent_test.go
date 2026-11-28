@@ -10,6 +10,7 @@ import (
 // agent can send (question, answer, finding) ever is, and a control message
 // with another action is not either.
 func TestOnlyPauseAndHandoffControlMessagesAreUrgent(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		kind    MessageKind
 		payload string
@@ -35,6 +36,7 @@ func TestOnlyPauseAndHandoffControlMessagesAreUrgent(t *testing.T) {
 // The stored priority follows urgency: 0 for urgent, 1 for everything else,
 // whatever the caller asked for.
 func TestEnqueueStoresPriorityZeroOnlyForUrgentMessages(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Urgent", Intent: "feature", Kind: Fake, Model: "fake-1"})

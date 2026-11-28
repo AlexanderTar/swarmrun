@@ -18,6 +18,7 @@ import (
 // effects, while a different key against an in-flight operation is a 409
 // naming the active operation.
 func TestReplacementRequestReplay(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -78,6 +79,7 @@ func TestReplacementRequestReplay(t *testing.T) {
 // SWARM_SESSION identity (never pane name), predecessor credentials revoked
 // before the successor activates, and the canonical agent row untouched.
 func TestReplacementRecoverRoundTrip(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -161,6 +163,7 @@ func TestReplacementRecoverRoundTrip(t *testing.T) {
 // predecessor, the broken-predecessor warning rides along: inspect first,
 // never invent results.
 func TestRecoverSuccessorKickoffCarriesContinuityText(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -197,6 +200,7 @@ func TestRecoverSuccessorKickoffCarriesContinuityText(t *testing.T) {
 // invented checkpoint. (No manifest was saved here, so the broken
 // predecessor warning rides along too.)
 func TestHandoffSuccessorNamesLiveChildren(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -235,6 +239,7 @@ func TestHandoffSuccessorNamesLiveChildren(t *testing.T) {
 // when the predecessor saved (manifest recorded), the handoff successor
 // carries no broken-predecessor warning.
 func TestHandoffSuccessorWithManifestOmitsBrokenWarning(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -279,6 +284,7 @@ func TestHandoffSuccessorWithManifestOmitsBrokenWarning(t *testing.T) {
 // addition: a recovering reviewer's kickoff re-reads the review target and
 // the recorded verdict evidence before setting a verdict.
 func TestReviewerRecoverySuccessorCarriesVerdictReminder(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
@@ -320,6 +326,7 @@ func TestReviewerRecoverySuccessorCarriesVerdictReminder(t *testing.T) {
 // is left alone by Reconcile, and only resolves as crashed once the
 // operation is gone.
 func TestReconcileSkipsSessionUnderReplacement(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -376,6 +383,7 @@ func TestReconcileSkipsSessionUnderReplacement(t *testing.T) {
 // request key) and returns the agent unchanged; once the session settles,
 // the next resume executes the retry exactly once, delivering the note.
 func TestRetryDuringStoppingQueuesIntent(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -453,6 +461,7 @@ func TestRetryDuringStoppingQueuesIntent(t *testing.T) {
 // and keeps the agent row -- and no later resume may launch the successor
 // the cancelled operation was parking.
 func TestCancelWinsOverPendingLaunch(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -504,6 +513,7 @@ func TestCancelWinsOverPendingLaunch(t *testing.T) {
 // accepted into its canonical inbox (delivered to the successor), while the
 // same message to an operation-less dead agent is still refused.
 func TestSendHeldForAgentUnderOperation(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -569,6 +579,7 @@ func tokenStat(path string) (os.FileInfo, error) { return os.Stat(path) }
 // suffixed second agent), new session generation. An active orchestrator
 // still conflicts.
 func TestStartRecoversSameOrchestrator(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedEpicWithTask(t, s)

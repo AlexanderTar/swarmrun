@@ -14,6 +14,7 @@ import (
 // httpapi accessors T31 added to Store.
 
 func TestTmuxBinAndTmuxSocketReadTheStoreFields(t *testing.T) {
+	t.Parallel()
 	s := &Store{TmuxPath: "/usr/bin/tmux", TmuxSocketName: "swarm-test-1"}
 	if s.TmuxBin() != "/usr/bin/tmux" || s.TmuxSocket() != "swarm-test-1" {
 		t.Fatalf("TmuxBin/TmuxSocket = %q, %q", s.TmuxBin(), s.TmuxSocket())
@@ -21,6 +22,7 @@ func TestTmuxBinAndTmuxSocketReadTheStoreFields(t *testing.T) {
 }
 
 func TestDeliverAdvicePutsAnAdviceMessageInTheInbox(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	it, err := s.Items.Create(ctx, items.CreateInput{Type: items.Epic, Title: "E"}, items.User("board"))
@@ -49,6 +51,7 @@ func TestDeliverAdvicePutsAnAdviceMessageInTheInbox(t *testing.T) {
 }
 
 func TestOnWorktreeRetainedRaisesTheSeventeenFiveNotification(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	// RootItemID must name a real item: OnWorktreeRetained resolves it to

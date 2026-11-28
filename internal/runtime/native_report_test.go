@@ -18,6 +18,7 @@ func reportKind(t *testing.T, s *Store, ses string, kind AgentKind) {
 }
 
 func TestUnhookedNativeRequestReport(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			for _, tc := range []struct{ name, answer, decision, wantState, wantComment string }{
@@ -65,6 +66,7 @@ func TestUnhookedNativeRequestReport(t *testing.T) {
 }
 
 func TestUnhookedNativeReportRefusals(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			for _, tc := range []struct{ name, answer, decision string }{
@@ -110,6 +112,7 @@ func TestUnhookedNativeReportRefusals(t *testing.T) {
 }
 
 func TestUnhookedNativeChildApprovalReport(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			for _, tc := range []struct{ name, decision, answer, state, comment string }{
@@ -160,6 +163,7 @@ func TestUnhookedNativeChildApprovalReport(t *testing.T) {
 }
 
 func TestNativeReportCannotReplaceHookEvidence(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Claude, Agy, Codex} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, ses, req := seedApprovalWithNativePrompt(t)
@@ -183,6 +187,7 @@ func TestNativeReportCannotReplaceHookEvidence(t *testing.T) {
 }
 
 func TestUnhookedChildReportRejectsMismatchAndOtherOwner(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, _, _ := newStore(t)
@@ -220,6 +225,7 @@ func TestUnhookedChildReportRejectsMismatchAndOtherOwner(t *testing.T) {
 }
 
 func TestUnhookedNativeReportRejectsContradictoryComment(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, ses, req := seedApprovalWithNativePrompt(t)
@@ -254,6 +260,7 @@ func setProviderSessionIDForTest(t *testing.T, s *Store, ses, providerID string)
 // and the recorded evidence is observed, not agent_reported, with
 // answer_source muse_session_log.
 func TestMuseNativeAnswerObservedFromSessionLog(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	reportKind(t, s, ses, Muse)
 	setProviderSessionIDForTest(t, s, ses, "prov-1")
@@ -290,6 +297,7 @@ func TestMuseNativeAnswerObservedFromSessionLog(t *testing.T) {
 // picked the other option, so the forwarded decision is refused as a
 // mismatch, exactly like a hook-observed mismatch (matchDecisionEvidence).
 func TestMuseNativeAnswerObservedMismatchRefused(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	reportKind(t, s, ses, Muse)
 	setProviderSessionIDForTest(t, s, ses, "prov-2")
@@ -309,6 +317,7 @@ func TestMuseNativeAnswerObservedMismatchRefused(t *testing.T) {
 // false (no session-log match) still requires answer_text and records
 // agent_reported evidence, exactly as before this feature existed.
 func TestMuseNativeAnswerFallsBackToReportedWithoutLogMatch(t *testing.T) {
+	t.Parallel()
 	s, ses, req := seedApprovalWithNativePrompt(t)
 	reportKind(t, s, ses, Muse)
 	setProviderSessionIDForTest(t, s, ses, "prov-3")
@@ -338,6 +347,7 @@ func TestMuseNativeAnswerFallsBackToReportedWithoutLogMatch(t *testing.T) {
 // request-ref path the other TestMuseNativeAnswer* tests cover -- exercises
 // nativeAnswerForMsg's synthesized question row and its answer_source.
 func TestMuseNativeAnswerObservedChildApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, _, workerSes := worker(t, s)
 	orchSes := mustSessionID(t, s, orch.ID)
@@ -382,6 +392,7 @@ func TestMuseNativeAnswerObservedChildApproval(t *testing.T) {
 }
 
 func TestUnhookedChildReportRefusesPriorPlainAnswer(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		t.Run(string(kind), func(t *testing.T) {
 			s, _, _ := newStore(t)

@@ -59,6 +59,7 @@ func insertCheckpoint(t *testing.T, s *Store, sessionID, agentID, itemID, kind s
 }
 
 func TestTodosEpicTreeOrderAndStatusMapping(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ep := mkItem(t, s, items.Epic, "", "Auth")
 	storyB := mkItem(t, s, items.Story, ep.Key, "Story B")
@@ -93,6 +94,7 @@ func TestTodosEpicTreeOrderAndStatusMapping(t *testing.T) {
 }
 
 func TestTaskTodoStatusCoversEveryItemStatus(t *testing.T) {
+	t.Parallel()
 	for st, want := range map[items.Status]TodoStatus{
 		items.Done: TodoCompleted, items.InProgress: TodoInProgress, items.InReview: TodoInProgress,
 		items.AwaitingApproval: TodoInProgress, items.Draft: TodoPending, items.Ready: TodoPending,
@@ -105,6 +107,7 @@ func TestTaskTodoStatusCoversEveryItemStatus(t *testing.T) {
 }
 
 func TestTodosIntegrateInProgressOnceEveryTaskIsDone(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ep := seedEpicWithTwoTasks(t, s)
 	execSQL(t, s, `UPDATE items SET status = 'done' WHERE type = 'task'`)
@@ -115,6 +118,7 @@ func TestTodosIntegrateInProgressOnceEveryTaskIsDone(t *testing.T) {
 }
 
 func TestTodosChoreWithZeroTasks(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ch := seedTopLevelItem(t, s, items.Chore)
@@ -150,6 +154,7 @@ func TestTodosChoreWithZeroTasks(t *testing.T) {
 }
 
 func TestTodosChoreContextCompletesWithATask(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ch := seedTopLevelItem(t, s, items.Chore)
 	task := mkItem(t, s, items.Task, ch.Key, "Bump")
@@ -165,6 +170,7 @@ func TestTodosChoreContextCompletesWithATask(t *testing.T) {
 }
 
 func TestTodosFeatureSpikeUsesStoredReportsAndDaemonFacts(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	req, ses, _ := seedSectionApproval(t, s) // feature spike + spec with one open section request
 	spikeID := req.ItemID
@@ -200,6 +206,7 @@ func TestTodosFeatureSpikeUsesStoredReportsAndDaemonFacts(t *testing.T) {
 }
 
 func TestTodosDebugSpikeAndNoListCases(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, _, _, err := s.StartSpike(ctx, SpikeInput{Name: "Crash", Intent: "debug", Kind: Fake, Model: "fake-1"})
@@ -235,6 +242,7 @@ func TestTodosDebugSpikeAndNoListCases(t *testing.T) {
 }
 
 func TestProgressOf(t *testing.T) {
+	t.Parallel()
 	if ProgressOf(nil) != nil {
 		t.Fatal("empty list must give nil")
 	}

@@ -14,6 +14,7 @@ import (
 )
 
 func TestNativePromptNextStepDescribesVisibleReviewAndAgentReportedAnswers(t *testing.T) {
+	t.Parallel()
 	got := NativePromptNextStep("req_A", approveOptions, approvePair)
 	if !strings.HasPrefix(got, "Ask this now with your native question tool:") || strings.Contains(got, "print it exactly") {
 		t.Errorf("next step must be the ask instruction only: %s", got)
@@ -29,6 +30,7 @@ func TestNativePromptNextStepDescribesVisibleReviewAndAgentReportedAnswers(t *te
 }
 
 func TestRefTokenAndRefFromPrompt(t *testing.T) {
+	t.Parallel()
 	q := "Approve the plan (rev 1)?" + refToken("req_ABC123")
 	if !strings.HasSuffix(q, " ⟦swarm:req_ABC123⟧") {
 		t.Fatalf("refToken suffix = %q", q)
@@ -45,6 +47,7 @@ func TestRefTokenAndRefFromPrompt(t *testing.T) {
 // replacement for the old truncateWithToken cap: with no ref token to
 // preserve, a body over 1000 runes is simply capped at 1000, ending in "…".
 func TestCapRunesToOneThousand(t *testing.T) {
+	t.Parallel()
 	body := strings.Repeat("a", 2000)
 	got := capRunes(body, 1000)
 	if n := utf8.RuneCountInString(got); n > 1000 {
@@ -58,6 +61,7 @@ func TestCapRunesToOneThousand(t *testing.T) {
 // TestNormalizeQuestion is locked decision 2: trimmed, whitespace runs
 // collapsed to one space, so reflowed native-tool text still binds.
 func TestNormalizeQuestion(t *testing.T) {
+	t.Parallel()
 	got := NormalizeQuestion("  Approve  the\nplan   (rev 1)?  ")
 	if want := "Approve the plan (rev 1)?"; got != want {
 		t.Fatalf("NormalizeQuestion = %q, want %q", got, want)
@@ -68,6 +72,7 @@ func TestNormalizeQuestion(t *testing.T) {
 // folded, letters and digits only, so markdown reformatting and wrapping
 // never break the match.
 func TestNormForMatch(t *testing.T) {
+	t.Parallel()
 	a := NormForMatch("# Locked Decisions\n\n1. Foo-Bar!")
 	b := NormForMatch("locked decisions 1 foobar")
 	if a != b {
@@ -81,6 +86,7 @@ func TestNormForMatch(t *testing.T) {
 // printed the full summary in chat; the native question itself only needs
 // the summary's first line, capped to 200 runes.
 func TestApprovalSummaryHeadForHookedKindsIsFirstLineCappedAt200Runes(t *testing.T) {
+	t.Parallel()
 	multiline := "First line is the important part.\nSecond line should never appear."
 	for _, kind := range []AgentKind{Claude, Agy, Codex, Grok} {
 		got := approvalSummaryHead(multiline, kind)
@@ -104,6 +110,7 @@ func TestApprovalSummaryHeadForHookedKindsIsFirstLineCappedAt200Runes(t *testing
 // first NON-blank line, trimmed -- not an empty string, and not a line
 // carrying a stray \r or spaces.
 func TestApprovalSummaryHeadSkipsLeadingBlankLinesAndTrims(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, summary, want string
 	}{
@@ -126,6 +133,7 @@ func TestApprovalSummaryHeadSkipsLeadingBlankLinesAndTrims(t *testing.T) {
 // printed in chat -- their native question head runs longer (600 runes) and
 // is not restricted to the first line.
 func TestApprovalSummaryHeadForUnhookedKindsAllowsUpTo600Runes(t *testing.T) {
+	t.Parallel()
 	multiline := "First line.\nSecond line stays too, within the 600-rune budget."
 	for _, kind := range []AgentKind{Cursor, Muse} {
 		if got := approvalSummaryHead(multiline, kind); got != multiline {
@@ -148,6 +156,7 @@ func TestApprovalSummaryHeadForUnhookedKindsAllowsUpTo600Runes(t *testing.T) {
 // the paths, approve line and ref token survive completely, and the total
 // never exceeds 1000 runes.
 func TestBuildApprovalQuestionCapsAt1000RunesWithoutCuttingTail(t *testing.T) {
+	t.Parallel()
 	summary := strings.Repeat("word ", 200) // 1000 runes on its own
 	paths := "Spec: /repo/docs/specs/plan.md\nPlan: /repo/docs/plans/plan.md\n"
 	approveLine := "Approve the plan (rev 4)?\nWarnings:\n- Task t2 has no verify command."
@@ -170,6 +179,7 @@ func TestBuildApprovalQuestionCapsAt1000RunesWithoutCuttingTail(t *testing.T) {
 // entirely is not enough if paths themselves overflow, so the paths block
 // is dropped too (still shown losslessly via review_paths/chat).
 func TestBuildApprovalQuestionFallsBackWhenPathsAloneOverflow(t *testing.T) {
+	t.Parallel()
 	summary := "Ship the API."
 	paths := "Spec: /" + strings.Repeat("spec-path/", 150) + "spec.md\n" +
 		"Plan: /" + strings.Repeat("plan-path/", 150) + "plan.md\n"
@@ -190,6 +200,7 @@ func TestBuildApprovalQuestionFallsBackWhenPathsAloneOverflow(t *testing.T) {
 // intact, even though that now means cutting from the approve line's own
 // tail (the old truncateWithToken behaviour) rather than the summary.
 func TestBuildApprovalQuestionFallsBackWhenApproveLineAloneOverflows(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	b.WriteString("Approve the plan (rev 1)?\nWarnings:")
 	for i := 0; i < 50; i++ {
@@ -212,6 +223,7 @@ func TestBuildApprovalQuestionFallsBackWhenApproveLineAloneOverflows(t *testing.
 // which is the daemon's own fallback, never something the user typed, so it
 // must not be quoted back as "the user's text".
 func TestNativeAnswerNextStep(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		responseText string
@@ -251,6 +263,7 @@ func TestNativeAnswerNextStep(t *testing.T) {
 // prompt for each approval kind matches spec section 6, verbatim, with no
 // ref token or id (2026-09-28-approval-summary-enforced).
 func TestNativePromptForBuildsExactCopy(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Copy test", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -373,6 +386,7 @@ func TestNativePromptForBuildsExactCopy(t *testing.T) {
 }
 
 func TestNativePromptForMsg(t *testing.T) {
+	t.Parallel()
 	np := nativePromptForMsg("go-migration-agent", "may I drop table x?", "msg_ABC")
 	if np.Header != "go-migration-agent asks" {
 		t.Fatalf("header = %q", np.Header)
@@ -390,6 +404,7 @@ func TestNativePromptForMsg(t *testing.T) {
 }
 
 func TestNativePromptQuestionTruncatesToOneThousandRunes(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 1200)
 	np := nativePromptForMsg("child", long, "msg_XYZ")
 	if got := len([]rune(np.Question)); got > 1000 {
@@ -403,6 +418,7 @@ func TestNativePromptQuestionTruncatesToOneThousandRunes(t *testing.T) {
 // TestAskApprovalReturnsNativePrompt exercises the real Ask() path for
 // approve_section: the returned Request carries the NativePrompt.
 func TestAskApprovalReturnsNativePrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Spec", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -442,6 +458,7 @@ func TestAskApprovalReturnsNativePrompt(t *testing.T) {
 // the real s.Ask -> askApproval -> INSERT path against the actual migrated
 // schema.
 func TestAskApprovalAcceptsA1500CharacterSummary(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Long summary", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -469,6 +486,7 @@ func TestAskApprovalAcceptsA1500CharacterSummary(t *testing.T) {
 }
 
 func TestPlanApprovalCarriesFullReviewPaths(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, _ := approvedFeatureSpike(t, s)
@@ -535,6 +553,7 @@ func TestPlanApprovalCarriesFullReviewPaths(t *testing.T) {
 // capped to 200 runes -- the full summary is printed in chat by the asking
 // agent instead (a later hook task enforces that print, not this one).
 func TestNativePromptForPlanApprovalShowsOnlySummaryHeadForHookedAgent(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -567,6 +586,7 @@ func TestNativePromptForPlanApprovalShowsOnlySummaryHeadForHookedAgent(t *testin
 // askApproval call returned -- summary head, review paths and warnings all
 // included -- so the hook's question row still binds to the same ref.
 func TestStoredNativePromptRebuildIsByteIdenticalForPlanApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -609,6 +629,7 @@ func TestStoredNativePromptRebuildIsByteIdenticalForPlanApproval(t *testing.T) {
 // old TestStoredNativePromptRebuildAgentKindChangeBreaksTextBinding this
 // test replaces.)
 func TestFrozenNativeQuestionSurvivesStateChanges(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -655,6 +676,7 @@ func TestFrozenNativeQuestionSurvivesStateChanges(t *testing.T) {
 }
 
 func TestLegacyPlanApprovalReviewPathsAreAbsolute(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, specID, planID, planPath := approvedFeatureSpike(t, s)
@@ -681,6 +703,7 @@ func TestLegacyPlanApprovalReviewPathsAreAbsolute(t *testing.T) {
 }
 
 func TestPlanApprovalRequiresCurrentSpecApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
 	ctx := context.Background()
@@ -713,6 +736,7 @@ func TestPlanApprovalRequiresCurrentSpecApproval(t *testing.T) {
 }
 
 func TestSpecApprovalReplayRetainsExactSummary(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Replay summary", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -741,6 +765,7 @@ func TestSpecApprovalReplayRetainsExactSummary(t *testing.T) {
 // TestAskConfirmReposReturnsNativePrompt exercises the real Ask() path for
 // confirm_repos.
 func TestAskConfirmReposReturnsNativePrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	repoID := seedRepo(t, s, "endurio-chat")
@@ -771,6 +796,7 @@ func TestAskConfirmReposReturnsNativePrompt(t *testing.T) {
 // binds to the ref token its prompt carries, and an unbound prompt stores no
 // binding_json at all.
 func TestAskQuestionBindsARefFromTheirPrompt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Bind", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -808,6 +834,7 @@ func TestAskQuestionBindsARefFromTheirPrompt(t *testing.T) {
 // for_msg builds the child-approval prompt for an approval question
 // addressed to the caller, and refuses one that is not.
 func TestAskNativePromptForMsg(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, w, wSes := worker(t, s)
@@ -852,6 +879,7 @@ func TestAskNativePromptForMsg(t *testing.T) {
 // returns the stored native prompt without touching the print phase or
 // emitting a relay; a foreign or resolved request is refused.
 func TestAskNativePromptForOwnOpenRequest(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -923,6 +951,7 @@ func TestAskNativePromptForOwnOpenRequest(t *testing.T) {
 // currently shows, so ObservedAnswer's session-log scan can match Muse's
 // own logged question by text instead of a ref token.
 func TestQuestionTextForRef(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
@@ -962,6 +991,7 @@ func TestQuestionTextForRef(t *testing.T) {
 // BindNativeQuestion's text-match binding, the old-token fallback, the
 // newest-wins tie-break, and a child-approval message match.
 func TestBindNativeQuestion(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Bind", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1073,6 +1103,7 @@ func spawnSecondChild(t *testing.T, s *Store, name string, parent Agent) (Agent,
 // cross-bind -- the observed native question's header ("<child> asks")
 // picks out the right one.
 func TestBindNativeQuestionHeaderDisambiguatesIdenticalChildBodies(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, childA, childASes := worker(t, s)
@@ -1112,6 +1143,7 @@ func TestBindNativeQuestionHeaderDisambiguatesIdenticalChildBodies(t *testing.T)
 // plain question's header, whatever that happens to be), must never bind to
 // a child's open approval merely because the question text coincides.
 func TestBindNativeQuestionHeaderPreventsPlainQuestionCrossBindingToChildApproval(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, child, childSes := worker(t, s)

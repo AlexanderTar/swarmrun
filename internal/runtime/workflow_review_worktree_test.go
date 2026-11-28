@@ -16,6 +16,7 @@ import (
 // been removed, and its reviewer's brief named the missing path. Start must
 // refuse a worktree that is no longer on disk.
 func TestStartWorkflowRefusesRemovedWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))
@@ -42,6 +43,7 @@ func TestStartWorkflowRefusesRemovedWorktree(t *testing.T) {
 // tree was reclaimed in between, the retried reviewer's brief must name a tree
 // that exists (a fresh one at the same sha), not the removed path.
 func TestReviewRetryNeverNamesRemovedWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
@@ -108,6 +110,7 @@ func TestReviewRetryNeverNamesRemovedWorktree(t *testing.T) {
 // (escalating to the orchestrator) instead of erroring the advance forever or
 // briefing the dead path.
 func TestStoryReviewSpawnFailsRunOnRemovedWorktree(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, _ := newStore(t)
 	orch, _ := seedWorkflowTask(t, s, buildReviewSpec(t))

@@ -3,6 +3,7 @@ package runtime
 import "testing"
 
 func TestPlaceholderTitle(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, request, want string
 	}{
@@ -32,6 +33,7 @@ func strRepeat(s string, n int) string {
 }
 
 func TestPlaceholderAgentName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, title, want string
 	}{

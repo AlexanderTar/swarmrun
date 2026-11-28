@@ -74,6 +74,7 @@ func mergeRow(t *testing.T, s *Store, repo string) (state, checks, sha string) {
 }
 
 func TestWatchMergesChecksFailedRelaysOncePerTransition(t *testing.T) {
+	t.Parallel()
 	s, orch, key := watchFixture(t)
 	failing := map[string]execx.Result{prView(prURL): {Out: ghPRJSON("OPEN", rollupFailing)}}
 	tick(t, s, failing)
@@ -104,6 +105,7 @@ func TestWatchMergesChecksFailedRelaysOncePerTransition(t *testing.T) {
 }
 
 func TestWatchMergesMergedMovesRootToDone(t *testing.T) {
+	t.Parallel()
 	s, _, key := watchFixture(t)
 	tick(t, s, map[string]execx.Result{prView(prURL): {Out: ghPRJSON("MERGED", `[]`)}})
 	if state, _, sha := mergeRow(t, s, "proj"); state != "merged" || sha != "def456" {
@@ -118,6 +120,7 @@ func TestWatchMergesMergedMovesRootToDone(t *testing.T) {
 }
 
 func TestWatchMergesMergedOneOfTwoStaysInReview(t *testing.T) {
+	t.Parallel()
 	s, orch, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	ctx := context.Background()
 	mustExec(t, s.DB, `INSERT INTO repos (id, name, path, remote_url, remote_owner, default_branch, source, created_at, updated_at)
@@ -142,6 +145,7 @@ func TestWatchMergesMergedOneOfTwoStaysInReview(t *testing.T) {
 }
 
 func TestWatchMergesClosedRelaysAndReopensWork(t *testing.T) {
+	t.Parallel()
 	s, orch, key := watchFixture(t)
 	ctx := context.Background()
 	tick(t, s, map[string]execx.Result{prView(prURL): {Out: ghPRJSON("CLOSED", `[]`)}})
@@ -177,6 +181,7 @@ func TestWatchMergesClosedRelaysAndReopensWork(t *testing.T) {
 }
 
 func TestWatchMergesGHErrorLeavesRowAndLogs(t *testing.T) {
+	t.Parallel()
 	s, _, _ := watchFixture(t)
 	var logged []string
 	s.Log = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
@@ -191,6 +196,7 @@ func TestWatchMergesGHErrorLeavesRowAndLogs(t *testing.T) {
 }
 
 func TestWatchMergesSkipsRootNotInReview(t *testing.T) {
+	t.Parallel()
 	s, _, key := watchFixture(t)
 	mustExec(t, s.DB, `UPDATE items SET status = 'in_progress' WHERE key = ?`, key)
 	if f := tick(t, s, nil); len(f.Calls()) != 0 {

@@ -42,6 +42,7 @@ func deliverFinalNoteNudges(t *testing.T, s *Store, agentID string) {
 }
 
 func TestFinalNoteNudgeBacksOffAndSendsOneAttention(t *testing.T) {
+	t.Parallel()
 	s, _, at, orch, _, key := doneRootOrchestrator(t)
 	ctx := context.Background()
 
@@ -114,6 +115,7 @@ func TestFinalNoteNudgeBacksOffAndSendsOneAttention(t *testing.T) {
 
 // A busy orchestrator on a Done root is still working, not waiting: no nudge.
 func TestFinalNoteNudgeSkipsBusyOrchestrators(t *testing.T) {
+	t.Parallel()
 	s, tm, at, orch, ses, _ := doneRootOrchestrator(t)
 	showPane(tm, ses.TmuxName, paneBusyFooter)
 	s.ToolStarted(ses.ID)
@@ -127,6 +129,7 @@ func TestFinalNoteNudgeSkipsBusyOrchestrators(t *testing.T) {
 // Once the orchestrator writes its own completed, the grace + idle path owns
 // it: no more nudges.
 func TestFinalNoteNudgeStopsAfterOwnCompleted(t *testing.T) {
+	t.Parallel()
 	s, _, at, orch, ses, _ := doneRootOrchestrator(t)
 	ctx := context.Background()
 	at.Advance(5 * time.Minute)

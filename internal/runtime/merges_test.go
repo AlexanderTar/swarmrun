@@ -79,6 +79,7 @@ func finishPR(s *Store, ses string) (CheckpointResult, error) {
 }
 
 func TestRollupChecks(t *testing.T) {
+	t.Parallel()
 	type e = struct{ name, status, conclusion, context, state string }
 	mk := func(es ...e) ghPR {
 		var p ghPR
@@ -116,6 +117,7 @@ func TestRollupChecks(t *testing.T) {
 }
 
 func TestFinishingHappyPROpenRowStaysInReview(t *testing.T) {
+	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghOpenArmed}})
 	res, err := finishPR(s, ses)
@@ -140,6 +142,7 @@ func TestFinishingHappyPROpenRowStaysInReview(t *testing.T) {
 }
 
 func TestFinishingPRAlreadyMergedIsDone(t *testing.T) {
+	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghMerged}})
 	if _, err := finishPR(s, ses); err != nil {
@@ -158,6 +161,7 @@ func TestFinishingPRAlreadyMergedIsDone(t *testing.T) {
 }
 
 func TestFinishingLocalMerge(t *testing.T) {
+	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "", "local")
 	fakeGH(s, map[string]execx.Result{
 		"git -C /tmp/proj merge-base --is-ancestor 3f9c2ab0000 d00d": {},
@@ -177,6 +181,7 @@ func TestFinishingLocalMerge(t *testing.T) {
 }
 
 func TestFinishingRefusals(t *testing.T) {
+	t.Parallel()
 	gh := "https://github.com/o/proj.git"
 	prs := func(url string) CheckpointInput {
 		return CheckpointInput{Kind: Finishing, Summary: "s", PRs: []FinishPR{{Repo: "proj", URL: url}}}
@@ -269,6 +274,7 @@ func TestFinishingRefusals(t *testing.T) {
 
 // Every Nothing-to-finish refusal names the cause and the remedy.
 func TestNothingToFinishSaysWhy(t *testing.T) {
+	t.Parallel()
 	t.Run("no approval", func(t *testing.T) {
 		s, _, ses, _, _ := finishFixture(t, "https://github.com/o/proj.git", "")
 		_, err := finishPR(s, ses)
@@ -327,6 +333,7 @@ func TestNothingToFinishSaysWhy(t *testing.T) {
 }
 
 func TestFinishingRepeatRefused(t *testing.T) {
+	t.Parallel()
 	s, _, ses, _, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghOpenArmed}})
 	if _, err := finishPR(s, ses); err != nil {
@@ -342,6 +349,7 @@ func TestFinishingRepeatRefused(t *testing.T) {
 }
 
 func TestPrsMergedRefusedOnOtherKinds(t *testing.T) {
+	t.Parallel()
 	s, _, ses, _, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	_, err := s.WriteCheckpoint(context.Background(), ses, CheckpointInput{Kind: Progress, Summary: "s",
 		PRs: []FinishPR{{Repo: "proj", URL: prURL}}})
@@ -351,6 +359,7 @@ func TestPrsMergedRefusedOnOtherKinds(t *testing.T) {
 }
 
 func TestMergesAndMergeProgress(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	id := mustItemID(t, s, key)
@@ -402,6 +411,7 @@ func finishCustom(s *Store, ses string, in CheckpointInput) (CheckpointResult, e
 }
 
 func TestFinishingCustomPRPlusKeptWaitsForPRThenDone(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghOpenUnarmed}}) // no auto-merge needed under custom
 	res, err := finishCustom(s, ses, CheckpointInput{PRs: []FinishPR{{Repo: "proj", URL: prURL}},
@@ -424,6 +434,7 @@ func TestFinishingCustomPRPlusKeptWaitsForPRThenDone(t *testing.T) {
 }
 
 func TestFinishingCustomKeptOnlyIsDone(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	if _, err := finishCustom(s, ses, CheckpointInput{Kept: []KeptRepo{
 		{Repo: "proj", Note: "branch stays for review"}, {Repo: "docs", Note: "same"}}}); err != nil {
@@ -435,6 +446,7 @@ func TestFinishingCustomKeptOnlyIsDone(t *testing.T) {
 }
 
 func TestFinishingCustomRecordsLocalMergeWithoutVerifying(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	fakeGH(s, map[string]execx.Result{}) // any git/gh call would fail the fake
 	// proj has a GitHub remote, yet "pushed straight to main" is reported under merged
@@ -448,6 +460,7 @@ func TestFinishingCustomRecordsLocalMergeWithoutVerifying(t *testing.T) {
 }
 
 func TestFinishingCustomRefusals(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		in  CheckpointInput
 		msg string
@@ -478,6 +491,7 @@ func TestFinishingCustomRefusals(t *testing.T) {
 }
 
 func TestFinishingKeptRefusedWithoutCustomMerge(t *testing.T) {
+	t.Parallel()
 	s, _, ses, _, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	if _, err := finishCustom(s, ses, CheckpointInput{Kept: []KeptRepo{{Repo: "proj", Note: "a"}}}); err == nil ||
 		err.Error() != "kept is only valid when the user chose one of your finish options." {
@@ -486,6 +500,7 @@ func TestFinishingKeptRefusedWithoutCustomMerge(t *testing.T) {
 }
 
 func TestMergesReturnsKeptNote(t *testing.T) {
+	t.Parallel()
 	s, ses, key := customFinishFixture(t)
 	if _, err := finishCustom(s, ses, CheckpointInput{Kept: []KeptRepo{
 		{Repo: "proj", Note: "branch stays for review"}, {Repo: "docs", Note: "same"}}}); err != nil {
@@ -524,6 +539,7 @@ func chore19Fixture(t *testing.T) (s *Store, ses, key string) {
 }
 
 func TestFinishingResolvesIntegratedReposByID(t *testing.T) {
+	t.Parallel()
 	for name, in := range map[string]CheckpointInput{
 		"keyed by id": {PRs: []FinishPR{{Repo: "repo_proj", URL: prURL}},
 			Merged: []FinishMerged{{Repo: "repo_web", SHA: "d00d"}},
@@ -552,6 +568,7 @@ func TestFinishingResolvesIntegratedReposByID(t *testing.T) {
 }
 
 func TestFinishingRefusesARepoNamedTwiceBySpelling(t *testing.T) {
+	t.Parallel()
 	s, ses, _ := chore19Fixture(t)
 	_, err := finishCustom(s, ses, CheckpointInput{Kept: []KeptRepo{{Repo: "repo_proj", Note: "a"}, {Repo: "proj", Note: "b"},
 		{Repo: "docs", Note: "c"}, {Repo: "web", Note: "d"}, {Repo: "api", Note: "e"}}})
@@ -561,6 +578,7 @@ func TestFinishingRefusesARepoNamedTwiceBySpelling(t *testing.T) {
 }
 
 func TestFinishReposResolveIDsToCatalogNames(t *testing.T) {
+	t.Parallel()
 	s, _, key := chore19Fixture(t)
 	repos, err := s.finishReposTx(context.Background(), s.DB, mustItemID(t, s, key), []GitRef{
 		{Repo: "repo_web"}, {Repo: "docs"}, {Repo: "web"}, {Repo: "nope"}})
@@ -578,6 +596,7 @@ func TestFinishReposResolveIDsToCatalogNames(t *testing.T) {
 
 // A repo transferred on GitHub keeps its old owner in the catalog; gh resolves the old name to the new one.
 func TestFinishingAcceptsAPRInATransferredRepo(t *testing.T) {
+	t.Parallel()
 	const moved = "https://github.com/NewOrg/proj/pull/412"
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	fakeGH(s, map[string]execx.Result{
@@ -594,6 +613,7 @@ func TestFinishingAcceptsAPRInATransferredRepo(t *testing.T) {
 }
 
 func TestFinishingRefusesAForeignOwnerEvenAfterATransfer(t *testing.T) {
+	t.Parallel()
 	for name, gh := range map[string]execx.Result{
 		"other canonical owner": {Out: `{"nameWithOwner":"NewOrg/proj"}`},
 		"gh fails":              {Err: errors.New("exit status 1: not found")},
@@ -614,6 +634,7 @@ func TestFinishingRefusesAForeignOwnerEvenAfterATransfer(t *testing.T) {
 // TASK-457: a blocked checkpoint after the user approved finishing must not cost a
 // second approval, whether progress resolves the block first or finishing does.
 func TestFinishingSurvivesBlockedCheckpoint(t *testing.T) {
+	t.Parallel()
 	for _, resolve := range []bool{true, false} {
 		s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 		fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghOpenArmed}})
@@ -643,6 +664,7 @@ func TestFinishingSurvivesBlockedCheckpoint(t *testing.T) {
 // TASK-457: what does still cost the approval — a newer integration or a change request,
 // even across a blocked checkpoint.
 func TestFinishingApprovalInvalidated(t *testing.T) {
+	t.Parallel()
 	wants := map[string]string{
 		"newer integrated":  "Nothing to finish: CHORE-1 has no approved finish request for its latest integration. " + finishRefusalRemedy,
 		"changes requested": "Nothing to finish: CHORE-1's finish approval was changes requested. " + finishRefusalRemedy,
@@ -682,6 +704,7 @@ func respellIntegrated(t *testing.T, s *Store, key, git string) {
 
 // Orchestrators usually write integrated refs by catalog id; item_merges stores the name.
 func TestFinishingIDSpelledRefsReachDone(t *testing.T) {
+	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	respellIntegrated(t, s, key, `[{"repo":"repo_proj","branch":"swarm/chore-1","sha":"3f9c2ab0000"}]`)
 	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghMerged}})
@@ -696,6 +719,7 @@ func TestFinishingIDSpelledRefsReachDone(t *testing.T) {
 
 // One repo spelled by id and by name is one repo to merge.
 func TestMixedSpellingCountsOneRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	respellIntegrated(t, s, key, `[{"repo":"repo_proj","branch":"swarm/chore-1","sha":"3f9c2ab0000"},
@@ -713,6 +737,7 @@ func TestMixedSpellingCountsOneRepo(t *testing.T) {
 }
 
 func TestCompletedRefusedAfterApprovedFinish(t *testing.T) {
+	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
 	ctx := context.Background()
 	_, err := s.WriteCheckpoint(ctx, ses, CheckpointInput{Kind: CompletedCkp, Summary: "done"})
@@ -771,6 +796,7 @@ func rootWithApprovedFinish(t *testing.T, typ items.Type, finish bool) (s *Store
 // Between a recorded finishing and the root reaching Done, a bug with no
 // debug_report and an epic with no plan must accept the orchestrator's completed.
 func TestCompletedAcceptedAfterRecordedFinishWithoutArtifact(t *testing.T) {
+	t.Parallel()
 	const finishingRefusal = "The user approved the finish. Write a `finishing` checkpoint (prs, merged or kept), not `completed`."
 	for _, typ := range []items.Type{items.Bug, items.Epic} {
 		t.Run(string(typ), func(t *testing.T) {
@@ -793,6 +819,7 @@ func TestCompletedAcceptedAfterRecordedFinishWithoutArtifact(t *testing.T) {
 
 // The same window: the orchestrator's own open question does not block completed.
 func TestCompletedAcceptedAfterRecordedFinishWithOpenQuestion(t *testing.T) {
+	t.Parallel()
 	s, ses, _ := rootWithApprovedFinish(t, items.Bug, true)
 	ctx := context.Background()
 	var agentID, itemID string
@@ -834,6 +861,7 @@ func approveGitless(t *testing.T, s *Store, key, merge string) {
 }
 
 func TestGitlessChoreIntegratedOpensAcceptFix(t *testing.T) {
+	t.Parallel()
 	s, _, key, err := gitlessFixture(t, "chore")
 	if err != nil {
 		t.Fatal(err)
@@ -863,6 +891,7 @@ func TestGitlessChoreIntegratedOpensAcceptFix(t *testing.T) {
 // CHORE-64: work that changed no repo has no PR or merge to offer, so the orchestrator must say how
 // to finish it; the daemon's fixed PR question would be wrong.
 func TestGitlessIntegratedNeedsFinishOptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Tidy notes", Intent: "chore", Kind: Fake, Model: "fake-1"})
@@ -881,6 +910,7 @@ func TestGitlessIntegratedNeedsFinishOptions(t *testing.T) {
 }
 
 func TestGitlessChoreFinishingClosesIt(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		merge string
 		in    CheckpointInput
@@ -918,6 +948,7 @@ func TestGitlessChoreFinishingClosesIt(t *testing.T) {
 
 // CHORE-64: an epic or bug can finish without changing a repo too, on the orchestrator's own options.
 func TestGitlessIntegratedAllowedForEpicAndBug(t *testing.T) {
+	t.Parallel()
 	for _, typ := range []items.Type{items.Epic, items.Bug} {
 		s, _, _ := newStore(t)
 		ctx := context.Background()
@@ -945,6 +976,7 @@ func TestGitlessIntegratedAllowedForEpicAndBug(t *testing.T) {
 }
 
 func TestGitlessIntegratedRefusedForSpike(t *testing.T) {
+	t.Parallel()
 	if _, _, _, err := gitlessFixture(t, "feature"); err == nil || !strings.Contains(err.Error(), "needs git and verification") {
 		t.Fatalf("err = %v", err)
 	}
@@ -964,6 +996,7 @@ func chore33Fixture(t *testing.T) (s *Store, ses, key string) {
 }
 
 func TestFinishingResolvesIntegratedReposByPath(t *testing.T) {
+	t.Parallel()
 	for name, kept := range map[string][]KeptRepo{
 		"keyed by path":                {{Repo: "/tmp/proj", Note: "kept"}, {Repo: "/tmp/docs/", Note: "kept"}},
 		"keyed by id":                  {{Repo: "repo_proj", Note: "kept"}, {Repo: "repo_docs", Note: "kept"}},
@@ -983,6 +1016,7 @@ func TestFinishingResolvesIntegratedReposByPath(t *testing.T) {
 }
 
 func TestCheckLanded(t *testing.T) {
+	t.Parallel()
 	const gitJSON = `[{"repo":"proj","branch":"swarm/chore-1","sha":"3f9c2ab0000"}]`
 	anc := func(ref string) string { return "git -C /tmp/proj merge-base --is-ancestor 3f9c2ab0000 " + ref }
 	notAnc := execx.Result{Err: errors.New("git: exit status 1: ")}

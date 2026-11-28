@@ -49,6 +49,7 @@ func driveChangesRequested(t *testing.T, s *Store, orch Agent, taskKey string, m
 }
 
 func TestEngineClampsWhenOwnerLowToken(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
 	mustExec(t, s.DB, `UPDATE agents SET low_token = 1 WHERE id = ?`, orch.ID)
@@ -59,6 +60,7 @@ func TestEngineClampsWhenOwnerLowToken(t *testing.T) {
 }
 
 func TestEngineClampsOnMidFlightToggle(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
 	esc, rounds := driveChangesRequested(t, s, orch, taskKey, 3, func(round int) {
@@ -73,6 +75,7 @@ func TestEngineClampsOnMidFlightToggle(t *testing.T) {
 }
 
 func TestEngineUnclampedWhenOff(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
 	esc, rounds := driveChangesRequested(t, s, orch, taskKey, 3, nil)
@@ -82,6 +85,7 @@ func TestEngineUnclampedWhenOff(t *testing.T) {
 }
 
 func TestLowTokenRootIntegrationListsOneFinalReviewer(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, workflow.Spec{
@@ -102,6 +106,7 @@ func TestLowTokenRootIntegrationListsOneFinalReviewer(t *testing.T) {
 }
 
 func TestRunSpecIsClampedForOwner(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))

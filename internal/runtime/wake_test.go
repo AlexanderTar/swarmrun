@@ -18,6 +18,7 @@ import (
 // A real tmux failure to list panes must surface, not be treated as "no
 // candidate has a pane."
 func TestWakeDuePropagatesAPanesError(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	at := tm.clk
 	ctx := context.Background()
@@ -41,6 +42,7 @@ func priorityFor(kind MessageKind) int {
 }
 
 func TestNativeWakeSkipsThePaste(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -69,6 +71,7 @@ func TestNativeWakeSkipsThePaste(t *testing.T) {
 // building the WakeTarget, the same way startSession resolves it for
 // launch/resume.
 func TestNativeWakeResolvesAgyLaunchModel(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	s.Adapters[Agy] = fa
@@ -101,6 +104,7 @@ func TestNativeWakeResolvesAgyLaunchModel(t *testing.T) {
 // TestWakeOnQuotaResetResolvesAgyLaunchModel mirrors
 // TestNativeWakeResolvesAgyLaunchModel for the quota-reset wake path.
 func TestWakeOnQuotaResetResolvesAgyLaunchModel(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	s.Adapters[Agy] = fa
@@ -148,6 +152,7 @@ func TestWakeOnQuotaResetResolvesAgyLaunchModel(t *testing.T) {
 // fails live with "No active session found matching ”"), so the quota-reset
 // path must forward it exactly like WakeDue's wakeCandidates already does.
 func TestWakeOnQuotaResetResolvesCodexProviderSessionID(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	s.Adapters[Codex] = fa
@@ -191,6 +196,7 @@ func TestWakeOnQuotaResetResolvesCodexProviderSessionID(t *testing.T) {
 // anti-spam rationale for deferring progress never held in practice, so
 // every relay checkpoint now wakes immediately, same as completed/failed/etc.
 func TestProgressCheckpointWakesImmediately(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -228,6 +234,7 @@ func TestProgressCheckpointWakesImmediately(t *testing.T) {
 // woken natively. A message newer than the last wake is a new batch and must
 // get its own native attempt.
 func TestNativeWakeIsRetriedForEachNewMessageBatch(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -269,6 +276,7 @@ func TestNativeWakeIsRetriedForEachNewMessageBatch(t *testing.T) {
 
 // I11: a native wake that is not followed by a sync falls back to the paste.
 func TestNativeWakeWithoutASyncFallsBackToThePaste(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -289,6 +297,7 @@ func TestNativeWakeWithoutASyncFallsBackToThePaste(t *testing.T) {
 }
 
 func TestIdlePasteNeedsAllThreeConditions(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		command string
@@ -324,6 +333,7 @@ func TestIdlePasteNeedsAllThreeConditions(t *testing.T) {
 
 // §11.3: 20 s for a normal message, 5 s for a control message.
 func TestPasteDelays(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		kind  MessageKind
 		after time.Duration
@@ -355,6 +365,7 @@ func TestPasteDelays(t *testing.T) {
 // §11.3: recent hook/sync activity suppresses the paste even once the message
 // is old enough — the agent is visibly still working.
 func TestRecentActivitySuppressesThePaste(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -376,6 +387,7 @@ func TestRecentActivitySuppressesThePaste(t *testing.T) {
 }
 
 func TestAtMostOneWakeEveryFiveSeconds(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -395,6 +407,7 @@ func TestAtMostOneWakeEveryFiveSeconds(t *testing.T) {
 // §11.3: once a pending immediate message is five minutes old (11 x 31 s = 341 s
 // here) the user is told, regardless of how many paste attempts were made.
 func TestUndeliverableAfterFiveMinutesUnsynced(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -426,6 +439,7 @@ func TestUndeliverableAfterFiveMinutesUnsynced(t *testing.T) {
 // wakes immediately (see TestProgressCheckpointWakesImmediately) -- digest
 // is the kind that's actually still deferred, so this test now covers that.
 func TestDeferredMessagesNeverWake(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -446,6 +460,7 @@ func TestDeferredMessagesNeverWake(t *testing.T) {
 // WakeLoop just wraps WakeDue in a ticker and stops on cancel; this only
 // exercises that wiring, not the wake order itself (covered above).
 func TestWakeLoopStopsOnContextCancel(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	panes(tm)
 	// See the matching comment on TestReconcileLoopStopsOnContextCancel: one
@@ -471,6 +486,7 @@ func TestWakeLoopStopsOnContextCancel(t *testing.T) {
 
 // The claude bridge: PublishWake reaches exactly the one subscribed session.
 func TestPublishWakeReachesOnlyItsOwnSession(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	mine, stopMine := s.SubscribeWake("ses_1")
@@ -501,6 +517,7 @@ func TestPublishWakeReachesOnlyItsOwnSession(t *testing.T) {
 }
 
 func TestWakeOnQuotaReset(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	at := tm.clk
 	ctx := context.Background()
@@ -543,6 +560,7 @@ func TestWakeOnQuotaReset(t *testing.T) {
 // wake behind a stuck-paste bug (2026-09-25 22:27Z, go-migration-agent-debug)
 // until the daemon was already hours into logging nothing useful about it.
 func TestWakeOnQuotaResetLogsSkipWhenPaneNotIdle(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Busy", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -578,6 +596,7 @@ func TestWakeOnQuotaResetLogsSkipWhenPaneNotIdle(t *testing.T) {
 // `err == nil && ok` guard just skipped straight past it), which would hide
 // a real tmux problem the same way the non-idle skip hid the stuck pane.
 func TestWakeOnQuotaResetLogsCaptureFailure(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "CaptureErr", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -610,6 +629,7 @@ func TestWakeOnQuotaResetLogsCaptureFailure(t *testing.T) {
 // up to ~60 near-identical lines for one stuck session. Only the first skip
 // for a given (session, cutoff) pair should log.
 func TestWakeOnQuotaResetThrottlesSkipLogToOncePerSessionPerCutoff(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "BusyRepeat", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -649,6 +669,7 @@ func TestWakeOnQuotaResetThrottlesSkipLogToOncePerSessionPerCutoff(t *testing.T)
 // already created for this cutoff must not be recreated while the session
 // still hasn't woken.
 func TestWakeOnQuotaResetDoesNotDuplicateRelayAcrossTicks(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "BusyHidden", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -688,6 +709,7 @@ func TestWakeOnQuotaResetDoesNotDuplicateRelayAcrossTicks(t *testing.T) {
 }
 
 func TestPasteRetryIntervalEnforced(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -728,6 +750,7 @@ func TestPasteRetryIntervalEnforced(t *testing.T) {
 }
 
 func TestWakeBackoffIsExponentialWithFiveMinuteCap(t *testing.T) {
+	t.Parallel()
 	cases := map[int]time.Duration{
 		0: 5 * time.Second, 1: 10 * time.Second, 2: 20 * time.Second,
 		3: 40 * time.Second, 4: 80 * time.Second, 5: 160 * time.Second,
@@ -742,6 +765,7 @@ func TestWakeBackoffIsExponentialWithFiveMinuteCap(t *testing.T) {
 }
 
 func TestWakeFailureBackoffGatesAndResets(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -832,6 +856,7 @@ func (c *captureFailTmux) Capture(ctx context.Context, name string, lines int) (
 // pass while B is idle with pending, so B is still pasted and WakeDue still
 // returns nil, with A's failure counted under exponential backoff.
 func TestWakeDueIsolatesPerSessionPasteErrors(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -866,6 +891,7 @@ func TestWakeDueIsolatesPerSessionPasteErrors(t *testing.T) {
 }
 
 func TestUndeliverableNotificationOnlyFiresOncePerBatch(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -900,6 +926,7 @@ func TestUndeliverableNotificationOnlyFiresOncePerBatch(t *testing.T) {
 // the agent had already synced, so agents that read but never acked were
 // reported as "hasn't picked up N message(s)" (four false alerts that day).
 func TestReadButUnackedMessageIsNeverUndeliverable(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -927,6 +954,7 @@ func TestReadButUnackedMessageIsNeverUndeliverable(t *testing.T) {
 // The alert is derived from the database: a pending immediate message older
 // than undeliverableAfter on a live session. Not from paste-attempt counts.
 func TestUndeliverableFiresAtFiveMinutesOfPendingNotBefore(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -963,6 +991,7 @@ func TestUndeliverableFiresAtFiveMinutesOfPendingNotBefore(t *testing.T) {
 // Losing the in-memory paste counters (a daemon restart) must not change the
 // alert: it lives in the database.
 func TestUndeliverableSurvivesLosingTheAttemptCounters(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -987,6 +1016,7 @@ func TestUndeliverableSurvivesLosingTheAttemptCounters(t *testing.T) {
 // Failed paste attempts on message 1 must not carry into message 2: the second
 // batch alerts only once its own oldest pending message is five minutes old.
 func TestUndeliverableSecondBatchStartsItsOwnClock(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -1018,6 +1048,7 @@ func TestUndeliverableSecondBatchStartsItsOwnClock(t *testing.T) {
 // every ~20 s. Later re-pastes of the same batch back off further
 // (TestSameBatchRepasteBacksOffExponentially).
 func TestNoRepasteWithinTheCooldownUnlessAMessageIsNewer(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -1060,6 +1091,7 @@ func TestNoRepasteWithinTheCooldownUnlessAMessageIsNewer(t *testing.T) {
 // as a stale prompt later. Re-pastes of the same batch back off
 // exponentially (30 s, 60 s, 120 s, ... capped); a newer message resets it.
 func TestSameBatchRepasteBacksOffExponentially(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -1091,6 +1123,7 @@ func TestSameBatchRepasteBacksOffExponentially(t *testing.T) {
 }
 
 func TestTryPasteReceivesTheSameRichNoticeAsNativeWake(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -1123,6 +1156,7 @@ func TestTryPasteReceivesTheSameRichNoticeAsNativeWake(t *testing.T) {
 // WakeDue attempts neither native wake nor paste, and the message stays pending
 // for the quota-reset flush.
 func TestWakeDueSkipsExhaustedKind(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true // would succeed if attempted: last_wake_at proves it was not
 	ctx := context.Background()
@@ -1152,6 +1186,7 @@ func TestWakeDueSkipsExhaustedKind(t *testing.T) {
 // On quota reset, each agent's held rows flush as exactly one digest before the
 // wake, and the rows are deleted.
 func TestWakeOnQuotaResetFlushesOneDigest(t *testing.T) {
+	t.Parallel()
 	s, _, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -1208,6 +1243,7 @@ func (pasteReadyFake) PasteReady(capture string) bool {
 }
 
 func TestTryPasteUsesPasteReadyWhenTheAdapterHasIt(t *testing.T) {
+	t.Parallel()
 	busy := "✽ Beboppin'… (48s · ↓ 114 tokens)\n─────\n❯ \n─────\n" // Fake.Idle: busy
 	dialog := "  2. Request changes\nEnter to select · ↑/↓ to move · Tab for an optional note\n"
 	cases := []struct {
@@ -1251,6 +1287,7 @@ func TestTryPasteUsesPasteReadyWhenTheAdapterHasIt(t *testing.T) {
 // turn-ending latest checkpoint) must be skipped -- marked woken for the
 // cutoff, nothing pasted -- while a session still mid-task is woken.
 func TestWakeOnQuotaResetSkipsIdleBlockedSessionAcrossWindows(t *testing.T) {
+	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
 	_, w, wSes := worker(t, s)
@@ -1309,6 +1346,7 @@ func TestWakeOnQuotaResetSkipsIdleBlockedSessionAcrossWindows(t *testing.T) {
 // Decision 16: the trailer is spent by delivery, not by rendering. A failed
 // native wake, its backoff retry and a control notice leave it unsent.
 func TestTrailerSurvivesFailedWakeAndControlNotice(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	ctx := context.Background()
 	at := tm.clk
@@ -1357,6 +1395,7 @@ func TestTrailerSurvivesFailedWakeAndControlNotice(t *testing.T) {
 }
 
 func TestTrailerSpentOnceByASuccessfulWake(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	ctx := context.Background()
@@ -1380,6 +1419,7 @@ func TestTrailerSpentOnceByASuccessfulWake(t *testing.T) {
 // noticeSeen must not grow for the daemon's lifetime: an ended session's
 // entry is dropped.
 func TestNoticeSeenPrunedWhenSessionEnds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "SeenPrune", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1401,6 +1441,7 @@ func TestNoticeSeenPrunedWhenSessionEnds(t *testing.T) {
 
 // mcpSeen is pruned like noticeSeen: an ended session's entry is dropped.
 func TestMCPSeenPrunedWhenSessionEnds(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "MCPPrune", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -1422,6 +1463,7 @@ func TestMCPSeenPrunedWhenSessionEnds(t *testing.T) {
 // turn is busy that runs a hidden parallel agent on the same conversation. A busy
 // agy gets the batch from its PreInvocation hook notice; only an idle one is woken.
 func TestNativeWakeSkipsABusyAgy(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	s.Adapters[Agy] = fa
@@ -1464,6 +1506,7 @@ func TestNativeWakeSkipsABusyAgy(t *testing.T) {
 
 // An open tool call is busy evidence too (hook, no pane look needed).
 func TestNativeWakeSkipsAnAgyInsideAToolCall(t *testing.T) {
+	t.Parallel()
 	s, tm, fa := newStore(t)
 	fa.WakeOK = true
 	s.Adapters[Agy] = fa

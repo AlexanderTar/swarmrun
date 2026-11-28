@@ -23,6 +23,7 @@ func seedRefWorktree(t *testing.T, s *Store) {
 }
 
 func TestResolveWorktreeRef(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRefWorktree(t, s)
 	ctx := context.Background()
@@ -40,6 +41,7 @@ func TestResolveWorktreeRef(t *testing.T) {
 }
 
 func TestBriefWorktreesUnknownRef(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	seedRefWorktree(t, s)
 	_, err := s.BriefWorktrees(context.Background(), []WorkflowWorktree{{WorktreeID: "wt_missing", Mode: "rw"}})
