@@ -24,6 +24,7 @@ func resultFor(rs []CleanupResult, path string) (CleanupResult, bool) {
 // registered". The count below is at least one per repo; what matters is the
 // behavioral check after it, that neither removed tree is still registered.
 func TestReclaimPrunesRemovedTreesAndReportsUntrackedDirs(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -85,6 +86,7 @@ func TestReclaimPrunesRemovedTreesAndReportsUntrackedDirs(t *testing.T) {
 }
 
 func TestReclaimDryRunDeletesNothing(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)
@@ -129,6 +131,7 @@ func TestReclaimDryRunDeletesNothing(t *testing.T) {
 }
 
 func TestReclaimNoGraceIgnoresTheGracePeriod(t *testing.T) {
+	t.Parallel()
 	s, _, _ := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

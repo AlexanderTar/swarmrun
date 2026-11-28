@@ -60,6 +60,7 @@ func printSectionAll(t *testing.T) (*Store, *fakeTmux, *adapter.Fake, Session, R
 }
 
 func TestAskApprovalStartsPrintPhase(t *testing.T) {
+	t.Parallel()
 	s, _, _, req := printSection(t)
 	if p, n := printState(t, s, req.ID); p != "print" || n != 0 {
 		t.Fatalf("print state = %q/%d", p, n)
@@ -67,6 +68,7 @@ func TestAskApprovalStartsPrintPhase(t *testing.T) {
 }
 
 func TestPrintTurnEndedPassSendsAsk(t *testing.T) {
+	t.Parallel()
 	s, ses, agentID, req := printSection(t)
 	reply := "Here it is:\n\n**" + strings.ReplaceAll(req.ChatBlock, "- ", "* ") + "**"
 	sent, err := s.PrintTurnEnded(context.Background(), ses, TurnReply{Text: reply, Readable: true})
@@ -86,6 +88,7 @@ func TestPrintTurnEndedPassSendsAsk(t *testing.T) {
 }
 
 func TestPrintTurnEndedParaphraseRetriesThenPasses(t *testing.T) {
+	t.Parallel()
 	s, ses, agentID, req := printSection(t)
 	ctx := context.Background()
 	if _, err := s.PrintTurnEnded(ctx, ses, TurnReply{Text: "Approving section 1: SQLite.", Readable: true}); err != nil {
@@ -113,6 +116,7 @@ func passPrintWith(t *testing.T, s *Store, ses, text string) {
 }
 
 func TestPrintTurnEndedAsksAnywayAfterTwoFailures(t *testing.T) {
+	t.Parallel()
 	s, ses, agentID, req := printSection(t)
 	passPrintWith(t, s, ses, "short version")
 	passPrintWith(t, s, ses, "short version again")
@@ -122,6 +126,7 @@ func TestPrintTurnEndedAsksAnywayAfterTwoFailures(t *testing.T) {
 }
 
 func TestPrintTurnEndedFailsOpen(t *testing.T) {
+	t.Parallel()
 	for name, r := range map[string]TurnReply{"unreadable": {}, "trusted": {Trusted: true}} {
 		t.Run(name, func(t *testing.T) {
 			s, ses, agentID, req := printSection(t)
@@ -136,6 +141,7 @@ func TestPrintTurnEndedFailsOpen(t *testing.T) {
 }
 
 func TestPrintTurnEndedSkipsUndeliveredRelay(t *testing.T) {
+	t.Parallel()
 	s, ses, _, req := printSection(t)
 	ctx := context.Background()
 	if err := s.tx(ctx, func(tx *sql.Tx) error { return s.relayRequestTx(ctx, tx, req.ID) }); err != nil {
@@ -150,6 +156,7 @@ func TestPrintTurnEndedSkipsUndeliveredRelay(t *testing.T) {
 }
 
 func TestApproveMidPrintResolvesAndRetires(t *testing.T) {
+	t.Parallel()
 	s, ses, _, req := printSection(t)
 	ctx := context.Background()
 	passPrintWith(t, s, ses, "paraphrase") // pending request_print now exists
@@ -169,6 +176,7 @@ func TestApproveMidPrintResolvesAndRetires(t *testing.T) {
 }
 
 func TestResurfaceRetiresAskAndRestartsPrint(t *testing.T) {
+	t.Parallel()
 	s, ses, agentID, req := printSection(t)
 	ctx := context.Background()
 	if _, err := s.PrintTurnEnded(ctx, ses, TurnReply{Trusted: true}); err != nil { // pending request_ask
@@ -188,6 +196,7 @@ func TestResurfaceRetiresAskAndRestartsPrint(t *testing.T) {
 }
 
 func TestPrintTurnTickMuseStyle(t *testing.T) {
+	t.Parallel()
 	s, tm, fa, ses, req := printSectionAll(t)
 	ctx := context.Background()
 	agentID := req.AgentID
@@ -213,6 +222,7 @@ func TestPrintTurnTickMuseStyle(t *testing.T) {
 // A closed hook is the end of the turn for a reply sample, even when the pane
 // has no idle prompt.
 func TestPrintTurnTickFollowsAClosedHookOnABusyPane(t *testing.T) {
+	t.Parallel()
 	s, tm, fa, ses, req := printSectionAll(t)
 	if _, err := s.DB.Exec(`UPDATE messages SET state = 'acked' WHERE to_agent_id = ?`, req.AgentID); err != nil {
 		t.Fatal(err)
@@ -229,6 +239,7 @@ func TestPrintTurnTickFollowsAClosedHookOnABusyPane(t *testing.T) {
 }
 
 func TestPrintTurnTickUnreadableReplyAsks(t *testing.T) {
+	t.Parallel()
 	s, tm, fa, ses, req := printSectionAll(t)
 	s.DB.Exec(`UPDATE messages SET state = 'acked' WHERE to_agent_id = ?`, req.AgentID)
 	tm.captures[ses.TmuxName] = []string{"─────\n❯ \n─────\n"} // idle
@@ -275,6 +286,7 @@ func childApprovalInAsk(t *testing.T, s *Store) (orch Agent, orchSes, child, msg
 }
 
 func TestChildApprovalAnsweredDirectlyRetiresAsk(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, orchSes, child, q := childApprovalInAsk(t, s)
 	ctx := context.Background()
@@ -295,6 +307,7 @@ func TestChildApprovalAnsweredDirectlyRetiresAsk(t *testing.T) {
 }
 
 func TestResurfaceRetiresChildApprovalAsk(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	orch, _, _, q := childApprovalInAsk(t, s)
 	ctx := context.Background()

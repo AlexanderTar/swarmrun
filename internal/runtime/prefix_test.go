@@ -11,6 +11,7 @@ import (
 // prefix-free envelope openings. Legacy prefixed sessions still classify.
 
 func TestPrefixFreeNoticesCarryNoGeneratedPrefix(t *testing.T) {
+	t.Parallel()
 	notices := map[string]string{
 		"inbox":      Inbox([]InboxItem{{ID: "msg_1", Kind: "note", From: "peer", Summary: "hi"}}, 0, "a", "TASK-1"),
 		"pending":    PendingNotice(1, "a", "TASK-1"),
@@ -26,6 +27,7 @@ func TestPrefixFreeNoticesCarryNoGeneratedPrefix(t *testing.T) {
 
 // The daemon still recognizes its own prefix-free notices as daemon prompts.
 func TestIsDaemonPromptRecognizesPrefixFreeNotices(t *testing.T) {
+	t.Parallel()
 	notices := []string{
 		Inbox([]InboxItem{{ID: "msg_1", Kind: "note", From: "peer", Summary: "hi"}}, 0, "a", "TASK-1"),
 		PendingNotice(2, "a", "TASK-1"),
@@ -41,6 +43,7 @@ func TestIsDaemonPromptRecognizesPrefixFreeNotices(t *testing.T) {
 
 // Temporary legacy recognition: in-flight sessions still carry the prefix.
 func TestIsDaemonPromptKeepsLegacyPrefixRecognition(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{
 		"[swarm] 1 new message(s) for a (TASK-1). Call swarm_sync.",
 		"[swarm] Durable runtime events for a (TASK-1), 1 pending. Call swarm_sync.",
@@ -56,6 +59,7 @@ func TestIsDaemonPromptKeepsLegacyPrefixRecognition(t *testing.T) {
 // Stripping the envelope prefix never rewrites peer body text: a body that
 // itself contains "[swarm]" survives delivery verbatim.
 func TestPrefixStripNeverRewritesPeerBody(t *testing.T) {
+	t.Parallel()
 	body := "[swarm] not a notice, just a peer saying hi"
 	got := Inbox([]InboxItem{{ID: "msg_9", Kind: "note", From: "peer", Summary: body}}, 0, "a", "TASK-1")
 	if !strings.Contains(got, body) {

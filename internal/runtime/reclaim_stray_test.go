@@ -31,6 +31,7 @@ func strandWorktree(t *testing.T, path string, left ...string) {
 // BUG-132: git deleted .git and the tracked files, watchman kept writing
 // cookies, and every later pass kept the row as dirty.
 func TestReclaimClearsAStuckDirtyRowWhoseFolderHoldsOnlyWatchmanCookies(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

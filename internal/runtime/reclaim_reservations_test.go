@@ -21,6 +21,7 @@ func reservationReleased(t *testing.T, s *Store, wtID, agentID string) bool {
 // A finished reviewer with no live session must not pin a worktree; a live
 // one still does. Reclaim releases the stale reservation.
 func TestReclaimIgnoresFinishedReviewersReservation(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	ctx := context.Background()
 	ep := seedEpicWithTask(t, s)

@@ -35,6 +35,7 @@ func seedReviewTree(t *testing.T, s *Store, owner string, reviewers ...string) (
 }
 
 func TestReclaimRemovesReviewTreeOnceReviewersFinishedWithLiveOwner(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	wt, _ := seedReviewTree(t, s, "root_o", "rev_1")
 	finishReclaimAgent(t, s, "rev_1", s.Now())
@@ -48,6 +49,7 @@ func TestReclaimRemovesReviewTreeOnceReviewersFinishedWithLiveOwner(t *testing.T
 }
 
 func TestReclaimKeepsReviewTreeWithLiveReviewer(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	wt, _ := seedReviewTree(t, s, "root_o", "rev_1")
 	seedReclaimSession(t, s, "ses_rev", "rev_1", Running)
@@ -61,6 +63,7 @@ func TestReclaimKeepsReviewTreeWithLiveReviewer(t *testing.T) {
 }
 
 func TestReclaimKeepsReviewTreeWithinGraceOfReviewerFinish(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	wt, _ := seedReviewTree(t, s, "root_o", "rev_1")
 	at.Advance(2 * time.Hour)
@@ -74,6 +77,7 @@ func TestReclaimKeepsReviewTreeWithinGraceOfReviewerFinish(t *testing.T) {
 }
 
 func TestReclaimKeepsFreshReviewTreeWithNoReservation(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	wt, _ := seedReviewTree(t, s, "root_o")
 	at.Advance(10 * time.Minute)
@@ -94,6 +98,7 @@ func TestReclaimKeepsFreshReviewTreeWithNoReservation(t *testing.T) {
 }
 
 func TestReclaimKeepsReviewTreeReferencedByANonTerminalRun(t *testing.T) {
+	t.Parallel()
 	s, _, at := clockStore(t)
 	wt, root := seedReviewTree(t, s, "root_o", "rev_1")
 	finishReclaimAgent(t, s, "rev_1", s.Now())
@@ -120,6 +125,7 @@ func TestReclaimKeepsReviewTreeReferencedByANonTerminalRun(t *testing.T) {
 // A sibling run's review_worktree_id that points at a removed worktree must
 // not be reused: the reviewer would be launched into a deleted directory.
 func TestReviewWorktreeForSkipsARemovedSiblingTree(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, task := seedWorkflowTask(t, s, buildReviewSpec(t))

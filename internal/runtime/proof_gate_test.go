@@ -50,6 +50,7 @@ func wantRefusal(t *testing.T, err error, want string) {
 
 // A red run must carry the command and a note quoting the failure; a green run needs the command.
 func TestTDDGateNeedsCmdAndNote(t *testing.T) {
+	t.Parallel()
 	red := Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"}
 	green := Verify{Cmd: "go test ./x", Phase: "green", OK: true}
 	cases := []struct {
@@ -82,6 +83,7 @@ func TestTDDGateNeedsCmdAndNote(t *testing.T) {
 }
 
 func TestTDDGateIncompleteEvidenceNamesTheUnit(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	_, ses, _ := buildOnly(t, s, workflow.GateTDD)
 	setItemUnits(t, s, "TASK-1", "one") // legacy unit: no proof, behaves as test
@@ -92,6 +94,7 @@ func TestTDDGateIncompleteEvidenceNamesTheUnit(t *testing.T) {
 }
 
 func TestTDDGateHonoursUnitProof(t *testing.T) {
+	t.Parallel()
 	units := []items.Unit{
 		{Title: "logic", Steps: []string{"write a test"}},
 		{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
@@ -135,6 +138,7 @@ func TestTDDGateHonoursUnitProof(t *testing.T) {
 }
 
 func TestTDDGateTaskLevelProof(t *testing.T) {
+	t.Parallel()
 	t.Run("check needs no evidence", func(t *testing.T) {
 		s, _, _ := newStore(t)
 		_, ses, _ := buildOnly(t, s, workflow.GateTDD)
@@ -168,6 +172,7 @@ func TestTDDGateTaskLevelProof(t *testing.T) {
 
 // A fix round whose heavy findings name only render or check units needs no red.
 func TestTDDGateFixRoundByProof(t *testing.T) {
+	t.Parallel()
 	setup := func(t *testing.T, findings []workflow.Finding) (*Store, Session) {
 		s, _, _ := newStore(t)
 		ctx := context.Background()

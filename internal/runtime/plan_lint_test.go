@@ -20,27 +20,32 @@ func lintErrors(t *testing.T, tree Tree, want string) {
 	}
 }
 func TestTreeRequiresWorkflow(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Workflow = nil
 	lintErrors(t, tree, "Task t has no workflow. Plans assign every role: pick a template or write steps.")
 }
 func TestTreeRejectsRoleHintMismatch(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].RoleHint = "debugger"
 	lintErrors(t, tree, "Task t role_hint debugger doesn't match its workflow (coder).")
 }
 func TestTreeRejectsReviewTasks(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Title = "Review upload"
 	lintErrors(t, tree, "Task t is a review task.")
 }
 func TestTreeRequiresStepsAndVerifyForTDDTasks(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Steps = nil
 	tree.Children[0].Children[0].Verify = nil
 	lintErrors(t, tree, "Task t needs steps and verify commands (its workflow has a tdd gate).")
 }
 func TestTreeWarnsOnSplitTDDTitles(t *testing.T) {
+	t.Parallel()
 	for _, title := range []string{"Write failing test for upload", "Add a failing test", "RED upload", "GREEN upload", "Make upload pass", "Fix review findings", "Address review notes", "Review upload"} {
 		tree := lintFixture()
 		tree.Children[0].Children[0].Title = title
@@ -57,6 +62,7 @@ func TestTreeWarnsOnSplitTDDTitles(t *testing.T) {
 	}
 }
 func TestTreeWarnsOnUnbatchedTasks(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Solo = ""
 	_, w := lintTree(tree)
@@ -65,11 +71,13 @@ func TestTreeWarnsOnUnbatchedTasks(t *testing.T) {
 	}
 }
 func TestTreeRejectsBothStepsAndUnits(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Units = []TreeUnit{{Title: "one", Steps: []string{"test"}}}
 	lintErrors(t, tree, "Task t has both steps and units; use one.")
 }
 func TestTreeRejectsMoreThanEightUnits(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Steps = nil
 	for i := 0; i < 9; i++ {
@@ -78,11 +86,13 @@ func TestTreeRejectsMoreThanEightUnits(t *testing.T) {
 	lintErrors(t, tree, "Task t has 9 units (max 8).")
 }
 func TestTreeRejectsReviewerRoleOnStory(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Workflow = &workflow.Spec{AfterTasks: &workflow.Step{ID: "review", Review: []string{"coder"}}}
 	lintErrors(t, tree, "can't review")
 }
 func TestTreeWarnsOnNoTestStep(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Steps = []string{"Implement upload"}
 	_, w := lintTree(tree)
@@ -91,6 +101,7 @@ func TestTreeWarnsOnNoTestStep(t *testing.T) {
 	}
 }
 func TestTreeWarnsOnMoreThanFiveUnits(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Steps = nil
 	for i := 0; i < 6; i++ {
@@ -102,6 +113,7 @@ func TestTreeWarnsOnMoreThanFiveUnits(t *testing.T) {
 	}
 }
 func TestTreeWarnsOnAllSingleUnitStory(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	for i := 0; i < 2; i++ {
 		n := tree.Children[0].Children[0]
@@ -115,6 +127,7 @@ func TestTreeWarnsOnAllSingleUnitStory(t *testing.T) {
 }
 
 func TestTreeCapitalizesNodeTypeInWorkflowError(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Workflow = &workflow.Spec{AfterTasks: &workflow.Step{ID: "review", Review: []string{"coder"}}}
 	errs, _ := lintTree(tree)
@@ -124,6 +137,7 @@ func TestTreeCapitalizesNodeTypeInWorkflowError(t *testing.T) {
 }
 
 func TestTreeIgnoresRootInlineChildren(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Root.Children = []TreeNode{{Ref: "phantom", Type: "task", Title: "Phantom"}}
 	// A real violation in tree.Children must still be reported: without it
@@ -136,6 +150,7 @@ func TestTreeIgnoresRootInlineChildren(t *testing.T) {
 }
 
 func TestPlanWarningsPersistPerRevision(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Warnings", Intent: "feature", Kind: Fake, Model: "fake-1"})
@@ -191,6 +206,7 @@ func planMarkdown(t *testing.T, tree Tree) string {
 }
 
 func TestTreeWarnsWhenOneUnitLacksTestStep(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	task := &tree.Children[0].Children[0]
 	task.Steps = nil
@@ -204,18 +220,21 @@ func TestTreeWarnsWhenOneUnitLacksTestStep(t *testing.T) {
 func strp(s string) *string { return &s }
 
 func TestTreeRejectsFreeTextTddExempt(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].TddExempt = strp("any free text")
 	lintErrors(t, tree, "Task t: tdd_exempt must be one of docs, config, mechanical-rename, spike-research.")
 }
 
 func TestTreeRejectsEmptyTddExempt(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].TddExempt = strp("")
 	lintErrors(t, tree, "Task t: tdd_exempt must be one of docs, config, mechanical-rename, spike-research.")
 }
 
 func TestTreeAcceptsKnownTddExempt(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].TddExempt = strp("docs")
 	tree.Children[0].Children[0].Workflow = &workflow.Spec{Template: "tdd-reviewed"}
@@ -228,12 +247,14 @@ func TestTreeAcceptsKnownTddExempt(t *testing.T) {
 }
 
 func TestTreeRejectsTddExemptOnStory(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].TddExempt = strp("docs")
 	lintErrors(t, tree, "Story s: Only tasks can be TDD-exempt.")
 }
 
 func TestRegisterPlanRefusesFreeTextTddExempt(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -250,24 +271,28 @@ func TestRegisterPlanRefusesFreeTextTddExempt(t *testing.T) {
 }
 
 func TestTreeRejectsEmptyNodeTitle(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Children[0].Title = "  "
 	lintErrors(t, tree, "Task t: Title must be 1–200 characters.")
 }
 
 func TestTreeRejectsOverlongNodeTitle(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Title = strings.Repeat("x", 201)
 	lintErrors(t, tree, "Story s: Title must be 1–200 characters.")
 }
 
 func TestTreeRejectsBadRootTitle(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Root.Title = ""
 	lintErrors(t, tree, "Epic: Title must be 1–200 characters.")
 }
 
 func TestTreeAcceptsTitleOfExactly200Characters(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	tree.Children[0].Title = strings.Repeat("é", 200)
 	if errs, _ := lintTree(tree); len(errs) != 0 {
@@ -276,6 +301,7 @@ func TestTreeAcceptsTitleOfExactly200Characters(t *testing.T) {
 }
 
 func TestRegisterPlanRefusesOverlongTitle(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	seedRepo(t, s, "chat")
@@ -294,6 +320,7 @@ func TestRegisterPlanRefusesOverlongTitle(t *testing.T) {
 // A check or render unit declares why it has no failing test, so the "no step mentioning a test"
 // warning applies only to test units.
 func TestTreeNoTestStepWarningOnlyForTestUnits(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	task := &tree.Children[0].Children[0]
 	task.Steps = nil
@@ -316,6 +343,7 @@ func TestTreeNoTestStepWarningOnlyForTestUnits(t *testing.T) {
 }
 
 func TestTreeNoTestStepWarningSkippedForTaskLevelProof(t *testing.T) {
+	t.Parallel()
 	tree := lintFixture()
 	task := &tree.Children[0].Children[0]
 	task.Steps = []string{"Edit the page"}
@@ -327,6 +355,7 @@ func TestTreeNoTestStepWarningSkippedForTaskLevelProof(t *testing.T) {
 }
 
 func TestTreeRequiresProofReason(t *testing.T) {
+	t.Parallel()
 	for _, proof := range []string{"render", "check"} {
 		tree := lintFixture()
 		task := &tree.Children[0].Children[0]
@@ -343,6 +372,7 @@ func TestTreeRequiresProofReason(t *testing.T) {
 }
 
 func TestTreeWarnsRenderUnitWithoutUIReviewer(t *testing.T) {
+	t.Parallel()
 	render := []TreeUnit{{Title: "logic", Steps: []string{"Write test"}},
 		{Title: "layout", Steps: []string{"Restyle"}, Proof: "render", ProofReason: "pure layout"}}
 	tree := lintFixture()
@@ -360,6 +390,7 @@ func TestTreeWarnsRenderUnitWithoutUIReviewer(t *testing.T) {
 }
 
 func TestRegisterPlanListsExemptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	_, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Exemptions", Intent: "feature", Kind: Fake, Model: "fake-1"})
