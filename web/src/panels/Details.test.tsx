@@ -208,7 +208,9 @@ describe("Details panel (§16.9)", () => {
   it("opens the title and brief editors in place, and disables the title while disconnected", async () => {
     const disconnected = setup("EPIC-12", { connected: false });
     expect(await screen.findByRole("button", { name: "Authentication" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Spec · rev 3 · View" })).toBeInTheDocument();
+    // The View button still opens the artifact while disconnected: reading needs no connection.
+    await disconnected.user.click(screen.getByRole("button", { name: "Spec · rev 3 · View" }));
+    expect(await within(screen.getByRole("dialog")).findByText("Data model")).toBeInTheDocument();
     disconnected.unmount();
 
     const connected = setup("TASK-103");
@@ -216,9 +218,9 @@ describe("Details panel (§16.9)", () => {
     expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue("Password reset form");
     connected.unmount();
 
-    const brief = setup("TASK-103");
+    const brief = setup("EPIC-12");
     await brief.user.click(await screen.findByRole("button", { name: "Brief" }));
-    expect(screen.getByRole("textbox", { name: "Brief" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Brief" })).toHaveValue("Sign-in for the chat app.");
     brief.unmount();
   });
 

@@ -1,4 +1,4 @@
-import { expect, type Page, type TestInfo, test } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo, test } from "@playwright/test";
 import { noHorizontalOverflow, settled } from "./helpers";
 
 // Desktop-only checks (32px density, mouse drag, side-by-side inbox) skip on the touch projects, which
@@ -1421,11 +1421,18 @@ test("a busy worker's label wraps without squeezing its name, and the state dot 
   );
 
   await sheet.getByRole("tab", { name: "Agents" }).click();
-  const dot = page.getByTestId("agent-login-form-coder").locator("span.rounded-full").first();
+  const dot = page
+    .getByTestId("agent-login-form-coder")
+    .getByText(/^Busy/)
+    .locator("xpath=preceding-sibling::span[1]");
   await expect(dot).toBeVisible();
   const d = (await dot.boundingBox())!;
   expect(d.width, "dot width").toBeCloseTo(d.height, 0);
   expect(d.width, "dot is not squeezed").toBeGreaterThanOrEqual(7);
+  const radius = await dot.evaluate((e) =>
+    Number.parseFloat(getComputedStyle(e).borderTopLeftRadius),
+  );
+  expect(radius, "dot is round, not a square").toBeGreaterThanOrEqual(d.width / 2);
 });
 
 test("a kanban card puts a busy worker's state on its own line and keeps the name whole", async ({
@@ -1627,6 +1634,33 @@ test("a kept repo's long unbroken note wraps inside a narrow Details sheet", asy
   expect(n.x + n.width, "note inside the sheet").toBeLessThanOrEqual(s.x + s.width);
 });
 
+// A focus ring is a box-shadow layer with a spread and a visible colour. A bare regex on the computed value
+// also matches a transparent shadow ("rgba(0, 0, 0, 0) 0px 0px 0px 0px"), so read the layers. The ring
+// transitions in, so poll until it shows.
+const shadowOf = (el: Locator) => el.evaluate((e) => getComputedStyle(e).boxShadow);
+function drawsRing(shadow: string) {
+  return shadow
+    .split(/,(?![^(]*\))/)
+    .filter((layer) => /\dpx/.test(layer))
+    .some((layer) => {
+      const spread = Number.parseFloat((layer.match(/-?[\d.]+px/g) ?? [])[3] ?? "0");
+      const alpha = /\/\s*([\d.]+)(%?)/.exec(layer) ?? /rgba\((?:[^,]+,){3}\s*([\d.]+)/.exec(layer);
+      const a = alpha ? Number.parseFloat(alpha[1]!) / (alpha[2] === "%" ? 100 : 1) : 1;
+      return spread > 0 && a > 0;
+    });
+}
+async function expectFocusRing(el: Locator, what: string) {
+  const before = await shadowOf(el);
+  expect(drawsRing(before), `${what} has no ring before focus`).toBe(false);
+  await el.focus();
+  await expect(el).toBeFocused();
+  await expect
+    .poll(async () => drawsRing(await shadowOf(el)), {
+      message: `${what} draws a ring when focused`,
+    })
+    .toBe(true);
+}
+
 test("Hierarchy keyboard focus draws a ring on its controls and on the tree", async ({
   page,
 }, testInfo) => {
@@ -1635,11 +1669,8 @@ test("Hierarchy keyboard focus draws a ring on its controls and on the tree", as
   const expand = page
     .getByRole("treeitem", { name: /^EPIC-12 / })
     .getByRole("button", { name: "Collapse EPIC-12" });
-  await expand.focus();
-  await expect(expand).toBeFocused();
-  await expect(expand).toHaveCSS("box-shadow", /rgba?\(/);
-  await page.getByRole("tree").focus();
-  await expect(page.getByRole("tree")).toHaveCSS("box-shadow", /rgba?\(/);
+  await expectFocusRing(expand, "expand control");
+  await expectFocusRing(page.getByRole("tree"), "tree");
 });
 
 test("a top-level hierarchy row is semibold while its mono key stays regular", async ({
@@ -1651,3 +1682,65 @@ test("a top-level hierarchy row is semibold while its mono key stays regular", a
   await expect(row).toHaveCSS("font-weight", "600");
   await expect(row.getByText("EPIC-12", { exact: true })).toHaveCSS("font-weight", "400");
 });
+
+test("kanban column and lane controls draw a keyboard focus ring and lane keys stay regular", async ({
+  page,
+}, testInfo) => {
+  desktopOnly(testInfo, "desktop kanban");
+  await page.goto("/#/kanban");
+  await expectFocusRing(page.getByTestId("col-ready"), "column header");
+  const toggle = page.getByTestId("lane-EPIC-12").getByRole("button", { name: /EPIC-12/ });
+  await expectFocusRing(toggle, "lane toggle");
+  await expect(toggle.getByText("EPIC-12", { exact: true })).toHaveCSS("font-weight", "400");
+  await expect(toggle.getByText(/^(?!EPIC-12$)\S/).first()).toHaveCSS("font-weight", "600");
+});
+
+test("a kanban card keeps its key whole on one line when the card is narrow", async ({
+  page,
+}, testInfo) => {
+  desktopOnly(testInfo, "sets its own card width");
+  await page.goto("/#/kanban");
+  const card = page.getByTestId("card-TASK-104");
+  const key = card.getByText("TASK-104", { exact: true });
+  await expect(key).toBeVisible();
+  // Squeeze the card to a width where an unprotected key would break at its hyphen.
+  await card.evaluate((e) => {
+    e.style.width = "40px";
+  });
+  const lineHeight = await key.evaluate((e) => Number.parseFloat(getComputedStyle(e).lineHeight));
+  const box = (await key.boundingBox())!;
+  expect(box.height, "key is a single line").toBeLessThanOrEqual(lineHeight + 1);
+});
+
+for (const [motion, expected] of [
+  ["no-preference", "pulse"],
+  ["reduce", "none"],
+] as const) {
+  test(`a pending request-file tile has animation ${expected} under ${motion} motion`, async ({
+    page,
+  }, testInfo) => {
+    ownViewport(testInfo);
+    await page.emulateMedia({ reducedMotion: motion });
+    // Hold the image decode open so the placeholder tile stays on screen long enough to measure.
+    await page.addInitScript(() => {
+      const decode = window.createImageBitmap.bind(window);
+      const gate = new Promise<void>((release) => {
+        (window as unknown as { releaseDecode: () => void }).releaseDecode = release;
+      });
+      window.createImageBitmap = (async (...a: Parameters<typeof decode>) => {
+        await gate;
+        return decode(...a);
+      }) as typeof window.createImageBitmap;
+    });
+    await page.goto("/");
+    await openNewOrchestrator(page);
+    const sheet = page.getByRole("dialog", { name: "New orchestrator" });
+    await settled(sheet);
+    await sheet.locator('input[type="file"]').setInputFiles(shots(1));
+    const tile = sheet.locator('li[aria-hidden="true"]');
+    await expect(tile, "pending tile").toHaveCount(1);
+    await expect(tile, "pending tile animation").toHaveCSS("animation-name", expected);
+    await page.evaluate(() => (window as unknown as { releaseDecode: () => void }).releaseDecode());
+    await expect(tile, "pending tile goes away once decoded").toHaveCount(0);
+  });
+}
