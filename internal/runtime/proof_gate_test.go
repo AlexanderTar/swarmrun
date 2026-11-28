@@ -216,3 +216,42 @@ func TestTDDGateFixRoundByProof(t *testing.T) {
 		}
 	})
 }
+
+// A render entry's note must carry a path to the screenshot or output: a
+// description alone is no evidence anyone can open.
+func TestTDDGateRenderNoteNeedsAPath(t *testing.T) {
+	units := []items.Unit{
+		{Title: "logic", Steps: []string{"write a test"}},
+		{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
+	}
+	red := Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 1}
+	green := Verify{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 1}
+	render := func(note string) Verify {
+		return Verify{Cmd: "web screenshot", Phase: "render", OK: true, Note: note, Unit: 2}
+	}
+
+	t.Run("a description is refused naming the path", func(t *testing.T) {
+		s, _, _ := newStore(t)
+		_, ses, _ := buildOnly(t, s, workflow.GateTDD)
+		setProofUnits(t, s, "TASK-1", units...)
+		err := complete(s, ses, red, green, render("looks fine on the device"))
+		wantRefusal(t, err, `Render evidence for unit(s) 2 has no path: put the path of the screenshot or output in "note", not a description.`+hintCopy)
+	})
+	for _, note := range []string{"shots/card.png", "~/.swarm/screenshots/TASK-1/card.png", "card.png (zoomed on the title)"} {
+		t.Run("accepts "+note, func(t *testing.T) {
+			s, _, _ := newStore(t)
+			_, ses, _ := buildOnly(t, s, workflow.GateTDD)
+			setProofUnits(t, s, "TASK-1", units...)
+			if err := complete(s, ses, red, green, render(note)); err != nil {
+				t.Fatalf("a note with a path should pass: %v", err)
+			}
+		})
+	}
+	t.Run("task-level render", func(t *testing.T) {
+		s, _, _ := newStore(t)
+		_, ses, _ := buildOnly(t, s, workflow.GateTDD)
+		setTaskProof(t, s, "TASK-1", items.ProofRender, "pure layout")
+		err := complete(s, ses, Verify{Cmd: "web screenshot", Phase: "render", OK: true, Note: "it renders correctly"})
+		wantRefusal(t, err, `Render evidence has no path: put the path of the screenshot or output in "note", not a description.`+hintCopy)
+	})
+}
