@@ -8,6 +8,7 @@ import (
 )
 
 func TestWorkflowsSkillExampleValidates(t *testing.T) {
+	t.Parallel()
 	body, err := os.ReadFile("../../skills/swarm-workflows/SKILL.md")
 	if err != nil {
 		t.Fatal(err)

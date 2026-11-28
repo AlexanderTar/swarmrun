@@ -34,6 +34,7 @@ CREATE UNIQUE INDEX workflows_one_live ON workflows(item_id);`); err != nil {
 }
 
 func TestWorkflowsOneLiveErrMapsUniqueViolation(t *testing.T) {
+	t.Parallel()
 	mapped := workflowsOneLiveErr(realUniqueViolation(t), "TASK-1")
 	var apiErr *items.Error
 	if !errors.As(mapped, &apiErr) {
@@ -45,6 +46,7 @@ func TestWorkflowsOneLiveErrMapsUniqueViolation(t *testing.T) {
 }
 
 func TestWorkflowsOneLiveErrPassesThroughUnrelatedErrors(t *testing.T) {
+	t.Parallel()
 	if got := workflowsOneLiveErr(nil, "TASK-1"); got != nil {
 		t.Fatalf("nil = %v, want nil", got)
 	}
