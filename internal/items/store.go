@@ -748,7 +748,8 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		p.Revision = it.Revision
 	}
 	if p.Title != nil || p.Brief != nil || p.Acceptance != nil || p.Priority != nil || p.TddExempt != nil ||
-		p.Workflow != nil || p.Steps != nil || p.Units != nil || p.Solo != nil || p.Verify != nil {
+		p.Workflow != nil || p.Steps != nil || p.Units != nil || p.Solo != nil || p.Verify != nil ||
+		p.Proof != nil || p.ProofReason != nil {
 		if p.Title != nil {
 			it.Title = strings.TrimSpace(*p.Title)
 		}

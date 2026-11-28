@@ -2143,6 +2143,55 @@ func TestSwarmItemsRoundTripsProof(t *testing.T) {
 	}
 }
 
+// TestSwarmItemsUpdateClearsProof: an update that sends proof_reason and proof
+// as "" clears the reason and resets the proof to the default (test); an update
+// that leaves them out keeps them.
+func TestSwarmItemsUpdateClearsProof(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	out, err := s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"create","type":"task","parent":"`+seed.StoryKey+`","title":"Single",
+		"workflow":{"template":"tdd-reviewed"},"steps":["restyle"],
+		"proof":"render","proof_reason":"layout only"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var created struct {
+		Key      string `json:"key"`
+		Revision int    `json:"revision"`
+	}
+	if err := json.Unmarshal(mustJSON(out), &created); err != nil {
+		t.Fatal(err)
+	}
+	type proofOut struct {
+		Revision    int    `json:"revision"`
+		Proof       string `json:"proof"`
+		ProofReason string `json:"proof_reason"`
+	}
+	update := func(rev int, fields string) proofOut {
+		t.Helper()
+		out, err := s.call(ctx, seed.Caller, "swarm_items",
+			fmt.Sprintf(`{"op":"update","key":%q,"revision":%d,%s}`, created.Key, rev, fields))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var it proofOut
+		if err := json.Unmarshal(mustJSON(out), &it); err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+
+	it := update(created.Revision, `"title":"Retitled"`)
+	if it.Proof != "render" || it.ProofReason != "layout only" {
+		t.Fatalf("an update that omits proof must keep it: %+v", it)
+	}
+	it = update(it.Revision, `"proof":"","proof_reason":""`)
+	if it.Proof != "" || it.ProofReason != "" {
+		t.Fatalf("empty strings must reset proof and clear its reason: %+v", it)
+	}
+}
+
 // TestSwarmReadReturnsWorkflowFields is spec B3: swarm_read's item output
 // includes workflow/steps/verify (units too, via the same items.Item shape).
 func TestSwarmReadReturnsWorkflowFields(t *testing.T) {

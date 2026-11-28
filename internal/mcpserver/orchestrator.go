@@ -198,8 +198,8 @@ func itemsTool(s *Server) ToolDef {
 				Steps       []string       `json:"steps"`
 				Units       []items.Unit   `json:"units"`
 				Solo        string         `json:"solo"`
-				Proof       string         `json:"proof"`
-				ProofReason string         `json:"proof_reason"`
+				Proof       *string        `json:"proof"`        // a pointer: update tells "" (reset) from absent
+				ProofReason *string        `json:"proof_reason"` // likewise: "" clears the reason
 				Verify      []string       `json:"verify"`
 				Intent      string         `json:"intent"`
 				Repos       []string       `json:"repos"`
@@ -256,7 +256,7 @@ func itemsTool(s *Server) ToolDef {
 							Type: items.Type(in.Type), ParentKey: in.Parent, Title: in.Title, Brief: in.Brief,
 							Acceptance: in.Acceptance, Priority: in.Priority, RoleHint: in.RoleHint,
 							TddExempt: in.TddExempt, Workflow: in.Workflow, Steps: in.Steps, Units: in.Units,
-							Solo: in.Solo, Verify: in.Verify, Proof: in.Proof, ProofReason: in.ProofReason, Repos: in.Repos, Status: items.Status(in.Status),
+							Solo: in.Solo, Verify: in.Verify, Proof: deref(in.Proof), ProofReason: deref(in.ProofReason), Repos: in.Repos, Status: items.Status(in.Status),
 							SpikeIntent: in.Intent,
 						}, actor)
 						if err != nil {
@@ -355,12 +355,7 @@ func itemsTool(s *Server) ToolDef {
 				if in.Solo != "" {
 					p.Solo = &in.Solo
 				}
-				if in.Proof != "" {
-					p.Proof = &in.Proof
-				}
-				if in.ProofReason != "" {
-					p.ProofReason = &in.ProofReason
-				}
+				p.Proof, p.ProofReason = in.Proof, in.ProofReason
 				if in.Verify != nil {
 					p.Verify = &in.Verify
 				}
@@ -1171,4 +1166,12 @@ func materializeTool(s *Server) ToolDef {
 			return out, nil
 		},
 	}
+}
+
+// deref returns *p, or "" for nil.
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
