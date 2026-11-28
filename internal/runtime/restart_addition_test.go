@@ -274,6 +274,9 @@ func TestRestartWalkErrorKeepsFilesAndDescription(t *testing.T) {
 	}
 }
 
+// Serial on purpose: it swaps the package global attachments.WriteFile and
+// counts every write, so a parallel test that saves an attachment inflates the
+// count ("first restart writes = 3, want 1" in 3 of 5 -race -count=5 runs).
 func TestRestartReplayWritesNoFiles(t *testing.T) {
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
