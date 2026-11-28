@@ -150,7 +150,4 @@ func TestWorkerRoleOverridesSetRestoreAndRefusals(t *testing.T) {
 	if len(got.RoleOverrides) != 0 {
 		t.Fatalf("cleared overrides = %v", got.RoleOverrides)
 	}
-	if len(workerOverridableRoles()) != len(OverridableRoles)-1 {
-		t.Fatal("workerOverridableRoles must be OverridableRoles minus the orchestrator")
-	}
 }

@@ -133,7 +133,7 @@ func TestCancelWorkflowFromEscalatedThenRefusesSecondCancel(t *testing.T) {
 func TestStepForAgentFormatsRound(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
-	orch, taskKey, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 2))
+	_, _, _, st, head := startedWorkflow(t, s, gatedBuildReviewSpec(t, 2))
 	coderID := agentIDForStep(t, s, st.ID, "build")
 
 	step, ok, err := s.StepForAgent(ctx, coderID)
@@ -161,8 +161,6 @@ func TestStepForAgentFormatsRound(t *testing.T) {
 	if err != nil || !ok || step != "build r2" {
 		t.Fatalf("round 2 = %q ok=%v err=%v, want \"build r2\"", step, ok, err)
 	}
-	_ = orch
-	_ = taskKey
 }
 
 func TestAppendWorkflowContextAndDeliverNote(t *testing.T) {
@@ -523,10 +521,19 @@ func TestRenderFindingsAndLastFindings(t *testing.T) {
 	if lf := lastFindings(runs); len(lf) != 1 || lf[0].Summary != "new" {
 		t.Fatalf("lastFindings = %+v, want only the round-2 finding", lf)
 	}
+}
+
+func TestRunViewsCarryAVerdictOnlyWhereOneIsSet(t *testing.T) {
 	views := runViews([]wfRunRow{{StepID: "build", Round: 1, Role: "coder", AgentID: "a", State: "done", Verdict: "pass"},
 		{StepID: "review", Round: 1, Role: "reviewer", State: "done"}})
-	if views[0]["verdict"] != "pass" || len(views[1]) != 5 {
-		t.Fatalf("runViews = %v, want verdict only where set", views)
+	if views[0]["step"] != "build" || views[0]["state"] != "done" || views[0]["verdict"] != "pass" {
+		t.Fatalf("run with a verdict = %v, want build/done/pass", views[0])
+	}
+	if _, has := views[1]["verdict"]; has {
+		t.Fatalf("run without a verdict shows one: %v", views[1])
+	}
+	if views[1]["step"] != "review" || views[1]["role"] != "reviewer" {
+		t.Fatalf("run without a verdict = %v, want it described all the same", views[1])
 	}
 }
 

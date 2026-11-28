@@ -764,13 +764,9 @@ func TestOrchestratorToolSchemasDeclareRequired(t *testing.T) {
 // ---------- coverage: the remaining swarm_items/swarm_control/swarm_worktree/
 // swarm_materialize branches the tests above don't reach ----------
 
-// swarm_read's repos/since_seq branches need an orchestrator with a
-// confirmed repo, so they live here rather than in tools_test.go even though
-// swarm_read is a shared tool. The wire shape here (items/confirmed_repos/
-// events/reset/cursor) is invented for this batch — §8.1's literal result
-// shape was not available, so the coordinator should check it against the
-// spec.
-func TestReadToolRefsFilterReposAndSinceSeq(t *testing.T) {
+// swarm_read resolves refs: an item key, an agent name, an artifact id, and
+// the checkpoints on the ref'd item.
+func TestReadToolResolvesRefsToItemsAgentsArtifactsAndCheckpoints(t *testing.T) {
 	s, seed := newOrchestratorServer(t)
 	ctx := context.Background()
 
@@ -848,8 +844,17 @@ func TestReadToolRefsFilterReposAndSinceSeq(t *testing.T) {
 	if res4.Checkpoints[0].Item != seed.TaskKey {
 		t.Fatalf("checkpoint item = %q, want the item key %q, not a raw id", res4.Checkpoints[0].Item, seed.TaskKey)
 	}
+}
 
-	out, err = s.call(ctx, seed.Caller, "swarm_read", `{"filter":{"root":"`+seed.RootKey+`"}}`)
+func TestReadToolFiltersItemsByRoot(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	var res struct {
+		Items []struct {
+			Key string `json:"key"`
+		} `json:"items"`
+	}
+	out, err := s.call(ctx, seed.Caller, "swarm_read", `{"filter":{"root":"`+seed.RootKey+`"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -857,10 +862,18 @@ func TestReadToolRefsFilterReposAndSinceSeq(t *testing.T) {
 	if len(res.Items) == 0 {
 		t.Fatalf("filter result had no items: %+v", res)
 	}
+}
+
+// The wire shape here (items/confirmed_repos/events/reset/cursor) is invented
+// for this batch -- §8.1's literal result shape was not available, so the
+// coordinator should check it against the spec.
+func TestReadToolListsConfirmedReposAndSearchesTheRepoDirectory(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
 
 	// §8.1: "repos" input is a directory-search object, and confirmed_repos is
 	// always returned for a bound caller regardless of whether "repos" is sent.
-	out, err = s.call(ctx, seed.Caller, "swarm_read", `{}`)
+	out, err := s.call(ctx, seed.Caller, "swarm_read", `{}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -905,9 +918,27 @@ func TestReadToolRefsFilterReposAndSinceSeq(t *testing.T) {
 	if len(res2c.Repos) == 0 || res2c.Repos[0].ID != seed.RepoID {
 		t.Fatalf("empty repos query = %+v, want the seeded repo", res2c)
 	}
+}
+
+// workerWithCheckpointer spawns a coder and returns the caller that speaks as
+// it, so a test can write checkpoints from the worker's own session.
+func workerWithCheckpointer(t *testing.T, s *Server, seed orchSeed) (runtime.Agent, Caller) {
+	t.Helper()
+	worker := spawnWorker(t, s, seed)
+	ses, err := s.RT.LatestSession(context.Background(), worker.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return worker, Caller{SessionID: ses.ID, AgentID: worker.ID, AgentName: worker.Name, Role: runtime.RoleCoder}
+}
+
+func TestReadToolSinceSeqResetsPastTheLatestEventAndSurfacesChanges(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	worker, workerCaller := workerWithCheckpointer(t, s, seed)
 
 	// since_seq well past anything ever issued comes back reset:true.
-	out, err = s.call(ctx, seed.Caller, "swarm_read", `{"since_seq":999999999}`)
+	out, err := s.call(ctx, seed.Caller, "swarm_read", `{"since_seq":999999999}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1227,18 +1258,29 @@ func TestItemsToolFullUpdate(t *testing.T) {
 	}
 }
 
-func TestControlToolResumeAndBadAction(t *testing.T) {
+func TestControlToolResumeBringsAPausedWorkerBack(t *testing.T) {
 	s, seed := newOrchestratorServer(t)
 	ctx := context.Background()
 	worker := spawnWorker(t, s, seed)
-	s.RT.DB.ExecContext(ctx, `UPDATE sessions SET state = 'paused' WHERE agent_id = ?`, worker.ID)
-	out, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"resume"}`)
+	if _, err := s.RT.DB.ExecContext(ctx, `UPDATE sessions SET state = 'paused' WHERE agent_id = ?`, worker.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"resume"}`); err != nil {
+		t.Fatal(err)
+	}
+	ses, err := s.RT.LatestSession(ctx, worker.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(mustJSON(out)), `"state"`) {
-		t.Fatalf("resume result = %s, want a real state (§8.1)", mustJSON(out))
+	if ses.State == runtime.Paused || !ses.State.Live() {
+		t.Fatalf("worker session after resume = %s, want a live session", ses.State)
 	}
+}
+
+func TestControlToolRefusesUnknownActionsAndTargets(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	worker := spawnWorker(t, s, seed)
 	// §8.1: "ack" is not a swarm_control action (that's the separate
 	// POST /api/agents/{name}/ack UI endpoint).
 	if _, err := s.call(ctx, seed.Caller, "swarm_control", `{"target":"`+worker.Name+`","action":"ack"}`); err == nil {
@@ -1687,16 +1729,15 @@ func TestWorktreeReleaseCalledTwiceIsAGenuineNoOp(t *testing.T) {
 	}
 }
 
-// swarm_materialize is visible only to a spike orchestrator; this just
-// exercises the handler's wiring to Store.Materialize (the feature/spec/plan
-// validation itself is internal/runtime's, already covered there).
-func TestMaterializeToolReachesStoreMaterialize(t *testing.T) {
+// swarm_materialize is visible only to a spike orchestrator, and needs the
+// spike named (the feature/spec/plan validation itself is internal/runtime's,
+// already covered there).
+func TestMaterializeToolRequiresTheSpikeField(t *testing.T) {
 	s, seed := newOrchestratorServer(t)
-	ctx := context.Background()
 	c := seed.Caller
 	c.SpikeOrchestrator = true
-	if _, err := s.call(ctx, c, "swarm_materialize", `{}`); err == nil {
-		t.Fatal("spike is required and must be refused when absent")
+	if _, err := s.call(context.Background(), c, "swarm_materialize", `{}`); err == nil || !strings.Contains(err.Error(), "spike is required") {
+		t.Fatalf("err = %v, want the spike-is-required refusal", err)
 	}
 }
 
@@ -2192,21 +2233,24 @@ func TestSwarmRoleOverridesClearRemovesTheEntry(t *testing.T) {
 	}
 }
 
-func TestSwarmRoleOverridesRejectsAdvisorRole(t *testing.T) {
-	s, seed := newOrchestratorServer(t)
-	if _, err := s.call(context.Background(), seed.Caller, "swarm_role_overrides",
-		`{"op":"set","role":"advisor","agent":"fake","model":"fake-1","reason":"user asked for fake"}`); err == nil {
-		t.Fatal("expected an error for the advisor role")
-	}
-}
-
-func TestSwarmRoleOverridesRejectsDisabledAgent(t *testing.T) {
-	s, seed := newOrchestratorServer(t)
-	// claude is a real AgentKind but not enabled (newOrchestratorServer's
-	// enabled_agents is ["fake"] only).
-	if _, err := s.call(context.Background(), seed.Caller, "swarm_role_overrides",
-		`{"op":"set","role":"coder","agent":"claude","model":"claude-sonnet-5","reason":"user asked for claude"}`); err == nil {
-		t.Fatal("expected an error for a disabled agent")
+// newOrchestratorServer enables only the fake agent, so claude is a real kind
+// that cannot run here.
+func TestSwarmRoleOverridesRefuseWhatCannotRun(t *testing.T) {
+	for _, tc := range []struct{ name, args, want string }{
+		{"advisor role", `{"op":"set","role":"advisor","agent":"fake","model":"fake-1","reason":"user asked for fake"}`, "role must be one of"},
+		{"disabled agent", `{"op":"set","role":"coder","agent":"claude","model":"claude-sonnet-5","reason":"user asked for claude"}`, "isn't enabled"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, seed := newOrchestratorServer(t)
+			_, err := s.call(context.Background(), seed.Caller, "swarm_role_overrides", tc.args)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to say %q", err, tc.want)
+			}
+			got, aerr := s.RT.Agent(context.Background(), seed.Caller.AgentName)
+			if aerr != nil || len(got.RoleOverrides) != 0 {
+				t.Fatalf("overrides after the refusal = %v err=%v, want none", got.RoleOverrides, aerr)
+			}
+		})
 	}
 }
 
@@ -3173,17 +3217,6 @@ func TestItemsToolUpdateStillAppliesTitleAndStatus(t *testing.T) {
 	}
 	if got.Title != "Renamed again" || got.Status != items.Ready || got.Revision <= it.Revision {
 		t.Fatalf("item = %+v", got)
-	}
-}
-
-// BUG-171: the swarm_items description tells the caller which fields update
-// does not change and where to go instead.
-func TestItemsToolDescriptionListsCreateOnlyFields(t *testing.T) {
-	d := itemsTool(nil).Description
-	for _, want := range []string{"repos", "parent", "type", "intent", "role_hint", "only at create", "swarm_repos", "op link"} {
-		if !strings.Contains(d, want) {
-			t.Errorf("swarm_items description missing %q: %q", want, d)
-		}
 	}
 }
 

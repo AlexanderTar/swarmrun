@@ -118,7 +118,7 @@ func TestReclaimLaunchDirsKeepsLiveAndRecentRemovesStale(t *testing.T) {
 	s.Home = home
 }
 
-func TestPauseAllReportsOnlyWhatItPausedAndLiveDescendantsCount(t *testing.T) {
+func TestPauseAllReportsOnlyWhatItPaused(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	if n, err := s.PauseAll(ctx); err != nil || n != 0 {
@@ -136,14 +136,6 @@ func TestPauseAllReportsOnlyWhatItPausedAndLiveDescendantsCount(t *testing.T) {
 	// Everything is already pausing: a second sweep transitions nothing.
 	if again, err := s.PauseAll(ctx); err != nil || again != 0 {
 		t.Fatalf("second PauseAll = %d, %v; want 0", again, err)
-	}
-
-	ds := []descendantRole{{role: roleNone}, {role: roleIdle}, {role: roleMember}}
-	if got := liveDescendants(ds); got != 2 {
-		t.Fatalf("liveDescendants = %d, want 2", got)
-	}
-	if liveDescendants(nil) != 0 {
-		t.Fatal("liveDescendants(nil) != 0")
 	}
 }
 

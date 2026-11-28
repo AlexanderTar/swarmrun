@@ -134,7 +134,7 @@ func TestApproveCheckRefusesStaleOrMismatchedBindings(t *testing.T) {
 func TestResolveSessionPromptsFallsBackToRetiredSessionsAgent(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
-	a, ses := spikeSession(t, s, "Retired prompts")
+	_, ses := spikeSession(t, s, "Retired prompts")
 	p1, err := s.AskPrompt(ctx, ses.ID, "Run rm -rf build?", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +177,6 @@ func TestResolveSessionPromptsFallsBackToRetiredSessionsAgent(t *testing.T) {
 	if state(p1.ID) == "open" {
 		t.Fatal("blank-command resolve left a prompt open")
 	}
-	_ = a
 }
 
 func TestResolveAnsweredInTerminalClosesQuestionsAndBlockers(t *testing.T) {
