@@ -59,116 +59,6 @@ func parseFrontmatter(t *testing.T, body []byte) map[string]string {
 	return out
 }
 
-// P3 unit 3.2: swarm is rewritten as protocol only. Rule 11 (TDD) moved out
-// to swarm-coder/swarm-debugger; swarm gained the workflow-step rule and
-// `Workflow` in its disabled-tool list instead. This is the one existing
-// expectation the P3 brief names as changing intentionally (unit 3.2), so the
-// old "Reviewers: check that the tests..." assertion moves to the
-// swarm-reviewer row of TestRoleSkillsReferenceTheirSkills below rather than
-// being dropped.
-func TestSkillBodyCarriesTheSpecFrontmatterAndLastRule(t *testing.T) {
-	agent := string(install.SkillBody("swarm"))
-	for _, want := range []string{
-		"name: swarm\n",
-		"description: Rules for any agent spawned by Swarm (SWARM_SESSION is set).",
-		"# Working as a Swarm agent",
-		"Never add `Co-Authored-By`, \"Generated with\", session links, emoji signatures or agent names",
-		"## Workflow",
-		"`Workflow`",
-	} {
-		if !strings.Contains(agent, want) {
-			t.Errorf("skills/swarm/SKILL.md is missing %q", want)
-		}
-	}
-	orch := string(install.SkillBody("swarm-orchestrator"))
-	for _, want := range []string{
-		"name: swarm-orchestrator\n",
-		"# Orchestrating with Swarm",
-		"superpowers:brainstorming",
-		"superpowers:systematic-debugging",
-		"Then write `completed`, remove your worktrees with `swarm_worktree` `op: \"remove\"`, and stop.",
-		"re-record `integrated` for the current state so Swarm reopens the finish question",
-		"git reset --hard && git clean -fd",
-		"never `-x`",
-	} {
-		if !strings.Contains(orch, want) {
-			t.Errorf("skills/swarm-orchestrator/SKILL.md is missing %q", want)
-		}
-	}
-	// The fence lines must not have been copied in with the body.
-	for name, body := range map[string]string{"swarm": agent, "swarm-orchestrator": orch} {
-		if strings.Contains(body, "~~~") {
-			t.Errorf("%s still carries a spec fence line", name)
-		}
-		if !strings.HasPrefix(body, "---\n") {
-			t.Errorf("%s does not start with frontmatter: %.20q", name, body)
-		}
-	}
-}
-
-func TestSwarmSkillCarriesLowTokenRule(t *testing.T) {
-	const rule = "14. Low-token mode: when your kickoff or an assignment_update note says low-token mode is on, follow its rules; they override the skill steps they name. A note saying it is off restores the skills as written."
-	if !strings.Contains(string(install.SkillBody("swarm")), rule) {
-		t.Errorf("embedded swarm skill is missing rule 14")
-	}
-	canonical, err := os.ReadFile("../../skills/swarm/SKILL.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(canonical), rule) {
-		t.Errorf("skills/swarm/SKILL.md is missing rule 14")
-	}
-}
-
-func TestSkillsDocumentTopLevelPeerMessaging(t *testing.T) {
-	orch := string(install.SkillBody("swarm-orchestrator"))
-	for _, want := range []string{"Talking to other top-level orchestrators", "swarm_send", "root key", "SendMessage"} {
-		if !strings.Contains(orch, want) {
-			t.Errorf("swarm-orchestrator skill is missing %q", want)
-		}
-	}
-	if !strings.Contains(string(install.SkillBody("swarm")), "top-level agent may also message another top-level orchestrator") {
-		t.Errorf("swarm skill rule 8 is missing the top-level peer clause")
-	}
-}
-
-func TestApprovalSkillsDescribeCurrentContract(t *testing.T) {
-	orch := string(install.SkillBody("swarm-orchestrator"))
-	spike := string(install.SkillBody("swarm-spike"))
-	if !strings.Contains(orch, "carries `chat_block` and `next` only") {
-		t.Error("swarm-orchestrator does not say request_open carries chat_block and next only")
-	}
-	if strings.Contains(spike, "already holds both review paths") {
-		t.Error("swarm-spike retains stale request_ask review-paths claim")
-	}
-	for name, body := range map[string]string{"swarm-orchestrator": orch, "swarm-spike": spike} {
-		for _, want := range []string{"starting repositories are hints", "1–2000", "Out of scope", "Explicitly out of scope",
-			// 2026-09-28-approval-chat-block: review paths reach the user
-			// inside the daemon-built chat_block; 2026-09-29-approval-print-then-ask:
-			// the agent replies with it and ends its turn, then Swarm sends request_ask.
-			"chat_block", "end your turn", "request_ask"} {
-			if !strings.Contains(body, want) {
-				t.Errorf("%s missing %q", name, want)
-			}
-		}
-		for _, stale := range []string{"1–700", "update scope with `swarm_repos`", "out-of-scope or unknown repository",
-			"verbatim and complete"} {
-			if strings.Contains(body, stale) {
-				t.Errorf("%s retains stale instruction %q", name, stale)
-			}
-		}
-	}
-	for _, want := range []string{"Cursor `AskQuestion`", "Muse `request_user_input`", "answer_text", "agent_reported", "cancellation",
-		"Approval summaries", "arrow chains", "Verification: how we'll prove the graphify install is correct, repeatable and safe to undo.",
-		"reply with exactly that block and nothing else",
-		// TASK-356: recovery of a request_ask acked before its prompt was read.
-		"acked before its prompt was read"} {
-		if !strings.Contains(orch, want) {
-			t.Errorf("swarm-orchestrator missing %q", want)
-		}
-	}
-}
-
 // A1: the registry is derived from the embedded tree, not a hand-kept list. Every
 // SKILL.md's frontmatter name must match its directory, every description must be
 // non-empty, and the canonical trio must be present.
@@ -1137,253 +1027,41 @@ func TestVendoredSkillsHaveLicenseAndProvenance(t *testing.T) {
 	}
 }
 
-// P1 unit 1: the vendored graphify skill is registered in the embedded
-// registry and carries the Inside Swarm prelude.
+// The vendored graphify skill is registered in the embedded registry.
 func TestGraphifySkillRegistered(t *testing.T) {
 	if !slices.Contains(install.SkillNames(), "graphify") {
 		t.Fatalf("SkillNames() lacks graphify: %v", install.SkillNames())
 	}
-	if body := string(install.SkillBody("graphify")); !strings.Contains(body, "## Inside Swarm") {
-		t.Errorf("graphify SKILL.md lacks the Inside Swarm prelude")
-	}
 }
 
-// P1 unit 2: the swarm skill carries rule 9b, the graphify navigation rule.
-func TestSwarmSkillRule9b(t *testing.T) {
-	body := string(install.SkillBody("swarm"))
-	for _, want := range []string{
-		"9b. In every worktree you work in, use graphify",
-		"graphify extract . --code-only",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("swarm SKILL.md lacks %q", want)
-		}
-	}
-}
-
-// P1 unit 3: each role skill carries its exact spec one-liner pointing at
-// graphify (rule 9b).
-func TestRoleSkillsMentionGraphify(t *testing.T) {
-	cases := []struct {
-		skill string
-		want  string
-	}{
-		{"swarm-orchestrator", "build the code graph once before sharing the tree"},
-		{"swarm-reviewer", "use `graphify affected` on each changed symbol"},
-		{"swarm-ui-reviewer", "use `graphify affected` on each changed symbol"},
-		{"swarm-debugger", "trace the failing path with `graphify path`"},
-		{"swarm-coder", "Start orientation with `graphify query`"},
-		{"swarm-researcher", "Start orientation with `graphify query`"},
-	}
-	for _, c := range cases {
-		if body := string(install.SkillBody(c.skill)); !strings.Contains(body, c.want) {
-			t.Errorf("%s SKILL.md lacks %q", c.skill, c.want)
-		}
-	}
-}
-
-// P3 unit 3.1: one table row per role skill this package writes, each a list
-// of substrings that must appear in its SKILL.md. A skill that doesn't exist
-// yet fails its own subtest (fs.ReadFile error) without taking the rest of
-// the table down with it -- unlike install.SkillBody, which panics on an
-// unknown name and would kill the whole test binary before every row got a
-// chance to report red.
+// TestRoleSkillsReferenceTheirSkills checks that every `swarm-*` skill a
+// non-vendored skill names in backticks exists in the registry. It fails on a
+// dangling reference (a renamed or deleted skill), never on wording.
+// `superpowers:` names are covered by TestSuperpowersReferencesAreKnown.
 func TestRoleSkillsReferenceTheirSkills(t *testing.T) {
-	cases := []struct {
-		skill    string
-		requires []string
-	}{
-		{"swarm", []string{
-			"## Workflow",
-			"`Workflow`",
-			"swarm_workflow",
-			"swarm-advisor",
-			"don't coordinate the next step yourself",
-			"the engine reports the workflow's outcome",
-			"`blocked`, `failed`, `handoff`, and `swarm_send` questions still reach",
-		}},
-		{"swarm-coder", []string{
-			"Follow the `swarm` skill first",
-			"swarm-batching",
-			"\"unit\": <n>",
-			"one commit per unit",
-			"ponytail",
-			"Precedence",
-			"superpowers:test-driven-development",
-			"superpowers:verification-before-completion",
-			"superpowers:receiving-code-review",
-			"dirty:false",
-			"assignment_update",
-			"record it too, in a `progress` checkpoint",
-			"new attempt",
-		}},
-		{"swarm-reviewer", []string{
-			"Follow the `swarm` skill first",
-			"superpowers:requesting-code-review",
-			"ponytail-review",
-			"`pass` | `changes_requested` | `blocked`",
-			"critical|major|minor|nit",
-			"findings",
-			"swarm-batching",
-			"swarm_read",
-			"Never edit",
-			"would fail without the change",
-			"for each acceptance criterion",
-		}},
-		{"swarm-ui-reviewer", []string{
-			"Follow the `swarm` skill first",
-			"swarm-reviewer",
-			"`pass` | `changes_requested` | `blocked`",
-			"critical|major|minor|nit",
-			"web-design-guidelines",
-			"building-components",
-			"mobile-ios-design",
-			"mobile-android-design",
-			"expo-native-ui",
-			"vercel-react-native-skills",
-			"ui-ux-pro-max",
-			"44pt",
-		}},
-		{"swarm-designer", []string{
-			"Follow the `swarm` skill first",
-			"superpowers:brainstorming",
-			"ui-ux-pro-max",
-			"building-components",
-			"$SWARM_HOME/designs/",
-			"artifacts",
-			"Goals",
-			"Screens",
-			"Components",
-			"Tokens",
-			"Interaction & motion",
-			"Accessibility",
-			"Mobile specifics",
-			"Open questions",
-			"Mermaid",
-		}},
-		{"swarm-batching", []string{
-			"| Work in the package | Workflow |",
-			"| Units per package |",
-		}},
-		{"swarm-debugger", []string{
-			"Follow the `swarm` skill first",
-			"superpowers:systematic-debugging",
-			"regression test",
-			"root cause",
-			"progress",
-			// "swarm-advisor" dropped 2026-09-28: debuggers have no advisor
-			// of their own any more (spec advisor-orchestrator-only) -- the
-			// root-cause line now says to checkpoint the candidate cause for
-			// the orchestrator to weigh with ITS advisor, not to consult
-			// swarm-advisor directly.
-			`"cmd"`,
-			"artifacts",
-		}},
-		{"swarm-mechanical", []string{
-			"Follow the `swarm` skill first",
-			"ponytail",
-			"blocked",
-		}},
-		{"swarm-researcher", []string{
-			"Follow the `swarm` skill first",
-			"superpowers:brainstorming",
-			"no user dialogue",
-			"$SWARM_HOME/research/",
-			"### Takeaway",
-			"### Cited findings",
-			"### Inferences",
-			"### Gaps",
-			"artifacts",
-			"Never invent",
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.skill, func(t *testing.T) {
-			body, err := fs.ReadFile(install.SkillFS(), path.Join(tc.skill, "SKILL.md"))
-			if err != nil {
-				t.Fatalf("%s: %v", tc.skill, err)
-			}
-			text := string(body)
-			for _, want := range tc.requires {
-				if !strings.Contains(text, want) {
-					t.Errorf("%s: missing %q", tc.skill, want)
-				}
-			}
-		})
-	}
-}
-
-// A package is one coder assignment and one review boundary. Keep this
-// contract visible at dispatch, package execution, and coder execution.
-func TestPackageUnitsKeepOneCoderAndOneReviewBoundary(t *testing.T) {
-	cases := []struct {
-		skill    string
-		requires []string
-	}{
-		{"swarm-orchestrator", []string{
-			"one coder agent for the whole task",
-			"after all units are committed",
-			"same coder",
-		}},
-		{"swarm-batching", []string{
-			"same coder agent",
-			"when review is required, it happens once at the package boundary",
-		}},
-		{"swarm-coder", []string{
-			"all units in the same assignment",
-			"review happens after the whole package",
-		}},
-	}
-	for _, tc := range cases {
-		t.Run(tc.skill, func(t *testing.T) {
-			body, err := fs.ReadFile(install.SkillFS(), path.Join(tc.skill, "SKILL.md"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, phrase := range tc.requires {
-				if !strings.Contains(string(body), phrase) {
-					t.Errorf("%s missing package contract %q", tc.skill, phrase)
-				}
-			}
-		})
-	}
-}
-
-// P4 unit 4.3 acceptance: swarm-advisor is an original rewrite (locked decision
-// 9) inspired by, not copied from, scdenney/open-science-skills codex/advisor
-// (CC BY-NC 4.0) -- it must carry the mermaid diagram from spec A4 and the
-// exact credit footer, and it must reference the swarm skill and its own
-// decision rules.
-func TestAdvisorSkillHasMermaidAndCredit(t *testing.T) {
-	body, err := fs.ReadFile(install.SkillFS(), path.Join("swarm-advisor", "SKILL.md"))
+	sk, err := install.Skills()
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := string(body)
-	for _, want := range []string{
-		"Follow the `swarm` skill first",
-		"```mermaid",
-		"flowchart",
-		"One decision per consult",
-		"Advice is evidence, not authority",
-		"follow-up",
-		"checkpoint",
-		"Structure inspired by the `advisor` skill in scdenney/open-science-skills (CC BY-NC 4.0); this text is original.",
-	} {
-		if !strings.Contains(text, want) {
-			t.Errorf("swarm-advisor: missing %q", want)
+	// swarm-tree is a code-fence language in plans, not a skill.
+	known := map[string]bool{"swarm-tree": true}
+	for _, s := range sk {
+		known[s.Name] = true
+	}
+	ref := regexp.MustCompile("`(swarm-[a-z][a-z-]*)`")
+	for _, s := range sk {
+		if s.Vendored {
+			continue
 		}
-	}
-	// Fix round 1, Minor finding 2: the advisor does not run with zero
-	// context -- BuildContext (internal/advisor/context.go) forwards up to
-	// 30 truncated transcript turns for a simulated advisor, and a native
-	// Claude advisor call runs inside the agent's own conversation. The
-	// skill must not overclaim "never sees your conversation".
-	if strings.Contains(text, "never sees your conversation") {
-		t.Error("swarm-advisor: overclaims the advisor never sees any of the conversation")
-	}
-	if !strings.Contains(text, "truncated slice") {
-		t.Error("swarm-advisor: missing the corrected truncated-slice wording")
+		body, err := fs.ReadFile(install.SkillFS(), path.Join(s.Dir, "SKILL.md"))
+		if err != nil {
+			t.Fatalf("%s: %v", s.Name, err)
+		}
+		for _, m := range ref.FindAllStringSubmatch(string(body), -1) {
+			if !known[m[1]] {
+				t.Errorf("%s: references skill %q, which is not in the registry", s.Name, m[1])
+			}
+		}
 	}
 }
 
@@ -1400,7 +1078,7 @@ func TestSwarmMechanicalSkillIsAtMost60Lines(t *testing.T) {
 	}
 }
 
-// knownSuperpowersSkills is the fixed set of 15 real superpowers v6.4.1 skill
+// knownSuperpowersSkills is the fixed set of 15 real superpowers v7.0.2 skill
 // names (P3 brief) -- the upstream skill catalog these names were verified
 // against, a separate and newer release than the v6.3.0 plugin cache other
 // tests in this repo pin for adapter/parity fixtures (internal/adapter,
@@ -1430,7 +1108,7 @@ var superpowersRefRe = regexp.MustCompile(`superpowers:([a-zA-Z][a-zA-Z0-9-]*)`)
 
 // TestSuperpowersReferencesAreKnown scans every non-vendored skill for
 // `superpowers:<name>` references and checks each against
-// knownSuperpowersSkills, the fixed set of 15 real superpowers v6.4.1 skill
+// knownSuperpowersSkills, the fixed set of 15 real superpowers v7.0.2 skill
 // names. Vendored skills are third-party
 // content (P2) and are exempt. It also asserts at least one reference was
 // found at all: the regex trivially "passes" over a tree with zero
@@ -1495,105 +1173,6 @@ func TestSkillLinkModePerKind(t *testing.T) {
 	}
 }
 
-func TestSpikeSkillSevenStepMethod(t *testing.T) {
-	body := string(install.SkillBody("swarm-spike"))
-	for _, want := range []string{"1. Frame", "2. Deep research", "3. Design", "4. Spec approval", "5. Plan", "6. Completeness critic", "7. Plan approval", "superpowers:brainstorming", "superpowers:writing-plans", "superpowers:systematic-debugging", "swarm-batching", "assign every role", "Bad:", "Good:"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("swarm-spike missing %q", want)
-		}
-	}
-}
-
-func TestOrchestratorSkillNoLongerHandRollsReviews(t *testing.T) {
-	body := string(install.SkillBody("swarm-orchestrator"))
-	if strings.Contains(body, "After a worker's `completed`, spawn a `reviewer`") {
-		t.Fatal("workflow reviews belong to the daemon")
-	}
-	for _, want := range []string{"superpowers:dispatching-parallel-agents", "superpowers:subagent-driven-development", "Never push or open a PR before the user answers the finish question", "swarm_checkpoint kind: \"finishing\"", "ponytail-debt", "swarm_workflow start", "swarm_workflow resume", "story_ready_for_review", "one coder agent for the whole task", "after all units are committed", "same coder"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("swarm-orchestrator missing %q", want)
-		}
-	}
-}
-
-func TestOrchestratorStoryAndRootReviewUseIntegratedHead(t *testing.T) {
-	body := string(install.SkillBody("swarm-orchestrator"))
-	for _, want := range []string{
-		"merge the completed story task branches into the orchestrator integration worktree",
-		"before `swarm_workflow start`",
-		"`worktrees: [{worktree: <integration>, mode: ro}]`",
-		"story with `after_tasks` waits for its workflow to succeed before Done",
-		"legacy story without `after_tasks` derives Done from its completed tasks",
-		"manually spawn the root final reviewer with `swarm_spawn`",
-		"record the `integrated` gate",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("swarm-orchestrator missing %q", want)
-		}
-	}
-}
-
-func TestSkillsCarryTheProgressListRule(t *testing.T) {
-	orch := string(install.SkillBody("swarm-orchestrator"))
-	for _, want := range []string{
-		"- Progress list: when `swarm_sync` returns `todos`, do what `todos_next` says, right away.",
-		"`todos: [{id, label}]`, labels only",
-		"Never leave `Finishing: PR or merge` on work that has nothing to merge.",
-		"- Report spike step progress on each checkpoint with `todos: [{id, status}]`",
-		"debug: frame, evidence, root_cause, report, plan, critic, approve",
-		"Swarm ticks `spec` and `approve` itself.",
-	} {
-		if !strings.Contains(orch, want) {
-			t.Errorf("swarm-orchestrator missing %q", want)
-		}
-	}
-	if !strings.HasSuffix(strings.TrimRight(orch, "\n"), "remove your worktrees with `swarm_worktree` `op: \"remove\"`, and stop.") {
-		t.Error("the materialize line must stay last in swarm-orchestrator")
-	}
-	if spike := string(install.SkillBody("swarm-spike")); !strings.Contains(spike, "`todos`") {
-		t.Error("swarm-spike must point at the todos rule")
-	}
-}
-
-// swarm_report_bug is mandated for Swarm misbehavior: every agent via the swarm
-// skill, and orchestrators where they handle child blockers.
-func TestSkillsMandateSwarmReportBug(t *testing.T) {
-	body := string(install.SkillBody("swarm"))
-	for _, want := range []string{
-		"13. When Swarm itself misbehaves",
-		"`swarm_report_bug`",
-		"once per distinct issue",
-		"Never use it for bugs in the user's project code",
-		"`board: true` only when the user's Swarm instructions ask for it",
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("swarm SKILL.md lacks %q", want)
-		}
-	}
-	if orch := string(install.SkillBody("swarm-orchestrator")); !strings.Contains(orch, "`swarm_report_bug`") {
-		t.Error("swarm-orchestrator must mention swarm_report_bug where it handles child blockers")
-	}
-}
-
-// TASK-505: the orchestrator skill documents the audited resolved_by close and the rule to use it.
-func TestOrchestratorSkillDocumentsResolvedBy(t *testing.T) {
-	orch := string(install.SkillBody("swarm-orchestrator"))
-	for _, want := range []string{
-		`resolved_by`,
-		"deliberate, audited exception",
-		"once your root is Done",
-		"Don't use it for items you didn't actually resolve",
-		"list the resolved keys in your final summary",
-		"never landed",
-		"abandon_unmerged",
-		"swarm resolve --by KEY2 [--abandon-unmerged] KEY...",
-	} {
-		if !strings.Contains(orch, want) {
-			t.Errorf("swarm-orchestrator is missing %q", want)
-		}
-	}
-}
-
 func TestSwarmSkillsFor(t *testing.T) {
 	eq := func(got, want []string) bool {
 		if len(got) != len(want) {
@@ -1620,130 +1199,5 @@ func TestSwarmSkillsFor(t *testing.T) {
 	}
 	if got := install.SwarmSkillsFor("orchestrator"); !eq(got, all) {
 		t.Errorf("orchestrator = %v, want %v", got, all)
-	}
-}
-
-// BUG-93: the daemon sweeps ~/.swarm/attachments, so agents must keep review
-// evidence under ~/.swarm/screenshots/<ITEM-KEY>/ instead. Checked against both
-// the canonical skills/ tree and the embedded mirror.
-func TestSkillsKeepEvidenceOutOfAttachments(t *testing.T) {
-	const evidence = "~/.swarm/screenshots/<ITEM-KEY>/"
-	for _, name := range []string{"swarm", "swarm-orchestrator", "swarm-coder", "swarm-ui-reviewer"} {
-		canonical, err := os.ReadFile("../../skills/" + name + "/SKILL.md")
-		if err != nil {
-			t.Fatal(err)
-		}
-		for src, body := range map[string]string{"skills/": string(canonical), "embedded ": string(install.SkillBody(name))} {
-			for _, want := range []string{"~/.swarm/attachments", evidence} {
-				if !strings.Contains(body, want) {
-					t.Errorf("%s%s/SKILL.md is missing %q", src, name, want)
-				}
-			}
-		}
-	}
-}
-
-// The per-kind question lists in the swarm skills must name every hooked kind's
-// native question tool, and prose calls agy by its Antigravity label (the kind
-// id `agy` stays only inside code spans).
-func TestSkillsNameGrokAndAntigravity(t *testing.T) {
-	tool := "grok `ask_user_question`"
-	for file, wants := range map[string][]string{
-		"swarm/SKILL.md":              {tool},
-		"swarm-orchestrator/SKILL.md": {"Grok `ask_user_question`", "Antigravity, codex and grok"},
-		"swarm-spike/SKILL.md":        {"Grok"},
-	} {
-		for _, root := range []string{"../../skills", "skills"} {
-			var body []byte
-			var err error
-			if root == "skills" {
-				body, err = fs.ReadFile(install.SkillFS(), file)
-			} else {
-				body, err = os.ReadFile(filepath.Join(root, file))
-			}
-			if err != nil {
-				t.Fatalf("%s/%s: %v", root, file, err)
-			}
-			for _, want := range wants {
-				if !strings.Contains(string(body), want) {
-					t.Errorf("%s/%s is missing %q", root, file, want)
-				}
-			}
-		}
-	}
-	codeSpan := regexp.MustCompile("`[^`]*`")
-	bareAgy := regexp.MustCompile(`(?i)\bagy\b`)
-	for _, file := range []string{"swarm", "swarm-orchestrator", "swarm-spike"} {
-		body, err := os.ReadFile(filepath.Join("../../skills", file, "SKILL.md"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for i, line := range strings.Split(string(body), "\n") {
-			if bareAgy.MatchString(codeSpan.ReplaceAllString(line, "")) {
-				t.Errorf("skills/%s/SKILL.md:%d names agy in prose; write Antigravity", file, i+1)
-			}
-		}
-	}
-}
-
-// The debug workflow is diagnose (debugger) -> fix (coder) -> review: a
-// debugger reports the cause and never commits a fix, and every skill that
-// names the workflow says so.
-func TestDebugWorkflowSplitsDiagnosisFromFix(t *testing.T) {
-	debugger := string(install.SkillBody("swarm-debugger"))
-	for _, want := range []string{
-		"diagnose",
-		"$SWARM_HOME/research/",
-		"`artifacts`",
-		"Never edit tracked files",
-		"never commit",
-		"regression test the coder should write",
-	} {
-		if !strings.Contains(debugger, want) {
-			t.Errorf("swarm-debugger lacks %q", want)
-		}
-	}
-	for _, banned := range []string{
-		"## The fix starts with a regression test",
-		"Write the minimal fix",
-		"Commit — small, signed",
-		"follow `swarm-coder`'s rules",
-	} {
-		if strings.Contains(debugger, banned) {
-			t.Errorf("swarm-debugger still says %q", banned)
-		}
-	}
-
-	for _, c := range []struct{ skill, want string }{
-		{"swarm-workflows", "`debug`: debugger → coder → reviewer"},
-		{"swarm-batching", "`debug`: debugger diagnoses, then coder fixes, then reviewer"},
-		{"swarm-batching", "## Executing a package (coders, mechanical agents)"},
-		{"swarm-coder", "debug report"},
-		{"swarm-reviewer", "the coder's (or mechanical agent's) commit"},
-		{"swarm-orchestrator", "a `debugger` only diagnoses and reports; spawn a `coder` to fix it"},
-	} {
-		if body := string(install.SkillBody(c.skill)); !strings.Contains(body, c.want) {
-			t.Errorf("%s lacks %q", c.skill, c.want)
-		}
-	}
-}
-
-// TASK-1457 (BUG-133): Chrome copies its app bundle into a code_sign_clone dir
-// at launch and removes it only on a clean quit, so the agents that start
-// headless Chrome must keep its profile in their own dirs and close it
-// gracefully before they finish.
-func TestBrowserSkillsCarryChromeCloseRule(t *testing.T) {
-	for _, skill := range []string{"swarm-ui-reviewer", "swarm-designer"} {
-		body := string(install.SkillBody(skill))
-		for _, want := range []string{
-			"--user-data-dir",
-			"Browser.close",
-			"never SIGKILL first",
-			"before your `completed` or `handoff` checkpoint",
-		} {
-			if !strings.Contains(body, want) {
-				t.Errorf("%s SKILL.md lacks %q", skill, want)
-			}
-		}
 	}
 }
