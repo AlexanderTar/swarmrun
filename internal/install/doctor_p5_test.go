@@ -256,3 +256,89 @@ func TestDoctorWarnsWithoutPython3(t *testing.T) {
 		t.Errorf("detail should mention python3: %+v", ch)
 	}
 }
+
+// seedSuperpowersVersion writes what each kind records about its installed
+// superpowers: claude's installed_plugins.json, codex's cache directory name,
+// and package.json for the rest (muse nests it under package/).
+func seedSuperpowersVersion(t *testing.T, c install.Config, k install.Kind, version string) {
+	t.Helper()
+	pkg := `{"name":"superpowers","version":"` + version + `"}`
+	write := func(p, body string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switch k {
+	case install.KindClaude:
+		write(c.Claude("plugins", "installed_plugins.json"),
+			`{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{"scope":"user","version":"`+version+`"}]}}`)
+	case install.KindCodex:
+		write(c.Codex("plugins", "cache", "openai-curated-remote", "superpowers", version, "README.md"), "#")
+	case install.KindAgy:
+		write(c.Gemini("config", "plugins", "superpowers", "package.json"), pkg)
+	case install.KindCursor:
+		write(c.Cursor("plugins", "local", "superpowers", "package.json"), pkg)
+	case install.KindMuse:
+		write(c.MuseData("plugins", "cache", "local", "superpowers", "4c47173258df", "package", "package.json"), pkg)
+	case install.KindGrok:
+		write(c.Grok("installed-plugins", "superpowers-21e2a56d", "package.json"), pkg)
+	}
+}
+
+// Doctor shows each installed kind's superpowers version and fails the row
+// below 7.0.2 with the command that kind needs to update; 7.0.2 and later pass.
+func TestDoctorReportsSuperpowersVersionPerKindAndWarnsBelowTheMinimum(t *testing.T) {
+	update := map[install.Kind]string{
+		install.KindClaude: "claude plugin update superpowers@superpowers-marketplace",
+		install.KindCodex:  "comes from OpenAI's curated catalog",
+		install.KindAgy:    "agy plugin install https://github.com/obra/superpowers.git",
+		install.KindCursor: "swarm install",
+		install.KindMuse:   "muse plugins update superpowers",
+		install.KindGrok:   "remove ~/.swarm/grok/installed-plugins/superpowers-* and rerun swarm install",
+	}
+	for k, cmd := range update {
+		for _, tc := range []struct {
+			version string
+			ok      bool
+		}{{"6.3.0", false}, {"7.0.1", false}, {"7.0.2", true}, {"7.0.10", true}, {"7.1.0", true}, {"8.0.0", true}} {
+			t.Run(string(k)+"/"+tc.version, func(t *testing.T) {
+				c := fakeHome(t)
+				seedSuperpowersVersion(t, c, k, tc.version)
+				var row *install.Check
+				checks := newTestDoctor(t, c, k).Checks(context.Background())
+				for i := range checks {
+					if checks[i].Name == k.Display()+" superpowers version" {
+						row = &checks[i]
+					}
+				}
+				if row == nil {
+					t.Fatalf("no %q row in %+v", k.Display()+" superpowers version", checks)
+				}
+				if row.OK != tc.ok {
+					t.Errorf("OK = %v, want %v (detail %q)", row.OK, tc.ok, row.Detail)
+				}
+				if !strings.Contains(row.Detail, tc.version) {
+					t.Errorf("detail %q does not show version %s", row.Detail, tc.version)
+				}
+				if got := strings.Contains(row.Detail, cmd); got == tc.ok {
+					t.Errorf("detail %q: update command %q present = %v, want %v", row.Detail, cmd, got, !tc.ok)
+				}
+			})
+		}
+	}
+}
+
+// With no readable version there is nothing to report or warn about: the
+// existing "<kind> superpowers" row already says it isn't installed.
+func TestDoctorHasNoSuperpowersVersionRowWhenNoVersionIsRecorded(t *testing.T) {
+	c := fakeHome(t)
+	for _, ch := range newTestDoctor(t, c, install.KindClaude, install.KindCodex).Checks(context.Background()) {
+		if strings.HasSuffix(ch.Name, "superpowers version") {
+			t.Errorf("unexpected row %+v", ch)
+		}
+	}
+}

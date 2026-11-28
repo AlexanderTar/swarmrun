@@ -108,6 +108,9 @@ func (d Doctor) superpowers(ctx context.Context) []Check {
 		}
 		ok, detail := SuperpowersOK(d.Cfg, k)
 		out = append(out, Check{name, ok, detail})
+		if vc, ok := superpowersVersionCheck(d.Cfg, k); ok {
+			out = append(out, vc)
+		}
 	}
 	return out
 }
