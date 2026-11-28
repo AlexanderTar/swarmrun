@@ -591,8 +591,9 @@ func (s *Store) carriedEvidence(ctx context.Context, tx *sql.Tx, itemID, current
 // recorded with its green (path -> sha) and when that agent's activity ended
 // (unix milliseconds).
 type earlierProof struct {
-	heads map[string]string
-	endMs int64
+	render bool // a render entry (a render unit's proof), not a red-then-green pair
+	heads  map[string]string
+	endMs  int64
 }
 
 // carryFromEarlierAgents drops from left the units an earlier agent of this
@@ -612,7 +613,7 @@ type earlierProof struct {
 // greens anchored to the same HEADs are ambiguous, so neither carries. Change
 // detection is by file: a fresh agent editing a file a carried unit's commit
 // touched (even for another unit) forces new red/green or a waiver.
-func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int) ([]int, error) {
+func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int, proofOf func(int) string) ([]int, error) {
 	if len(left) == 0 || len(in.Git) == 0 {
 		return left, nil
 	}
@@ -655,7 +656,7 @@ func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run work
 		carried := false
 		for _, byUnit := range proofs {
 			p, ok := byUnit[u]
-			if ok && !sharesAnchor(byUnit, u) && s.unitCommitCarries(ctx, wts, in.Git, p) {
+			if ok && p.render == (proofOf(u) == items.ProofRender) && !sharesAnchor(byUnit, u) && s.unitCommitCarries(ctx, wts, in.Git, p) {
 				carried = true
 				break
 			}
@@ -668,7 +669,7 @@ func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run work
 }
 
 // earlierAgentProofs finds, for every unit agentID proved, its first
-// red-then-green on the agent's checkpoints, the worktree HEADs recorded with
+// red-then-green (or render entry) on the agent's checkpoints, the worktree HEADs recorded with
 // that green, and the end of that agent's activity. A green without recorded
 // heads (written by an older daemon) never carries.
 func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID string) (map[int]earlierProof, error) {
@@ -701,6 +702,8 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 				reds[v.Unit] = true
 			case v.Phase == "green" && v.OK && reds[v.Unit] && len(v.Heads) > 0:
 				proofs[v.Unit] = earlierProof{heads: v.Heads}
+			case v.Phase == "render" && v.OK && strings.TrimSpace(v.Note) != "" && len(v.Heads) > 0:
+				proofs[v.Unit] = earlierProof{render: true, heads: v.Heads}
 			}
 		}
 	}
@@ -788,7 +791,7 @@ func (s *Store) unitCommitCarries(ctx context.Context, wts []rwWorktree, refs []
 	return false
 }
 
-// stampHeads returns vs with each unit-tagged green carrying the HEAD of
+// stampHeads returns vs with each unit-tagged green or render carrying the HEAD of
 // every rw worktree agentID holds, and every other entry stripped of heads:
 // they are the daemon's anchors, never the agent's claim.
 func (s *Store) stampHeads(ctx context.Context, tx *sql.Tx, agentID string, vs []Verify) []Verify {
@@ -797,7 +800,7 @@ func (s *Store) stampHeads(ctx context.Context, tx *sql.Tx, agentID string, vs [
 	loaded := false
 	for i, v := range out {
 		out[i].Heads = nil
-		if v.Unit == 0 || v.Phase != "green" || !v.OK {
+		if v.Unit == 0 || v.Phase != "green" && v.Phase != "render" || !v.OK {
 			continue
 		}
 		if !loaded {
@@ -901,10 +904,12 @@ const (
 // the current round: the command on both runs, and on the failing run a note
 // quoting the failure (spec 2026-11-28 "Proof types").
 func completeRed(v Verify) bool {
-	return v.Phase == "red" && !v.OK && v.Cmd != "" && strings.TrimSpace(v.Note) != ""
+	return v.Phase == "red" && !v.OK && strings.TrimSpace(v.Cmd) != "" && strings.TrimSpace(v.Note) != ""
 }
 
-func completeGreen(v Verify) bool { return v.Phase == "green" && v.OK && v.Cmd != "" }
+func completeGreen(v Verify) bool {
+	return v.Phase == "green" && v.OK && strings.TrimSpace(v.Cmd) != ""
+}
 
 // unitEvidence classifies the red-before-green evidence for unit (0 means
 // untagged: a non-batched task's own evidence). strict also requires the
@@ -1070,6 +1075,9 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 			}
 			return it.Proof
 		}
+		if u < 1 || u > len(it.Units) {
+			return items.ProofTest // a finding's unit tag the task doesn't have: needs a pair like any unit
+		}
 		return it.Units[u-1].EffectiveProof()
 	}
 	var testUnits []int // the units whose proof is a test
@@ -1114,7 +1122,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 			}
 			left = append(left, u)
 		}
-		return s.carryFromEarlierAgents(ctx, tx, run, a, in, entries, left)
+		return s.carryFromEarlierAgents(ctx, tx, run, a, in, entries, left, proofOf)
 	}
 
 	var required []int
@@ -1183,7 +1191,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 				}
 				// A finding on a render or check unit is fixed without a new
 				// test: its evidence is a new render or the passing check.
-				if u <= len(it.Units) && proofOf(u) != items.ProofTest {
+				if proofOf(u) != items.ProofTest {
 					continue
 				}
 				units[u] = true

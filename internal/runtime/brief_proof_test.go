@@ -45,3 +45,29 @@ func TestBriefShowsEachUnitsProof(t *testing.T) {
 		t.Errorf("reviewer brief missing %q, got:\n%s", want, reviewer)
 	}
 }
+
+// A task without units still tells its coder when its proof is render or check.
+func TestBriefShowsTaskLevelProof(t *testing.T) {
+	it := items.Item{Key: "TASK-1", Title: "Layout", Brief: "do it", Steps: []string{"restyle the card"},
+		Proof: items.ProofRender, ProofReason: "pure layout"}
+	spec := workflow.Spec{Steps: workflow.Templates["tdd-reviewed"]}
+	in := BriefForStep(it, spec, "build", 1, 0, nil)
+	in.Key, in.Title, in.Name, in.Role, in.RootKey = it.Key, it.Title, "a", RoleCoder, it.Key
+	got, err := RenderBrief(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "## Steps\n1. restyle the card\n\nProof: render, pure layout\n"; !strings.Contains(got, want) {
+		t.Errorf("brief missing %q, got:\n%s", want, got)
+	}
+	plain := it
+	plain.Proof, plain.ProofReason = "", ""
+	in = BriefForStep(plain, spec, "build", 1, 0, nil)
+	in.Key, in.Title, in.Name, in.Role, in.RootKey = it.Key, it.Title, "a", RoleCoder, it.Key
+	if got, err = RenderBrief(in); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(got, "Proof:") {
+		t.Errorf("a test task needs no proof line, got:\n%s", got)
+	}
+}

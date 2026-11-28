@@ -209,6 +209,9 @@ type BriefInput struct {
 	// Empty for a legacy (non-workflow) spawn.
 	Steps []string
 	Units []items.Unit
+	// Proof and ProofReason are the task-level proof of a task with Steps
+	// (empty or "test" shows nothing).
+	Proof, ProofReason string
 	// Workflow is the pre-rendered "## Workflow" section (workflow.Render),
 	// spec B6/B4. Empty for a legacy spawn. Its presence, not the item's own
 	// shape, is what gates the cap-collapse cascade below (Review Focus 1:
@@ -543,6 +546,9 @@ func renderBriefOnce(in BriefInput, collapseUnits, truncateContext bool) string 
 		for i, st := range in.Steps {
 			fmt.Fprintf(&b, "%d. %s\n", i+1, st)
 		}
+		if in.Proof != "" && in.Proof != items.ProofTest {
+			fmt.Fprintf(&b, "\nProof: %s\n", strings.TrimPrefix(workflow.ProofLabel(in.Proof, in.ProofReason), "proof: "))
+		}
 	}
 	if truncateContext && len(in.Context) > 0 {
 		b.WriteString("\n## Context\n- " + contextTruncated + "\n")
@@ -567,13 +573,15 @@ func renderBriefOnce(in BriefInput, collapseUnits, truncateContext bool) string 
 // same split BriefInput already had before this package existed.
 func BriefForStep(it items.Item, spec workflow.Spec, stepID string, round, extraRounds int, ctxLines []string) BriefInput {
 	return BriefInput{
-		Objective:  it.Brief,
-		Acceptance: it.Acceptance,
-		Verify:     it.Verify,
-		Context:    ctxLines,
-		Steps:      it.Steps,
-		Units:      it.Units,
-		Workflow:   workflow.Render(spec, stepID, round, extraRounds),
+		Objective:   it.Brief,
+		Acceptance:  it.Acceptance,
+		Verify:      it.Verify,
+		Context:     ctxLines,
+		Steps:       it.Steps,
+		Units:       it.Units,
+		Proof:       it.Proof,
+		ProofReason: it.ProofReason,
+		Workflow:    workflow.Render(spec, stepID, round, extraRounds),
 	}
 }
 

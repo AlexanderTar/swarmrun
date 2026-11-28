@@ -62,6 +62,8 @@ func TestTDDGateNeedsCmdAndNote(t *testing.T) {
 		{"red with a blank note", []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "  "}, green}, incompleteSingle},
 		{"red without cmd", []Verify{{Phase: "red", OK: false, Note: "got 1, want 2"}, green}, incompleteSingle},
 		{"green without cmd", []Verify{red, {Phase: "green", OK: true}}, incompleteSingle},
+		{"red with a blank cmd", []Verify{{Cmd: "  ", Phase: "red", OK: false, Note: "got 1, want 2"}, green}, incompleteSingle},
+		{"green with a blank cmd", []Verify{red, {Cmd: " \t", Phase: "green", OK: true}}, incompleteSingle},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -200,5 +202,17 @@ func TestTDDGateFixRoundByProof(t *testing.T) {
 			{Severity: "major", File: "a.go", Summary: "bug", Unit: 1},
 			{Severity: "major", File: "card.css", Summary: "misaligned", Unit: 2}})
 		wantRefusal(t, complete(s, ses), `TDD evidence missing for unit(s) 1: record red then green with "unit": <n>.`+hintCopy)
+	})
+	// A finding naming a unit the task doesn't have is refused like any unit with no
+	// evidence; it must never index past the units.
+	t.Run("a finding on a unit past the last one is refused, not a crash", func(t *testing.T) {
+		s, ses := setup(t, []workflow.Finding{{Severity: "major", File: "a.go", Summary: "bug", Unit: 7}})
+		wantRefusal(t, complete(s, ses), `TDD evidence missing for unit(s) 7: record red then green with "unit": <n>.`+hintCopy)
+	})
+	t.Run("a finding on a negative unit is refused, not a crash", func(t *testing.T) {
+		s, ses := setup(t, []workflow.Finding{{Severity: "major", File: "a.go", Summary: "bug", Unit: -1}})
+		if err := complete(s, ses); err == nil {
+			t.Fatal("a finding on unit -1 needs evidence, completed was accepted")
+		}
 	})
 }
