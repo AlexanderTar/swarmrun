@@ -53,8 +53,9 @@ jobs:
       - run: make web-build
       - name: Install tmux and gpg for the tests that drive them
         run: brew install tmux gnupg
-      - run: go test -race -gcflags='modernc.org/...=-d=checkptr=0' -timeout 30m ./...
-      - run: scripts/cover.sh
+      - run: go test -race -gcflags='modernc.org/...=-race=false -d=checkptr=0' -cover -timeout 30m ./... | tee go-test.out
+        shell: bash # -eo pipefail, so a failing test still fails the step
+      - run: scripts/cover.sh go-test.out
 
   go-test-linux:
     name: Go tests and coverage (Linux)
@@ -74,8 +75,9 @@ jobs:
         run: |
           /home/linuxbrew/.linuxbrew/bin/brew install tmux
           echo "$(/home/linuxbrew/.linuxbrew/bin/brew --prefix tmux)/bin" >> "$GITHUB_PATH"
-      - run: go test -race -gcflags='modernc.org/...=-d=checkptr=0' -timeout 30m ./...
-      - run: scripts/cover.sh
+      - run: go test -race -gcflags='modernc.org/...=-race=false -d=checkptr=0' -cover -timeout 30m ./... | tee go-test.out
+        shell: bash # -eo pipefail, so a failing test still fails the step
+      - run: scripts/cover.sh go-test.out
 
   web-test:
     name: Web tests and typecheck

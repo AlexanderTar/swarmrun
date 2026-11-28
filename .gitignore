@@ -21,3 +21,4 @@ __pycache__/
 
 # Vercel CLI state
 .vercel/
+go-test.out

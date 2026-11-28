@@ -1,4 +1,6 @@
 UNAME_S := $(shell uname -s)
+# bash, for `set -o pipefail` in test-go (macOS ships GNU Make 3.81, which ignores .SHELLFLAGS).
+SHELL := /bin/bash
 # Homebrew's Go on a Mac, otherwise whatever go is on PATH (Linux, CI).
 GO ?= $(or $(wildcard /opt/homebrew/bin/go),go)
 GOFMT ?= $(shell $(GO) env GOROOT)/bin/gofmt
@@ -48,9 +50,10 @@ lint: fmt vet staticcheck web-lint
 test: test-go test-web $(MENUBAR_TEST)
 
 # -race is several times slower; Go's 10m default timeout is too tight for internal/runtime.
+# One run feeds the coverage gate: -cover per package (no -coverpkg), tee'd under pipefail so a failing test still fails.
 test-go: vet fmt web-build
-	$(GO) test $(GO_TEST_FLAGS) -timeout 30m ./...
-	GO=$(GO) scripts/cover.sh
+	set -o pipefail; $(GO) test $(GO_TEST_FLAGS) -cover -timeout 30m ./... | tee go-test.out
+	GO=$(GO) scripts/cover.sh go-test.out
 
 test-web:
 	cd web && pnpm install --frozen-lockfile && pnpm test
