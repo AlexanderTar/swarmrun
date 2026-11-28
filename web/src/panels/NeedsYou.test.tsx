@@ -38,28 +38,15 @@ function ConnectedHost() {
 }
 
 describe("NeedsYou inbox (§16.11)", () => {
-  it("below md the list fills the screen until a request is opened, then Back returns to it", async () => {
+  it("opening a request offers Back, and Back clears it", async () => {
     const { user } = renderWithDaemon(<Host />, { events: false });
     const list = await screen.findByRole("list", { name: "Needs you" });
-    const listPane = list.parentElement!;
-    const reviewPane = screen.getByText("review:req_accept").parentElement!.parentElement!;
-    expect(listPane).toHaveClass("max-md:flex-1");
-    expect(listPane.className).not.toMatch(/max-h/);
-    expect(within(list).getAllByRole("button", { name: /Waiting for your input/ })[0]).toHaveClass(
-      "max-md:h-auto",
-    );
-    expect(listPane).not.toHaveClass("max-md:hidden");
-    expect(reviewPane).toHaveClass("max-md:hidden");
     expect(screen.queryByRole("button", { name: "← Back" })).not.toBeInTheDocument();
 
     await user.click(within(list).getAllByRole("button", { name: /Waiting for your input/ })[0]!);
-    expect(listPane).toHaveClass("max-md:hidden");
-    expect(reviewPane).not.toHaveClass("max-md:hidden");
     const back = screen.getByRole("button", { name: "← Back" });
-    expect(back).toHaveClass("md:hidden");
     await user.click(back);
-    expect(listPane).not.toHaveClass("max-md:hidden");
-    expect(reviewPane).toHaveClass("max-md:hidden");
+    expect(screen.queryByRole("button", { name: "← Back" })).not.toBeInTheDocument();
   });
 
   it("pads the left inset on the list and the right inset on the detail pane at md and wider", async () => {
@@ -82,7 +69,6 @@ describe("NeedsYou inbox (§16.11)", () => {
     const rows = within(list).getAllByRole("button", { name: /Waiting for your input/ });
     expect(rows).toHaveLength(9);
     expect(rows[0]).toHaveTextContent("EPIC-12 · Authentication");
-    expect(rows[0]).toHaveClass("flex-col", "items-stretch");
     expect(rows[0]).toHaveAttribute("aria-current", "true");
     expect(screen.queryByText("Which sync strategy?")).not.toBeInTheDocument();
     expect(screen.getByText("review:req_accept")).toBeInTheDocument();

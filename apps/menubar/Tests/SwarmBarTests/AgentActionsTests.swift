@@ -99,16 +99,28 @@ final class AgentActionsTests: XCTestCase {
         XCTAssertEqual(AgentTree.rowLabel(node(.orchestrator, effective: false)), "orch, Running")
     }
 
-    func testQueued() { XCTAssertEqual(labels(agent(nil, agentState: .queued)), ["cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"]) }
-
-    func testSpawning() {
-        XCTAssertEqual(labels(agent(.spawning)), ["terminal:Open terminal", "cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"])
-        XCTAssertEqual(labels(agent(.spawning), tmux: false), ["terminal:Open terminal:disabled", "cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"])
-    }
-
-    func testRunningWaitingAndStale() {
-        for a in [agent(.running), agent(.running, waiting: true), agent(.running, stale: true)] {
-            XCTAssertEqual(labels(a), ["terminal:Open terminal", "pause:Pause", "cancel:Cancel:menu", "handoff:Handoff:menu"])
+    func testEachStateOffersItsActions() {
+        let run = ["terminal:Open terminal", "pause:Pause", "cancel:Cancel:menu", "handoff:Handoff:menu"]
+        let pausing = ["terminal:Open terminal", "pause:Pausing…:disabled"]
+        let table: [(String, AgentNode, Bool, [String])] = [
+            ("queued", agent(nil, agentState: .queued), true, ["cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"]),
+            ("spawning", agent(.spawning), true, ["terminal:Open terminal", "cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"]),
+            ("spawning without a pane", agent(.spawning), false, ["terminal:Open terminal:disabled", "cancel:Cancel:menu", "handoff:Wait for startup:disabled:menu"]),
+            ("running", agent(.running), true, run),
+            ("waiting", agent(.running, waiting: true), true, run),
+            ("stale", agent(.running, stale: true), true, run),
+            ("pause requested", agent(.pauseRequested), true, pausing + ["cancel:Cancel:menu"]),
+            ("quiescing", agent(.quiescing), true, pausing + ["cancel:Cancel:menu"]),
+            ("stopping", agent(.stopping), true, pausing + ["cancel:Cancel:disabled:menu"]),
+            ("paused", agent(.paused), true, ["resume:Resume", "cancel:Cancel:menu", "handoff:Handoff:menu"]),
+            ("interrupted", agent(.interrupted), true, ["resume:Resume", "ack:Acknowledge:menu", "cancel:Cancel:menu", "handoff:Handoff:menu"]),
+            ("crashed", agent(.crashed), true, ["retry:Retry", "ack:Acknowledge:menu", "terminal:Open terminal", "handoff:Handoff:menu"]),
+            ("failed", agent(.failed), true, ["retry:Retry", "ack:Acknowledge:menu", "terminal:Open terminal", "handoff:Handoff:menu"]),
+            ("crashed without a pane", agent(.crashed), false, ["retry:Retry", "ack:Acknowledge:menu", "handoff:Handoff:menu"]),
+            ("failed without a pane", agent(.failed), false, ["retry:Retry", "ack:Acknowledge:menu", "handoff:Handoff:menu"]),
+        ]
+        for (name, a, tmux, expected) in table {
+            XCTAssertEqual(labels(a, tmux: tmux), expected, name)
         }
         XCTAssertEqual(AgentTree.actions(agent(.running), tmuxAlive: true, connected: true)[1].scope, .session)
     }
@@ -117,26 +129,6 @@ final class AgentActionsTests: XCTestCase {
         let o = agent(.running, role: .orchestrator)
         XCTAssertEqual(labels(o), ["terminal:Open terminal", "pause:Pause group", "cancel:Cancel:menu", "handoff:Handoff:menu"])
         XCTAssertEqual(AgentTree.actions(o, tmuxAlive: true, connected: true)[1].scope, .subtree)
-    }
-
-    func testPausingStatesKeepCancelAvailableUntilStopIsRequested() {
-        for s: SessionState in [.pauseRequested, .quiescing] {
-            XCTAssertEqual(labels(agent(s)), ["terminal:Open terminal", "pause:Pausing…:disabled", "cancel:Cancel:menu"])
-        }
-        XCTAssertEqual(labels(agent(.stopping)), ["terminal:Open terminal", "pause:Pausing…:disabled", "cancel:Cancel:disabled:menu"])
-    }
-
-    func testPaused() { XCTAssertEqual(labels(agent(.paused)), ["resume:Resume", "cancel:Cancel:menu", "handoff:Handoff:menu"]) }
-
-    func testInterrupted() {
-        XCTAssertEqual(labels(agent(.interrupted)), ["resume:Resume", "ack:Acknowledge:menu", "cancel:Cancel:menu", "handoff:Handoff:menu"])
-    }
-
-    func testCrashedAndFailed() {
-        for s: SessionState in [.crashed, .failed] {
-            XCTAssertEqual(labels(agent(s)), ["retry:Retry", "ack:Acknowledge:menu", "terminal:Open terminal", "handoff:Handoff:menu"])
-            XCTAssertEqual(labels(agent(s), tmux: false), ["retry:Retry", "ack:Acknowledge:menu", "handoff:Handoff:menu"])
-        }
     }
 
     func testFailedAtPreflight() {

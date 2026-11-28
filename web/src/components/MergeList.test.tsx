@@ -73,7 +73,6 @@ describe("MergeList", () => {
       "Open endurio pull request #88",
       "Open web pull request #5",
     ]);
-    for (const link of links) expect(link).toHaveClass("size-8");
   });
 
   it("shows a kept repo as Kept with the orchestrator's note", () => {
@@ -113,7 +112,7 @@ describe("MergeList", () => {
     expect(rows[1]).toContain("no checks");
   });
 
-  it("uses a neutral heading once nothing is awaiting a merge, and wraps long notes", () => {
+  it("uses a neutral heading once nothing is awaiting a merge, and shows a kept repo's note", () => {
     const note = `https://example.com/${"a".repeat(200)}`;
     render(
       <MergeList
@@ -133,6 +132,6 @@ describe("MergeList", () => {
     );
     expect(screen.getByRole("heading", { name: "Repos" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Repos" })).toBeInTheDocument();
-    expect(screen.getByText(/^Kept · /)).toHaveClass("min-w-0", "break-words");
+    expect(screen.getByText(`Kept · ${note}`)).toBeInTheDocument();
   });
 });

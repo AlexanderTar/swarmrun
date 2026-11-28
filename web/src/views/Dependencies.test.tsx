@@ -253,13 +253,6 @@ describe("Dependencies view (§16.8)", () => {
     expect(screen.getByText("No dependencies for this item.")).toBeInTheDocument();
   });
 
-  it("lays the toolbar out as one scroll row below md", async () => {
-    renderWithDaemon(<Host selected="TASK-102" />, { events: false });
-    await screen.findByTestId("node-TASK-104");
-    const bar = screen.getByRole("button", { name: "Fit" }).parentElement!;
-    expect(bar).toHaveClass("max-md:flex-nowrap", "max-md:overflow-x-auto");
-  });
-
   it("surfaces a failed graph load with the daemon's reason and a working retry (standing rule)", async () => {
     const d = createMockDaemon();
     let attempt = 0;

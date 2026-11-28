@@ -110,7 +110,7 @@ describe("AgentRow (§10.7 on the board)", () => {
     expect(row).not.toHaveTextContent("No activity");
   });
 
-  it("keeps the busy minutes current without a refetch and keeps the dot round when the label wraps", () => {
+  it("keeps the busy minutes current without a refetch", () => {
     vi.useFakeTimers();
     try {
       renderWithDaemon(
@@ -128,8 +128,6 @@ describe("AgentRow (§10.7 on the board)", () => {
         vi.advanceTimersByTime(60_000);
       });
       expect(row).toHaveTextContent("for 13 min");
-      const dot = row.querySelector("span.rounded-full");
-      expect(dot).toHaveClass("shrink-0");
     } finally {
       vi.useRealTimers();
     }

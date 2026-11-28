@@ -119,14 +119,51 @@ describe("displayState and labels (§16.2)", () => {
 });
 
 describe("agentActions (§10.7, one case per row)", () => {
-  it("queued: Cancel", () => {
-    expect(labels(makeAgent({ state: "queued", session: null }))).toEqual(["cancel:Cancel"]);
-  });
-  it("spawning: Open terminal, Cancel", () => {
-    expect(labels(makeAgent({ session: session("spawning") }))).toEqual([
-      "terminal:Terminal",
-      "cancel:Cancel",
-    ]);
+  it.each([
+    ["queued", makeAgent({ state: "queued", session: null }), ["cancel:Cancel"]],
+    [
+      "spawning",
+      makeAgent({ session: session("spawning") }),
+      ["terminal:Terminal", "cancel:Cancel"],
+    ],
+    [
+      "pause_requested",
+      makeAgent({ session: session("pause_requested") }),
+      ["terminal:Terminal", "pause:Pausing…:disabled", "cancel:Cancel"],
+    ],
+    [
+      "quiescing",
+      makeAgent({ session: session("quiescing") }),
+      ["terminal:Terminal", "pause:Pausing…:disabled", "cancel:Cancel"],
+    ],
+    [
+      "stopping",
+      makeAgent({ session: session("stopping") }),
+      ["terminal:Terminal", "pause:Pausing…:disabled", "cancel:Cancel:disabled"],
+    ],
+    ["paused", makeAgent({ session: session("paused") }), ["resume:Resume", "cancel:Cancel"]],
+    [
+      "interrupted",
+      makeAgent({ session: session("interrupted") }),
+      ["resume:Resume", "ack:Acknowledge", "cancel:Cancel"],
+    ],
+    [
+      "failed at preflight",
+      makeAgent({ session: null, preflight_error: "x" }),
+      ["retry:Retry", "cancel:Cancel"],
+    ],
+    [
+      "failed at preflight while still queued",
+      makeAgent({ state: "queued", session: null, preflight_error: "x" }),
+      ["retry:Retry", "cancel:Cancel"],
+    ],
+    [
+      "a cancelled step agent with can_retry",
+      makeAgent({ state: "finished", can_retry: true, session: session("cancelled") }),
+      ["retry:Retry"],
+    ],
+  ] as const)("%s offers its actions", (_state, agent, expected) => {
+    expect(labels(agent)).toEqual(expected);
   });
   it("running (and waiting, stale): Terminal, Pause, Cancel", () => {
     for (const s of [
@@ -149,36 +186,6 @@ describe("agentActions (§10.7, one case per row)", () => {
     expect(labels(a)).toEqual(["terminal:Terminal", "pause:Pause group", "cancel:Cancel"]);
     expect(agentActions(a)[1]?.body).toEqual({ scope: "subtree" });
   });
-  it.each(["pause_requested", "quiescing"] as const)(
-    "%s: Terminal, a disabled Pausing…, and an enabled Cancel",
-    (s) => {
-      expect(labels(makeAgent({ session: session(s) }))).toEqual([
-        "terminal:Terminal",
-        "pause:Pausing…:disabled",
-        "cancel:Cancel",
-      ]);
-    },
-  );
-  it("stopping: Terminal, a disabled Pausing…, and a disabled Cancel", () => {
-    expect(labels(makeAgent({ session: session("stopping") }))).toEqual([
-      "terminal:Terminal",
-      "pause:Pausing…:disabled",
-      "cancel:Cancel:disabled",
-    ]);
-  });
-  it("paused: Resume, Cancel", () => {
-    expect(labels(makeAgent({ session: session("paused") }))).toEqual([
-      "resume:Resume",
-      "cancel:Cancel",
-    ]);
-  });
-  it("interrupted: Resume, Acknowledge, Cancel", () => {
-    expect(labels(makeAgent({ session: session("interrupted") }))).toEqual([
-      "resume:Resume",
-      "ack:Acknowledge",
-      "cancel:Cancel",
-    ]);
-  });
   it.each(["crashed", "failed"] as const)(
     "%s: Retry, Acknowledge, Terminal while the pane exists",
     (s) => {
@@ -193,21 +200,6 @@ describe("agentActions (§10.7, one case per row)", () => {
       ]);
     },
   );
-  it("failed at preflight: Retry, Cancel, even while the agent is still queued", () => {
-    expect(labels(makeAgent({ session: null, preflight_error: "x" }))).toEqual([
-      "retry:Retry",
-      "cancel:Cancel",
-    ]);
-    expect(labels(makeAgent({ state: "queued", session: null, preflight_error: "x" }))).toEqual([
-      "retry:Retry",
-      "cancel:Cancel",
-    ]);
-  });
-  it("cancelled step agent with can_retry: retry only", () => {
-    expect(
-      labels(makeAgent({ state: "finished", can_retry: true, session: session("cancelled") })),
-    ).toEqual(["retry:Retry"]);
-  });
 
   it("completed, cancelled and acknowledged: none", () => {
     expect(labels(makeAgent({ state: "finished", session: session("completed") }))).toEqual([]);

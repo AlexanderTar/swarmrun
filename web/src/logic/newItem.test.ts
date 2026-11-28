@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { seed } from "../mock/fixtures";
-import {
-  canCreate,
-  initialParent,
-  newItemPayload,
-  PARENT_TYPES,
-  parentOptions,
-  TITLE_MAX,
-} from "./newItem";
+import { canCreate, initialParent, newItemPayload, PARENT_TYPES, parentOptions } from "./newItem";
 
 const items = seed().items;
 const base = {
@@ -45,8 +38,10 @@ describe("new item rules (§16.5, I15)", () => {
   });
 
   it("validates and builds the payload", () => {
-    expect(TITLE_MAX).toBe(200);
     expect(canCreate(base)).toBe(true);
+    expect(canCreate({ ...base, title: "x".repeat(200) })).toBe(true);
+    expect(canCreate({ ...base, title: "x".repeat(201) })).toBe(false);
+    expect(canCreate({ ...base, title: ` ${"x".repeat(200)} ` })).toBe(true);
     expect(canCreate({ ...base, title: "  " })).toBe(false);
     expect(canCreate({ ...base, parentKey: "" })).toBe(false);
     expect(canCreate({ ...base, type: "epic", parentKey: "" })).toBe(true);

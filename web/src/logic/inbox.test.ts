@@ -118,25 +118,22 @@ describe("requestTarget", () => {
       agent: "orch",
     });
   });
-  it("says paused for a paused or interrupted orchestrator", () => {
-    expect(requestTarget(q, [orch({ tmux_alive: false, state: "paused" })])).toEqual({
-      kind: "unavailable",
-      hint: "Orchestrator is paused. Resume it to continue.",
-    });
-    expect(requestTarget(q, [orch({ tmux_alive: false, state: "interrupted" })])).toEqual({
-      kind: "unavailable",
-      hint: "Orchestrator is paused. Resume it to continue.",
-    });
-  });
-  it("says not running otherwise, including an unknown agent", () => {
-    expect(requestTarget(q, [orch({ tmux_alive: false, state: "crashed" })])).toMatchObject({
-      kind: "unavailable",
-      hint: "Orchestrator isn't running.",
-    });
-    expect(requestTarget(q, [])).toMatchObject({
-      kind: "unavailable",
-      hint: "Orchestrator isn't running.",
-    });
+  it.each([
+    [
+      "paused",
+      { tmux_alive: false, state: "paused" },
+      "Orchestrator is paused. Resume it to continue.",
+    ],
+    [
+      "interrupted",
+      { tmux_alive: false, state: "interrupted" },
+      "Orchestrator is paused. Resume it to continue.",
+    ],
+    ["crashed", { tmux_alive: false, state: "crashed" }, "Orchestrator isn't running."],
+    ["unknown", null, "Orchestrator isn't running."],
+  ] as const)("says why a %s orchestrator's terminal is unavailable", (_name, session, hint) => {
+    const agents = session ? [orch(session)] : [];
+    expect(requestTarget(q, agents)).toEqual({ kind: "unavailable", hint });
   });
   it("is null only without a terminal agent; approvals with one get a target too", () => {
     expect(requestTarget({ ...q, terminal_agent: null }, [])).toBeNull();
