@@ -10,10 +10,34 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/items"
 )
 
+// lowTokenRepo is everything the low-token rules read or write. The production
+// adapter is storeLowTokenRepo (lowtoken_store.go); tests of the rules use an
+// in-memory fake and the DB-backed tests are the adapter's contract.
+type lowTokenRepo interface {
+	AgentByID(ctx context.Context, id string) (Agent, error)
+	AgentByName(ctx context.Context, name string) (Agent, error) // sql.ErrNoRows when unknown
+	Descendants(ctx context.Context, id string) ([]Agent, error)
+	LiveAgentIDs(ctx context.Context) ([]string, error)
+	GlobalLowToken(ctx context.Context) (bool, error)
+	SetOverride(ctx context.Context, agentID string, on bool) error
+	SetGlobalClearingOverrides(ctx context.Context, on bool) error // atomic: default plus every live override
+	Note(ctx context.Context, notes []lowTokenNote) error          // atomic: messages plus agent_changed events
+}
+
+// lowTokenNote is one live note for one agent.
+type lowTokenNote struct {
+	Agent Agent
+	Text  string
+}
+
 // LowTokenFor is the effective low-token value for a: the nearest orchestrator
 // (a itself included) with a non-NULL override wins, else the global default.
 // It is resolved at read time and never copied onto children.
 func (s *Store) LowTokenFor(ctx context.Context, a Agent) (bool, error) {
+	return lowTokenFor(ctx, storeLowTokenRepo{s}, a)
+}
+
+func lowTokenFor(ctx context.Context, r lowTokenRepo, a Agent) (bool, error) {
 	cur := a
 	for i := 0; i < 32; i++ {
 		if cur.Role == RoleOrchestrator && cur.LowToken != nil {
@@ -22,17 +46,17 @@ func (s *Store) LowTokenFor(ctx context.Context, a Agent) (bool, error) {
 		if cur.ParentAgentID == "" {
 			break
 		}
-		p, err := s.agentByID(ctx, cur.ParentAgentID)
+		p, err := r.AgentByID(ctx, cur.ParentAgentID)
 		if err != nil {
 			return false, err
 		}
 		cur = p
 	}
-	cfg, err := s.Settings.Get(ctx)
+	on, err := r.GlobalLowToken(ctx)
 	if err != nil {
 		return false, nil // fail open to "off"
 	}
-	return cfg.LowTokenMode, nil
+	return on, nil
 }
 
 // LowTokenOffNote is the live note sent when low-token mode turns off.
@@ -47,13 +71,13 @@ func LowTokenOnNote(role Role, kind string) string {
 func liveAgent(a Agent) bool { return a.State == AgentActive || a.State == AgentQueued }
 
 // lowTokenSnapshot maps each live agent in as to its effective low-token value.
-func (s *Store) lowTokenSnapshot(ctx context.Context, as []Agent) (map[string]bool, error) {
+func lowTokenSnapshot(ctx context.Context, r lowTokenRepo, as []Agent) (map[string]bool, error) {
 	out := make(map[string]bool, len(as))
 	for _, a := range as {
 		if !liveAgent(a) {
 			continue
 		}
-		v, err := s.LowTokenFor(ctx, a)
+		v, err := lowTokenFor(ctx, r, a)
 		if err != nil {
 			return nil, err
 		}
@@ -62,47 +86,39 @@ func (s *Store) lowTokenSnapshot(ctx context.Context, as []Agent) (map[string]bo
 	return out, nil
 }
 
-// noteLowTokenChanges enqueues one assignment_update note per live agent in as
-// whose effective value differs from before, and returns how many it noted.
-func (s *Store) noteLowTokenChanges(ctx context.Context, as []Agent, before map[string]bool) (int, error) {
-	after, err := s.lowTokenSnapshot(ctx, as)
+// noteLowTokenChanges notes each live agent in as whose effective value differs
+// from before, and returns how many it noted.
+func noteLowTokenChanges(ctx context.Context, r lowTokenRepo, as []Agent, before map[string]bool) (int, error) {
+	after, err := lowTokenSnapshot(ctx, r, as)
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	err = s.tx(ctx, func(tx *sql.Tx) error {
-		n = 0
-		for _, a := range as {
-			now, live := after[a.ID]
-			if !live || now == before[a.ID] {
-				continue
-			}
-			note := LowTokenOffNote
-			if now {
-				note = LowTokenOnNote(a.Role, string(a.Kind))
-			}
-			payload, err := json.Marshal(map[string]string{"note": note})
-			if err != nil {
-				return err
-			}
-			if _, err := s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
-				ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: payload}); err != nil {
-				return err
-			}
-			if err := s.publishAgentChanged(ctx, tx, a.Name, a.RootItemID); err != nil {
-				return err
-			}
-			n++
+	var notes []lowTokenNote
+	for _, a := range as {
+		now, live := after[a.ID]
+		if !live || now == before[a.ID] {
+			continue
 		}
-		return nil
-	})
-	return n, err
+		text := LowTokenOffNote
+		if now {
+			text = LowTokenOnNote(a.Role, string(a.Kind))
+		}
+		notes = append(notes, lowTokenNote{Agent: a, Text: text})
+	}
+	if err := r.Note(ctx, notes); err != nil {
+		return 0, err
+	}
+	return len(notes), nil
 }
 
 // SetLowToken sets an orchestrator's override and notes the live agents in its
 // subtree whose effective value changed. It returns how many it noted.
 func (s *Store) SetLowToken(ctx context.Context, name string, on bool) (int, error) {
-	orch, err := s.Agent(ctx, name)
+	return setLowToken(ctx, storeLowTokenRepo{s}, name, on)
+}
+
+func setLowToken(ctx context.Context, r lowTokenRepo, name string, on bool) (int, error) {
+	orch, err := r.AgentByName(ctx, name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, &items.Error{Code: items.CodeNotFound, Message: fmt.Sprintf("Unknown agent %s.", name)}
 	}
@@ -115,58 +131,55 @@ func (s *Store) SetLowToken(ctx context.Context, name string, on bool) (int, err
 	if !liveAgent(orch) {
 		return 0, &items.Error{Code: items.CodeBadRequest, Message: name + " has finished."}
 	}
-	desc, err := s.descendantAgents(ctx, orch.ID)
+	desc, err := r.Descendants(ctx, orch.ID)
 	if err != nil {
 		return 0, err
 	}
 	as := append([]Agent{orch}, desc...)
-	before, err := s.lowTokenSnapshot(ctx, as)
+	before, err := lowTokenSnapshot(ctx, r, as)
 	if err != nil {
 		return 0, err
 	}
-	if _, err := s.DB.ExecContext(ctx, `UPDATE agents SET low_token = ? WHERE id = ?`, on, orch.ID); err != nil {
+	if err := r.SetOverride(ctx, orch.ID, on); err != nil {
 		return 0, err
 	}
-	return s.noteLowTokenChanges(ctx, s.reloadAgents(ctx, as), before)
+	return noteLowTokenChanges(ctx, r, reloadAgents(ctx, r, as), before)
 }
 
 // SetLowTokenAll sets the global default, clears every live orchestrator's
 // override, and notes the live agents whose effective value changed.
 func (s *Store) SetLowTokenAll(ctx context.Context, on bool) (int, error) {
-	rows, err := s.queryIDs(ctx, `SELECT id FROM agents WHERE state IN ('active', 'queued')`)
+	return setLowTokenAll(ctx, storeLowTokenRepo{s}, on)
+}
+
+func setLowTokenAll(ctx context.Context, r lowTokenRepo, on bool) (int, error) {
+	ids, err := r.LiveAgentIDs(ctx)
 	if err != nil {
 		return 0, err
 	}
-	as := make([]Agent, 0, len(rows))
-	for _, id := range rows {
-		a, err := s.agentByID(ctx, id)
+	as := make([]Agent, 0, len(ids))
+	for _, id := range ids {
+		a, err := r.AgentByID(ctx, id)
 		if err != nil {
 			return 0, err
 		}
 		as = append(as, a)
 	}
-	before, err := s.lowTokenSnapshot(ctx, as)
+	before, err := lowTokenSnapshot(ctx, r, as)
 	if err != nil {
 		return 0, err
 	}
-	if err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := s.Settings.SetLowTokenModeTx(ctx, tx, on); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE agents SET low_token = NULL
-			WHERE role = 'orchestrator' AND state IN ('active', 'queued')`)
-		return err
-	}); err != nil {
+	if err := r.SetGlobalClearingOverrides(ctx, on); err != nil {
 		return 0, err
 	}
-	return s.noteLowTokenChanges(ctx, s.reloadAgents(ctx, as), before)
+	return noteLowTokenChanges(ctx, r, reloadAgents(ctx, r, as), before)
 }
 
 // reloadAgents re-reads as so the post-change snapshot sees the new overrides.
-func (s *Store) reloadAgents(ctx context.Context, as []Agent) []Agent {
+func reloadAgents(ctx context.Context, r lowTokenRepo, as []Agent) []Agent {
 	out := make([]Agent, 0, len(as))
 	for _, a := range as {
-		if fresh, err := s.agentByID(ctx, a.ID); err == nil {
+		if fresh, err := r.AgentByID(ctx, a.ID); err == nil {
 			a = fresh
 		}
 		out = append(out, a)
