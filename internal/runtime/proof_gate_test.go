@@ -237,6 +237,16 @@ func TestTDDGateRenderNoteNeedsAPath(t *testing.T) {
 		err := complete(s, ses, red, green, render("looks fine on the device"))
 		wantRefusal(t, err, `Render evidence for unit(s) 2 has no path: put the path of the screenshot or output in "note", not a description.`+hintCopy)
 	})
+	// A version number or a scale factor has a dot but is no file name.
+	for _, note := range []string{"v1.2", "scaled 1.5x on the device", "looks right at 2.0"} {
+		t.Run("refuses "+note, func(t *testing.T) {
+			s, _, _ := newStore(t)
+			_, ses, _ := buildOnly(t, s, workflow.GateTDD)
+			setProofUnits(t, s, "TASK-1", units...)
+			err := complete(s, ses, red, green, render(note))
+			wantRefusal(t, err, `Render evidence for unit(s) 2 has no path: put the path of the screenshot or output in "note", not a description.`+hintCopy)
+		})
+	}
 	for _, note := range []string{"shots/card.png", "~/.swarm/screenshots/TASK-1/card.png", "card.png (zoomed on the title)"} {
 		t.Run("accepts "+note, func(t *testing.T) {
 			s, _, _ := newStore(t)

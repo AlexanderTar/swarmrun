@@ -245,7 +245,7 @@ func (s *Store) nativePromptFor(ctx context.Context, tx *sql.Tx, req Request, se
 			if ex := exemptionsOfTreeJSON(treeJSON); len(ex) > 0 {
 				var b strings.Builder
 				b.WriteString(approveLine)
-				b.WriteString("\nUnits without a test (proof, reason):")
+				b.WriteString("\nUnits proven without a test:")
 				for _, e := range ex {
 					b.WriteString("\n- " + e)
 				}

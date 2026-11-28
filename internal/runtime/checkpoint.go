@@ -950,17 +950,28 @@ func hasRedBeforeGreen(entries []Verify, unit int) bool {
 	return unitEvidence(entries, unit, false) == evProven
 }
 
-// renderPathRe matches the extension of a file name: a dot, then 1-5
-// alphanumerics, at the end of a token (card.png, out.txt).
-var renderPathRe = regexp.MustCompile(`\.[A-Za-z0-9]{1,5}$`)
+// renderPathRe splits a token into a stem and a file extension: a dot, then 1-5
+// alphanumerics, at the end of the token (card.png, out.txt).
+var renderPathRe = regexp.MustCompile(`^(.*)\.([A-Za-z0-9]{1,5})$`)
+
+// hasLetter reports whether s holds an ASCII letter.
+func hasLetter(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' })
+}
 
 // hasPath reports whether a render note carries a path-shaped token: one with a
-// slash or a file extension, so "card.png" and "shots/a" count and "looks fine"
-// does not.
+// slash, or a file extension with a letter in both the name and the extension.
+// "card.png" and "shots/a" count; "looks fine", "v1.2" and "scaled 1.5x" do
+// not. It is a heuristic: "and/or" still passes, since it cannot be told from
+// a short real path.
 func hasPath(note string) bool {
 	return slices.ContainsFunc(strings.Fields(note), func(tok string) bool {
 		tok = strings.Trim(tok, `"'()[],;:`)
-		return strings.Contains(tok, "/") || renderPathRe.MatchString(tok)
+		if strings.Contains(tok, "/") {
+			return true
+		}
+		m := renderPathRe.FindStringSubmatch(tok)
+		return m != nil && hasLetter(m[1]) && hasLetter(m[2])
 	})
 }
 
