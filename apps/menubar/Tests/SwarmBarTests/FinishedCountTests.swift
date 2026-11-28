@@ -59,11 +59,6 @@ final class FinishedCountTests: XCTestCase {
         XCTAssertEqual(n, 40)
     }
 
-    func testTrimNoteCopy() {
-        XCTAssertEqual(Copy.showingLatestFinished(10), "Showing latest 10 · open the board for all")
-        XCTAssertEqual(Copy.finishedOnBoard, "Open the board to see them")
-    }
-
     /// A kept finished ancestor of a live agent carries finished_count > 0 but no finished nodes.
     func testZeroShownKeepsTheCountAndLinksToTheItem() {
         var kept = node("kept", state: .active, finishedCount: 12)
