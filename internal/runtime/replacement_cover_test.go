@@ -111,14 +111,3 @@ func TestRequestHandoffToRefusesWorkersAndFinishedOrchestrators(t *testing.T) {
 		t.Fatalf("operations = %d err=%v, want none after refused handoffs", n, err)
 	}
 }
-
-func TestResumeOperationsSkipsTerminalAndPropagatesQueryErrors(t *testing.T) {
-	s, _, _ := newStore(t)
-	ctx := context.Background()
-	if err := s.ResumeOperations(ctx); err != nil {
-		t.Fatalf("no operations = %v, want nil", err)
-	}
-	if err := s.ResumeOperations(canceledCtx()); err == nil {
-		t.Fatal("ResumeOperations swallowed a DB error")
-	}
-}

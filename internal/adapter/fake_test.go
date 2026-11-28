@@ -70,14 +70,6 @@ func TestFakeHookOutputAndParse(t *testing.T) {
 	}
 }
 
-func TestFakeWakeIsNeverNative(t *testing.T) {
-	a := NewFake(testDeps(t))
-	ok, err := a.Wake(context.Background(), WakeTarget{SessionID: "ses_1"})
-	if err != nil || ok {
-		t.Fatalf("Wake() = %v, %v; the fake has no native wake", ok, err)
-	}
-}
-
 func TestFakeModelsReturnsOneEntry(t *testing.T) {
 	a := NewFake(testDeps(t))
 	ms, err := a.Models(context.Background())

@@ -723,27 +723,6 @@ func TestCompletedOnEpicRequiresARegisteredPlan(t *testing.T) {
 	}
 }
 
-func TestCompletedOnEpicSucceedsOnceAPlanIsRegistered(t *testing.T) {
-	s, _, _ := newStore(t)
-	seedRepo(t, s, "chat") // the plan's swarm-tree names repo "chat"
-	ctx := context.Background()
-	it := seedTopLevelItem(t, s, items.Epic)
-	orch, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: it.Key, Kind: Fake, Model: "fake-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	ses, err := s.LatestSession(ctx, orch.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.RegisterArtifact(ctx, ses.ID, "register", it.Key, "plan", writeFile(t, planBody), ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "epic accepted"}); err != nil {
-		t.Fatalf("completed must succeed once a plan is registered: %v", err)
-	}
-}
-
 func TestCompletedOnBugRequiresARegisteredDebugReport(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()

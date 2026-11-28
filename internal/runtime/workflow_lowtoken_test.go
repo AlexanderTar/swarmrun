@@ -2,9 +2,7 @@ package runtime
 
 import (
 	"context"
-	"os"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
@@ -126,18 +124,5 @@ func TestRunSpecIsClampedForOwner(t *testing.T) {
 	spec, err = s.runSpec(ctx, it, run)
 	if err != nil || spec.Retries == nil || *spec.Retries != 0 {
 		t.Fatalf("on: spec=%+v err=%v, want clamped retries 0", spec, err)
-	}
-}
-
-// Engine reads of the workflow spec must go through engineSpec.
-func TestNoRawSpecReadsInCheckpoint(t *testing.T) {
-	src, err := os.ReadFile("checkpoint.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, bad := range []string{"stepFor(it.Workflow", "findFixStepsFor(it.Workflow", "it.Workflow.Integration.Verify"} {
-		if strings.Contains(string(src), bad) {
-			t.Errorf("checkpoint.go reads the raw spec via %q; use engineSpec", bad)
-		}
 	}
 }

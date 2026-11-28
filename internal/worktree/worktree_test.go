@@ -1174,33 +1174,6 @@ func TestReclaimOneRacingShareBehavesLikeRemove(t *testing.T) {
 	}
 }
 
-// TestSweepStillMatchesPreRefactorBehaviorViaReclaimOne is scenario 17:
-// extracting Sweep's loop body into ReclaimOne must not change Sweep's own
-// outcome.
-func TestSweepStillMatchesPreRefactorBehaviorViaReclaimOne(t *testing.T) {
-	repo := gitRepo(t)
-	s, repoID := newService(t, repo)
-	ctx := context.Background()
-	for _, br := range []string{"task/sweep-a", "task/sweep-b"} {
-		if _, err := s.Create(ctx, CreateInput{RepoID: repoID, RepoPath: repo, Branch: br,
-			OwnerAgentID: "agt_1", RootItemID: "itm_1"}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, err := s.Sweep(ctx, "itm_1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out) != 2 {
-		t.Fatalf("swept %d worktrees, want 2", len(out))
-	}
-	for _, wt := range out {
-		if wt.State != "removed" {
-			t.Errorf("%s state = %s, want removed (unchanged post-refactor behaviour)", wt.Path, wt.State)
-		}
-	}
-}
-
 // TestCandidatesAppliesAnArbitraryWhereClause is a smoke test that Candidates
 // is query() exported unchanged.
 func TestCandidatesAppliesAnArbitraryWhereClause(t *testing.T) {

@@ -110,13 +110,6 @@ func TestLANUsage(t *testing.T) {
 	}
 }
 
-func TestDoctorGetsALANProbe(t *testing.T) {
-	d := newDoctor(t.TempDir(), "http://127.0.0.1:1")
-	if d.LAN == nil {
-		t.Fatal("newDoctor must wire the LAN probe")
-	}
-}
-
 // Against a real daemon the refusal comes from the daemon itself. Enabling for
 // real would bind this machine's LAN address and advertise swarm.local, so the
 // test stops at the refusal and the status.

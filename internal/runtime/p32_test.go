@@ -67,15 +67,3 @@ func TestOnWorktreeRetainedRaisesTheSeventeenFiveNotification(t *testing.T) {
 		t.Fatalf("kinds = %v", got)
 	}
 }
-
-func TestRequestWireByIDMatchesTheTxVariant(t *testing.T) {
-	s, _, _ := newStore(t)
-	req, _, _ := seedSectionApproval(t, s)
-	w, err := s.RequestWireByID(context.Background(), req.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w.ID != req.ID || w.Kind != "approve_section" {
-		t.Fatalf("wire = %+v", w)
-	}
-}

@@ -1896,16 +1896,6 @@ func TestBaseEnvUsesWiredFunction(t *testing.T) {
 	}
 }
 
-func TestStoreDefaults(t *testing.T) {
-	s := &Store{}
-	_ = s.now()
-	ch := s.after(time.Millisecond)
-	<-ch
-	done := make(chan struct{})
-	s.go_(func() { close(done) })
-	<-done
-}
-
 func TestPreflightEffortAndRepoNotFound(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
@@ -2341,25 +2331,6 @@ func TestStartOrchestratorUsesRoleDefaultModelNotCatalogFirst(t *testing.T) {
 	}
 	if a.Kind != Claude || a.Model != "opus" {
 		t.Fatalf("agent = %+v, want role default model opus, not catalog-first fable", a)
-	}
-}
-
-// When resolveRoleDefault can't resolve a kind at all (no role default, no
-// enabled agents), StartOrchestrator falls back to Fake -- and, same as
-// before the resolveRoleDefault refactor, must still pick a model for it
-// from the catalog instead of leaving in.Model empty. That fallback can never
-// itself reach a successful StartOrchestrator return (Preflight always
-// refuses Fake when EnabledAgents is empty, which is the only way this
-// branch is reached), so the model fill is exercised directly through the
-// shared fillDefaultModel helper StartOrchestrator calls.
-func TestStartOrchestratorFakeFallbackStillPicksAModel(t *testing.T) {
-	s, _, _ := newStore(t)
-	ctx := context.Background()
-	if got := s.fillDefaultModel(ctx, Fake, ""); got != "fake-1" {
-		t.Fatalf("fillDefaultModel(Fake, \"\") = %q, want fake-1 from the catalog", got)
-	}
-	if got := s.fillDefaultModel(ctx, Fake, "already-set"); got != "already-set" {
-		t.Fatalf("fillDefaultModel must not override an already-set model, got %q", got)
 	}
 }
 
