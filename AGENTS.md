@@ -56,6 +56,8 @@ GitHub Actions runs every check on pull requests and pushes to `main` (`.github/
 
 Go test helpers that share state with a callback on another goroutine (dial or handler stubs, fake clocks) lock every read, and fake `After`/timer stubs never block (non-blocking send, honour ctx): both flaked CI and one hung the runtime suite for 26 minutes. Stress repro under CPU load, why a 30 m timeout hides the hung test, and how to read the dump: docs/ci.md, "Go test helpers: shared state and fake timers".
 
+A runtime business rule that only reads and writes a few rows (low-token mode, the tdd gate) sits behind a small store interface with a production adapter and a map-based fake; its rule tests use the fake and assert results only, and the DB-backed tests stay as the adapter contract. When to use which, how to add an area or a method: docs/test-doubles.md.
+
 # Contributing
 
 Swarm is open source under Apache-2.0 (`LICENSE`, `NOTICE`). Follow CONTRIBUTING.md for every change: signed conventional commits with a scope (`fix(usage): …`), no agent attribution lines, one logical change per commit, and pull requests against `main` that are squash-merged. Vendored third-party files keep their upstream licence and record their source and changes (`internal/install/skills/vendor/README.md`, `assets/icons/LICENSES.md`).

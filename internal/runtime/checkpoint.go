@@ -1051,9 +1051,29 @@ func tddMissingUnitsError(missing []int) error {
 		`TDD evidence missing for unit(s) %s: record red then green with "unit": <n>.`, joinUnits(missing))}
 }
 
+// tddRepo is everything the tdd gate's rules read. The production adapter is
+// storeTDDRepo (tdd_store.go); the rules' business-rule tests run on an
+// in-memory fake and the DB-backed gate tests are the adapter's contract.
+type tddRepo interface {
+	// PriorVerify is the verification entries the agent recorded since the run began, in order.
+	PriorVerify(ctx context.Context, agentID string, since time.Time) ([]Verify, error)
+	// CarriedEvidence is the entries agents of earlier succeeded workflows on the item recorded.
+	CarriedEvidence(ctx context.Context, itemID, currentWorkflowID string) ([]Verify, error)
+	// RunSpec is the workflow spec the run belongs to.
+	RunSpec(ctx context.Context, it items.Item, run workflowRun) (workflow.Spec, error)
+	// FixRoundFindings is the findings of the latest review round before round, and whether any reviewer asked for changes or blocked.
+	FixRoundFindings(ctx context.Context, workflowID, reviewStepID string, round int) (findings []workflow.Finding, hasBlocking bool, err error)
+	// CarryFromEarlier drops from left the units an earlier agent's committed work already proves.
+	CarryFromEarlier(ctx context.Context, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int, proofOf func(int) string) ([]int, error)
+}
+
 // tddGate is the workflow tdd gate (spec B5, ruling-tdd-fix-rounds.md,
 // ruling-tdd-followups.md). Skipped entirely when the item is tdd_exempt.
 func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run workflowRun, a Agent, in CheckpointInput) error {
+	return tddGateRules(ctx, storeTDDRepo{s, tx}, it, run, a, in)
+}
+
+func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun, a Agent, in CheckpointInput) error {
 	if it.TddExempt != "" {
 		return nil
 	}
@@ -1061,7 +1081,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 	if !batched && it.Proof == items.ProofCheck {
 		return nil // a task whose proof is a check has no TDD evidence to record
 	}
-	prior, err := s.verifySince(ctx, tx, a.ID, run.CreatedAt)
+	prior, err := r.PriorVerify(ctx, a.ID, run.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -1111,7 +1131,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 		if len(req) == 0 {
 			return nil, nil
 		}
-		carried, err := s.carriedEvidence(ctx, tx, it.ID, run.WorkflowID)
+		carried, err := r.CarriedEvidence(ctx, it.ID, run.WorkflowID)
 		if err != nil {
 			return nil, err
 		}
@@ -1122,12 +1142,12 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 			}
 			left = append(left, u)
 		}
-		return s.carryFromEarlierAgents(ctx, tx, run, a, in, entries, left, proofOf)
+		return r.CarryFromEarlier(ctx, run, a, in, entries, left, proofOf)
 	}
 
 	var required []int
 	packageWide, fixRound := false, false
-	spec, err := s.runSpec(ctx, it, run)
+	spec, err := r.RunSpec(ctx, it, run)
 	if err != nil {
 		return err
 	}
@@ -1140,7 +1160,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 		var findings []workflow.Finding
 		var hasBlocking bool
 		for _, fixStep := range fixSteps {
-			fnd, blocking, err := s.fixRoundFindings(ctx, tx, run.WorkflowID, fixStep.ID, run.Round)
+			fnd, blocking, err := r.FixRoundFindings(ctx, run.WorkflowID, fixStep.ID, run.Round)
 			if err != nil {
 				return err
 			}
