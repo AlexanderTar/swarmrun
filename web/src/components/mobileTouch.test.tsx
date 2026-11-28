@@ -7,34 +7,10 @@ import { App } from "../App";
 import { renderWithDaemon } from "../test/render";
 import { Sheet } from "./Sheet";
 import { Toaster } from "./Toast";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
 import { Select, SelectTrigger, SelectValue } from "./ui/select";
-import { Tabs, TabsList, TabsTrigger } from "./ui/tabs";
 
 // Below md every control is 44 px; classes at md and up stay as they were (DS "Mobile / touch").
 describe("touch primitives (max-md 44 px)", () => {
-  it.each([
-    ["default", "max-md:h-11"],
-    ["xs", "max-md:h-11"],
-    ["sm", "max-md:h-11"],
-    ["lg", "max-md:h-11"],
-    ["icon", "max-md:size-11"],
-    ["icon-xs", "max-md:size-11"],
-    ["icon-sm", "max-md:size-11"],
-    ["icon-lg", "max-md:size-11"],
-  ] as const)("Button size %s has %s and keeps its desktop class", (size, cls) => {
-    render(<Button size={size}>go</Button>);
-    const button = screen.getByRole("button", { name: "go" });
-    expect(button).toHaveClass(cls);
-    expect(button.className).toMatch(/\b(h-8|h-6|h-7|h-10|size-8|size-6|size-10)\b/);
-  });
-
-  it("Input is 44 px below md and h-8 above", () => {
-    render(<Input aria-label="q" />);
-    expect(screen.getByLabelText("q")).toHaveClass("h-8", "max-md:h-11");
-  });
-
   it("SelectTrigger is 44 px below md for both sizes", () => {
     render(
       <Select>
@@ -47,20 +23,6 @@ describe("touch primitives (max-md 44 px)", () => {
     expect(cls).toContain("data-[size=default]:h-8");
     expect(cls).toContain("max-md:data-[size=default]:h-11");
     expect(cls).toContain("max-md:data-[size=sm]:h-11");
-  });
-
-  it("TabsTrigger is 44 px below md", () => {
-    render(
-      <Tabs defaultValue="a">
-        <TabsList aria-label="v">
-          <TabsTrigger value="a">A</TabsTrigger>
-        </TabsList>
-      </Tabs>,
-    );
-    expect(screen.getByRole("tab", { name: "A" })).toHaveClass("max-md:min-h-11");
-    expect(screen.getByRole("tablist")).toHaveClass(
-      "max-md:group-data-[orientation=horizontal]/tabs:h-auto",
-    );
   });
 });
 

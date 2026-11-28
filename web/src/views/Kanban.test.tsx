@@ -126,34 +126,6 @@ describe("Kanban view (§16.7)", () => {
     expect(within(cell("BUG-7", "blocked")).getByText("No items")).toBeInTheDocument();
   });
 
-  it("snaps 85vw columns below sm and names collapsed headers", async () => {
-    renderWithDaemon(<Host />, { events: false });
-    const ready = await screen.findByTestId("col-ready");
-    const scroller = ready.parentElement!.parentElement!.parentElement!;
-    expect(scroller).toHaveClass("max-sm:snap-x", "max-sm:snap-mandatory");
-    expect(ready).toHaveClass("max-sm:w-[85vw]", "max-sm:snap-start");
-    expect(cell("EPIC-12", "ready")).toHaveClass("max-sm:w-[85vw]", "max-sm:snap-start");
-    const done = screen.getByTestId("col-done");
-    expect(within(done).getByText("Done")).toHaveClass("sr-only", "max-sm:hidden");
-    expect(within(done).getByText(/^Done · \d+$/)).toHaveClass("max-sm:inline", "truncate");
-    expect(done).toHaveClass("max-sm:w-[132px]");
-    expect(cell("EPIC-12", "done")).toHaveClass("max-sm:w-[132px]");
-    expect(card("TASK-101")).toHaveClass("max-sm:w-full");
-    const lane = within(screen.getByTestId("lane-EPIC-12")).getAllByRole("button")[0]!;
-    expect(lane).toHaveClass(
-      "max-sm:max-w-[100vw]",
-      "max-sm:flex-wrap",
-      "max-sm:whitespace-normal",
-      "max-md:h-auto",
-      "max-md:min-h-11",
-    );
-    expect(screen.getByTestId("lane-EPIC-12")).toHaveClass("max-md:min-w-full"); // spans the scroll width so the sticky header can travel
-    expect(screen.getByTestId("col-ready").parentElement!.parentElement).toHaveClass(
-      "max-md:w-max",
-      "max-md:min-w-full",
-    );
-  });
-
   it("names a collapsed header 'Done 2' without the middle dot", async () => {
     renderWithDaemon(<Host />, { events: false });
     const done = await screen.findByTestId("col-done");

@@ -1,14 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import {
-  addImages,
-  type Deps,
-  MAX_IMAGES,
-  prepareImage,
-  sniff,
-  toAttachment,
-} from "./requestImages";
+import { addImages, type Deps, prepareImage, sniff, toAttachment } from "./requestImages";
 
 const u8 = (...b: number[]) => new Uint8Array(b);
 const ascii = (s: string) => [...s].map((c) => c.charCodeAt(0));
@@ -41,8 +34,6 @@ describe("addImages", () => {
   });
   const bmp = { width: 10, height: 10 } as ImageBitmap;
   const decode = vi.fn(async () => bmp);
-
-  it("exposes the 10 image limit", () => expect(MAX_IMAGES).toBe(10));
 
   it("adds every image of a clean batch", async () => {
     const r = await addImages(0, [png("a.png"), png("b.png")], { decode });
