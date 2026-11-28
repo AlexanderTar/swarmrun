@@ -62,7 +62,7 @@ func checkTreeBriefs(t Tree) error {
 		}
 		units := make([]items.Unit, len(n.Units))
 		for i, u := range n.Units {
-			units[i] = items.Unit{Title: u.Title, Steps: u.Steps}
+			units[i] = items.Unit{Title: u.Title, Steps: u.Steps, Proof: u.Proof, ProofReason: u.ProofReason}
 		}
 		if err := checkItemBriefs(items.Item{Key: standInTaskKey, Type: items.Task, Title: n.Title,
 			Brief: n.Brief, Acceptance: n.Acceptance, Steps: n.Steps, Units: units, Verify: n.Verify, Workflow: wf},

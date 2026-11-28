@@ -154,7 +154,7 @@ func (s *Store) createTree(ctx context.Context, tx *sql.Tx, spike items.Item, tr
 			}
 			units := make([]items.Unit, len(n.Units))
 			for i, u := range n.Units {
-				units[i] = items.Unit{Title: u.Title, Steps: u.Steps}
+				units[i] = items.Unit{Title: u.Title, Steps: u.Steps, Proof: u.Proof, ProofReason: u.ProofReason}
 			}
 			role := n.RoleHint
 			if resolved != nil && n.Type == "task" {
@@ -166,6 +166,7 @@ func (s *Store) createTree(ctx context.Context, tx *sql.Tx, spike items.Item, tr
 			}
 			it, err := s.Items.CreateTx(ctx, tx, items.CreateInput{
 				Workflow: resolved, Steps: n.Steps, Units: units, Solo: n.Solo, Verify: n.Verify,
+				Proof: n.Proof, ProofReason: n.ProofReason,
 				Type: items.Type(n.Type), ParentKey: parentKey, Title: n.Title, Brief: n.Brief,
 				Acceptance: n.Acceptance, Status: items.Ready, RoleHint: role,
 				TddExempt: tddExempt, Repos: repoIDs,

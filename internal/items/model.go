@@ -76,6 +76,25 @@ type Progress struct {
 type Unit struct {
 	Title string   `json:"title"`
 	Steps []string `json:"steps"`
+	// Proof is what proves the unit (test, render or check; "" means test);
+	// render and check need a ProofReason. Spec 2026-11-28 "Proof types".
+	Proof       string `json:"proof,omitempty"`
+	ProofReason string `json:"proof_reason,omitempty"`
+}
+
+// Proof types a unit (or a task without units) can declare.
+const (
+	ProofTest   = "test"
+	ProofRender = "render"
+	ProofCheck  = "check"
+)
+
+// EffectiveProof is the unit's proof type; a legacy unit with none is a test unit.
+func (u Unit) EffectiveProof() string {
+	if u.Proof == "" {
+		return ProofTest
+	}
+	return u.Proof
 }
 
 // Waiver is an orchestrator's recorded decision to skip one gate on an item.
@@ -111,6 +130,9 @@ type Item struct {
 	Priority          int      `json:"priority"`
 	RoleHint          string   `json:"role_hint,omitempty"`
 	TddExempt         string   `json:"tdd_exempt,omitempty"`
+	// Proof and ProofReason are the task-level proof of a task without units.
+	Proof       string `json:"proof,omitempty"`
+	ProofReason string `json:"proof_reason,omitempty"`
 	// Workflow is the resolved workflow (spec B2/B3); nil means a legacy
 	// task with no workflow. Steps/Units/Solo/Verify are the task's own
 	// execution script, separate from Workflow.Steps (the run/review DSL

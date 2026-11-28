@@ -195,6 +195,12 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0037_item_proof.sql adds these with plain ALTER TABLE (same precedent).
+	for _, col := range []string{"proof", "proof_reason"} {
+		if _, err := raw.Exec(`ALTER TABLE items DROP COLUMN ` + col); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// 0036_operation_attachments_failed.sql adds this with a plain ALTER TABLE.
 	if _, err := raw.Exec(`ALTER TABLE agent_operations DROP COLUMN attachments_failed`); err != nil {
 		t.Fatal(err)
