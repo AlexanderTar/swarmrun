@@ -175,17 +175,6 @@ func (s *Store) descendantRoles(ctx context.Context, agentID string) ([]descenda
 	return out, nil
 }
 
-// liveDescendants counts the descendants that are live sessions.
-func liveDescendants(ds []descendantRole) int {
-	n := 0
-	for _, d := range ds {
-		if d.role.live() {
-			n++
-		}
-	}
-	return n
-}
-
 // queued reports whether this descendant is a spawn that never started: no
 // session row at all, agent still in state 'queued'. It is always roleNone
 // (never live), but it is not nothing: DrainQueue will admit it the moment a
