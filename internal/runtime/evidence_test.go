@@ -474,7 +474,7 @@ func (f *evidenceFixture) cancelBuild(t *testing.T, workflowID string, round int
 
 func unitPair(unit int) []Verify {
 	return []Verify{
-		{Cmd: "go test ./x", Phase: "red", OK: false, Unit: unit},
+		{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: unit},
 		{Cmd: "go test ./x", Phase: "green", OK: true, Unit: unit},
 	}
 }

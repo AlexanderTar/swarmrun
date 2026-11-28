@@ -289,7 +289,7 @@ func TestDeadPaneWithACompletedCheckpointCompletesTheSession(t *testing.T) {
 	w, _ := s.agentByID(ctx, wSes.AgentID)
 	s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Accepted, Summary: "starting"})
 	s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
-		Verification: []Verify{{Cmd: "go test", Phase: "red", OK: false}, {Cmd: "go test", Phase: "green", OK: true}},
+		Verification: []Verify{{Cmd: "go test", Phase: "red", OK: false, Note: "got 1, want 2"}, {Cmd: "go test", Phase: "green", OK: true}},
 		Git:          []GitRef{{Repo: "proj", Branch: "task/task-1", SHA: "abc1234"}}})
 	panes(tm) // the pane is gone
 	// spawnGracePeriod (P0-crash-2) needs real elapsed time before a
@@ -2060,7 +2060,7 @@ func TestOnDepUnblockedEscalatesPastADeadParentToTheNearestLiveAncestor(t *testi
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatal(err)
@@ -2173,7 +2173,7 @@ func TestDepUnblockedWakesAllParents(t *testing.T) {
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatal(err)
@@ -2258,7 +2258,7 @@ func TestDepUnblockedDedupesTwoAgentsUnderOneParent(t *testing.T) {
 	}
 	if _, err := s.WriteCheckpoint(ctx, laneBSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Verification: []Verify{
-			{Cmd: "go test ./x", Phase: "red", OK: false},
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
 			{Cmd: "go test ./x", Phase: "green", OK: true},
 		}}); err != nil {
 		t.Fatal(err)

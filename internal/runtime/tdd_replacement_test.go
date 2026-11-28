@@ -77,7 +77,7 @@ func replacementFixture(t *testing.T) replacementEnv {
 			t.Helper()
 			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("unit %d", unit),
 				Verification: []Verify{
-					{Cmd: "go test ./x", Phase: "red", OK: false, Unit: unit},
+					{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: unit},
 					{Cmd: "go test ./x", Phase: "green", OK: true, Unit: unit}}}); err != nil {
 				t.Fatal(err)
 			}
@@ -112,7 +112,7 @@ func commitAt(t *testing.T, dir, name string, sec int64) string {
 func completeUnit3(t *testing.T, s *Store, ses Session, head string, extra ...Verify) error {
 	t.Helper()
 	vs := append(extra,
-		Verify{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 3},
+		Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 3},
 		Verify{Cmd: "go test ./x", Phase: "green", OK: true, Unit: 3})
 	_, err := s.WriteCheckpoint(context.Background(), ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
 		Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head}}, Verification: vs})
@@ -141,7 +141,7 @@ func TestTDDGateDoesNotCarryUnitChangedThisRound(t *testing.T) {
 	e.record(2)
 	commitAt(t, e.dir, "u2", e.endSec())
 	head := commitAt(t, e.dir, "u2b", e.endSec()+3600)
-	err := completeUnit3(t, e.s, e.ses, head, Verify{Cmd: "go test ./x", Phase: "red", OK: false, Unit: 2})
+	err := completeUnit3(t, e.s, e.ses, head, Verify{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: 2})
 	want := `TDD evidence missing for unit(s) 2: record red then green with "unit": <n>.` + hintCopy
 	if err == nil || err.Error() != want {
 		t.Fatalf("err = %v, want %q", err, want)

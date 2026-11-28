@@ -26,7 +26,7 @@ func TestScenario26ReviewAndRetry(t *testing.T) {
 	// attempt 1: completes cleanly
 	h.mustTool(t, worker, "swarm_checkpoint", map[string]any{
 		"kind": "progress", "summary": "red",
-		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false}},
+		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false, "note": "got 1, want 2"}},
 	})
 	h.mustTool(t, worker, "swarm_checkpoint", map[string]any{
 		"kind": "completed", "summary": "attempt 1",
@@ -67,7 +67,7 @@ func TestScenario26ReviewAndRetry(t *testing.T) {
 	// this scenario is about.
 	h.mustTool(t, worker, "swarm_checkpoint", map[string]any{
 		"kind": "progress", "summary": "red, attempt 2",
-		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false}},
+		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false, "note": "got 1, want 2"}},
 	})
 	err := h.tool(t, orch, "swarm_items", map[string]any{
 		"op": "update", "key": task, "status": "done", "revision": h.itemRevision(t, task),

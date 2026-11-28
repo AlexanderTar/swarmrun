@@ -48,7 +48,9 @@ func progressNextFor(kind AgentKind) string {
 	return progressKeepWorkingNext
 }
 
-const tddMissingCopy = `TDD evidence missing: record the failing test run (phase: "red", ok: false) before the passing run (phase: "green", ok: true) in this round.`
+const tddMissingCopy = `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round.`
+
+const tddIncompleteTail = `add the test command as "cmd", and on the failing run a "note" quoting the failure message.`
 const pausedTool = "paused: finish your handoff and stop."
 
 var gatedRoles = []Role{RoleCoder, RoleDebugger, RoleMechanical}
@@ -886,12 +888,30 @@ func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, workflowID, re
 	return findings, hasBlocking, rows.Err()
 }
 
-// hasRedBeforeGreen reports whether entries contains a {phase:"red",
-// ok:false} entry for unit, followed later (in slice order) by a
-// {phase:"green", ok:true} entry for the same unit. unit 0 means
-// "untagged" (a non-batched task's own evidence).
-func hasRedBeforeGreen(entries []Verify, unit int) bool {
-	red := false
+// evState classifies one unit's test evidence.
+type evState int
+
+const (
+	evMissing    evState = iota // no red-then-green pair
+	evIncomplete                // a pair, but a red lacks cmd or note, or a green lacks cmd
+	evProven
+)
+
+// completeRed and completeGreen are the evidence shapes the gate requires from
+// the current round: the command on both runs, and on the failing run a note
+// quoting the failure (spec 2026-11-28 "Proof types").
+func completeRed(v Verify) bool {
+	return v.Phase == "red" && !v.OK && v.Cmd != "" && strings.TrimSpace(v.Note) != ""
+}
+
+func completeGreen(v Verify) bool { return v.Phase == "green" && v.OK && v.Cmd != "" }
+
+// unitEvidence classifies the red-before-green evidence for unit (0 means
+// untagged: a non-batched task's own evidence). strict also requires the
+// cmd/note shape; a carried unit from an earlier workflow was accepted under
+// the old gate, so it is judged leniently.
+func unitEvidence(entries []Verify, unit int, strict bool) evState {
+	var red, goodRed, pair, goodPair bool
 	for _, v := range entries {
 		if v.Unit != unit {
 			continue
@@ -899,27 +919,62 @@ func hasRedBeforeGreen(entries []Verify, unit int) bool {
 		switch {
 		case v.Phase == "red" && !v.OK:
 			red = true
-		case v.Phase == "green" && v.OK && red:
-			return true
+			goodRed = goodRed || completeRed(v)
+		case v.Phase == "green" && v.OK:
+			if red {
+				pair = true
+			}
+			if goodRed && completeGreen(v) {
+				goodPair = true
+			}
 		}
 	}
-	return false
+	switch {
+	case goodPair, pair && !strict:
+		return evProven
+	case pair:
+		return evIncomplete
+	}
+	return evMissing
 }
 
-// anyUnitHasRedBeforeGreen is hasRedBeforeGreen without pinning to one unit
-// -- the fix-round "package-wide" requirement (spec B5): at least one unit
-// (tagged or untagged) has its own red-before-green pair.
-func anyUnitHasRedBeforeGreen(entries []Verify) bool {
-	red := map[int]bool{}
+// hasRedBeforeGreen reports whether entries hold a red-before-green pair for unit,
+// whatever its shape (the carried-evidence test).
+func hasRedBeforeGreen(entries []Verify, unit int) bool {
+	return unitEvidence(entries, unit, false) == evProven
+}
+
+// hasRender reports whether entries carry a render entry for unit: a
+// {phase: "render", ok: true} run whose note names the screenshot or output.
+func hasRender(entries []Verify, unit int) bool {
+	return slices.ContainsFunc(entries, func(v Verify) bool {
+		return v.Phase == "render" && v.OK && v.Unit == unit && strings.TrimSpace(v.Note) != ""
+	})
+}
+
+// anyUnitEvidence is unitEvidence without pinning to one unit -- the
+// fix-round "package-wide" requirement (spec B5): at least one unit (tagged
+// or untagged) has its own red-before-green pair. units names the units that
+// can supply it (nil means every unit tag).
+func anyUnitEvidence(entries []Verify, units []int) (evState, int) {
+	tags := map[int]bool{}
 	for _, v := range entries {
-		switch {
-		case v.Phase == "red" && !v.OK:
-			red[v.Unit] = true
-		case v.Phase == "green" && v.OK && red[v.Unit]:
-			return true
+		if v.Phase == "red" && !v.OK && (units == nil || slices.Contains(units, v.Unit)) {
+			tags[v.Unit] = true
 		}
 	}
-	return false
+	state, first := evMissing, 0
+	for _, u := range slices.Sorted(maps.Keys(tags)) {
+		switch unitEvidence(entries, u, true) {
+		case evProven:
+			return evProven, u
+		case evIncomplete:
+			if state == evMissing {
+				state, first = evIncomplete, u
+			}
+		}
+	}
+	return state, first
 }
 
 // tddOK is the pure part of the tdd gate (spec B5): entries is the round's
@@ -927,30 +982,68 @@ func anyUnitHasRedBeforeGreen(entries []Verify) bool {
 // that each need their own red-before-green pair (nil for a non-batched
 // task, or a fix round naming no specific unit); packageWide additionally
 // accepts any single unit's pair when no specific unit is required. It
-// returns ok, and (only when required is non-empty) which units are still
-// missing evidence.
-func tddOK(entries []Verify, required []int, packageWide bool) (ok bool, missing []int) {
-	if len(required) > 0 {
+// returns ok, which required units have no pair and which have an incomplete
+// one (a pair missing cmd or note). packageUnits names the units that may
+// supply a package-wide pair (nil: any).
+func tddOK(entries []Verify, required []int, packageWide bool, packageUnits []int) (ok bool, missing, incomplete []int) {
+	switch {
+	case len(required) > 0:
 		for _, u := range required {
-			if !hasRedBeforeGreen(entries, u) {
+			switch unitEvidence(entries, u, true) {
+			case evMissing:
 				missing = append(missing, u)
+			case evIncomplete:
+				incomplete = append(incomplete, u)
 			}
 		}
-		return len(missing) == 0, missing
+	case packageWide:
+		switch st, u := anyUnitEvidence(entries, packageUnits); st {
+		case evIncomplete:
+			incomplete = []int{u}
+		case evMissing:
+			return false, nil, nil
+		}
+	default:
+		switch unitEvidence(entries, 0, true) {
+		case evMissing:
+			return false, nil, nil
+		case evIncomplete:
+			return false, nil, []int{0}
+		}
 	}
-	if packageWide {
-		return anyUnitHasRedBeforeGreen(entries), nil
+	return len(missing) == 0 && len(incomplete) == 0, missing, incomplete
+}
+
+func joinUnits(units []int) string {
+	parts := make([]string, len(units))
+	for i, u := range units {
+		parts[i] = strconv.Itoa(u)
 	}
-	return hasRedBeforeGreen(entries, 0), nil
+	return strings.Join(parts, ",")
+}
+
+func tddIncompleteError(units []int) error {
+	switch {
+	case len(units) == 1 && units[0] == 0:
+		return &items.Error{Code: items.CodeBadRequest, Message: "TDD evidence is incomplete: " + tddIncompleteTail}
+	case len(units) == 1:
+		return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("TDD evidence for unit %d is incomplete: %s", units[0], tddIncompleteTail)}
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("TDD evidence for units %s is incomplete: %s", joinUnits(units), tddIncompleteTail)}
+}
+
+func renderMissingError(units []int) error {
+	if len(units) == 1 && units[0] == 0 {
+		return &items.Error{Code: items.CodeBadRequest,
+			Message: `Render evidence missing: record {phase: "render", ok: true, note: "<path of the screenshot or output>"}.`}
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(
+		`Render evidence missing for unit(s) %s: record {phase: "render", ok: true, unit: <n>, note: "<path of the screenshot or output>"}.`, joinUnits(units))}
 }
 
 func tddMissingUnitsError(missing []int) error {
-	parts := make([]string, len(missing))
-	for i, u := range missing {
-		parts[i] = strconv.Itoa(u)
-	}
 	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(
-		`TDD evidence missing for unit(s) %s: record red then green with "unit": <n>.`, strings.Join(parts, ","))}
+		`TDD evidence missing for unit(s) %s: record red then green with "unit": <n>.`, joinUnits(missing))}
 }
 
 // tddGate is the workflow tdd gate (spec B5, ruling-tdd-fix-rounds.md,
@@ -959,20 +1052,44 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 	if it.TddExempt != "" {
 		return nil
 	}
+	batched := len(it.Units) > 0
+	if !batched && it.Proof == items.ProofCheck {
+		return nil // a task whose proof is a check has no TDD evidence to record
+	}
 	prior, err := s.verifySince(ctx, tx, a.ID, run.CreatedAt)
 	if err != nil {
 		return err
 	}
 	entries := append(append([]Verify{}, prior...), in.Verification...)
-	batched := len(it.Units) > 0
 
+	// proofOf is the proof of a unit number (0: the task's own).
+	proofOf := func(u int) string {
+		if !batched {
+			if it.Proof == "" {
+				return items.ProofTest
+			}
+			return it.Proof
+		}
+		return it.Units[u-1].EffectiveProof()
+	}
+	var testUnits []int // the units whose proof is a test
+	for i := range it.Units {
+		if proofOf(i+1) == items.ProofTest {
+			testUnits = append(testUnits, i+1)
+		}
+	}
+
+	// everyUnit is a first run's candidate set: every unit but the check
+	// ones, which record nothing.
 	everyUnit := func() []int {
 		if !batched {
 			return nil
 		}
-		req := make([]int, len(it.Units))
+		var req []int
 		for i := range it.Units {
-			req[i] = i + 1
+			if proofOf(i+1) != items.ProofCheck {
+				req = append(req, i+1)
+			}
 		}
 		return req
 	}
@@ -992,15 +1109,16 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 		}
 		var left []int
 		for _, u := range req {
-			if !hasRedBeforeGreen(carried, u) {
-				left = append(left, u)
+			if proofOf(u) == items.ProofRender && hasRender(carried, u) || proofOf(u) == items.ProofTest && hasRedBeforeGreen(carried, u) {
+				continue
 			}
+			left = append(left, u)
 		}
 		return s.carryFromEarlierAgents(ctx, tx, run, a, in, entries, left)
 	}
 
 	var required []int
-	packageWide := false
+	packageWide, fixRound := false, false
 	spec, err := s.runSpec(ctx, it, run)
 	if err != nil {
 		return err
@@ -1032,13 +1150,13 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 				return err
 			}
 			if batched && len(required) == 0 {
-				return nil // every unit carried
+				return nil // every unit carried, or a check
 			}
 		case len(findings) == 0:
 			// A genuine fix round (blocked/changes_requested), but no
 			// structured findings at all (e.g. a bare blocked verdict,
 			// resumed): still needs its one pair, never "nothing required".
-			packageWide = true
+			fixRound, packageWide = true, true
 		default:
 			// BUG-43: only major/critical findings demand a red-before-green
 			// pair; a round of only minor/nit findings needs none.
@@ -1052,6 +1170,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 				return nil
 			}
 			findings = heavy
+			fixRound = true
 			units := map[int]bool{}
 			for _, f := range findings {
 				u := f.Unit
@@ -1060,6 +1179,11 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 				}
 				if u == 0 {
 					packageWide = true
+					continue
+				}
+				// A finding on a render or check unit is fixed without a new
+				// test: its evidence is a new render or the passing check.
+				if u <= len(it.Units) && proofOf(u) != items.ProofTest {
 					continue
 				}
 				units[u] = true
@@ -1077,18 +1201,58 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 			return err
 		}
 		if batched && len(required) == 0 {
-			return nil // every unit carried
+			return nil // every unit carried, or a check
 		}
 	}
 
-	ok, missing := tddOK(entries, required, packageWide)
-	if ok {
-		return nil
+	// Split what's required by proof: test units need a red-before-green pair,
+	// render units a render entry (first runs only: a fix round's render
+	// evidence is a new render, not a gate), check units nothing.
+	var pairs, renders []int
+	switch {
+	case !batched && proofOf(0) == items.ProofRender:
+		if !fixRound {
+			renders = []int{0}
+		}
+	case !batched:
+		pairs = required
+	default:
+		for _, u := range required {
+			switch proofOf(u) {
+			case items.ProofTest:
+				pairs = append(pairs, u)
+			case items.ProofRender:
+				if !fixRound {
+					renders = append(renders, u)
+				}
+			}
+		}
 	}
-	if len(missing) > 0 {
-		return tddMissingUnitsError(missing)
+	needPair := !batched && proofOf(0) == items.ProofTest || len(pairs) > 0
+	if batched && len(pairs) == 0 && packageWide && len(testUnits) > 0 {
+		needPair = true
 	}
-	return &items.Error{Code: items.CodeBadRequest, Message: tddMissingCopy}
+	if needPair {
+		ok, missing, incomplete := tddOK(entries, pairs, packageWide, testUnits)
+		switch {
+		case len(incomplete) > 0:
+			return tddIncompleteError(incomplete)
+		case len(missing) > 0:
+			return tddMissingUnitsError(missing)
+		case !ok:
+			return &items.Error{Code: items.CodeBadRequest, Message: tddMissingCopy}
+		}
+	}
+	var noRender []int
+	for _, u := range renders {
+		if !hasRender(entries, u) {
+			noRender = append(noRender, u)
+		}
+	}
+	if len(noRender) > 0 {
+		return renderMissingError(noRender)
+	}
+	return nil
 }
 
 // verifyDeclaredState classifies want against entries, in order. An entry
@@ -1100,7 +1264,7 @@ func (s *Store) tddGate(ctx context.Context, tx *sql.Tx, it items.Item, run work
 func verifyDeclaredState(entries []Verify, want string) (found, passed bool) {
 	w := normalizeWhitespace(want)
 	for _, v := range entries {
-		if v.Phase == "red" || !containsCmd(normalizeWhitespace(v.Cmd), w) {
+		if v.Phase == "red" || v.Phase == "render" || !containsCmd(normalizeWhitespace(v.Cmd), w) {
 			continue
 		}
 		found, passed = true, v.OK

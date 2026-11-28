@@ -81,7 +81,7 @@ func TestScenario11ConcurrencyQueue(t *testing.T) {
 	// frees a slot; DrainQueue should start worker2.
 	h.mustTool(t, worker1, "swarm_checkpoint", map[string]any{
 		"kind": "progress", "summary": "red",
-		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false}},
+		"verification": []map[string]any{{"cmd": "go test ./x", "phase": "red", "ok": false, "note": "got 1, want 2"}},
 	})
 	h.mustTool(t, worker1, "swarm_checkpoint", map[string]any{
 		"kind": "completed", "summary": "green",
