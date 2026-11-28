@@ -12,7 +12,7 @@ Every delegated task costs a fixed amount no matter how small it is: an agent sp
 ## Vocabulary
 
 - **Step**: one action, 2–5 minutes. Examples: write the failing test, run it, implement, run it again, commit. The "bite-sized" granularity in `superpowers:writing-plans` describes steps. **Steps are never tasks.**
-- **Unit**: the smallest piece of work that carries its own test cycle and commit. A superpowers "task" is a unit. A unit has a title and ordered steps, starts with a failing test, and ends committed; it is not a separate agent assignment or review gate.
+- **Unit**: the smallest piece of work that carries its own test cycle and commit. A superpowers "task" is a unit. A unit has a title and ordered steps, declares what proves it (`proof`), and ends committed. It starts with a failing test only when its proof is `test`; it is not a separate agent assignment or review gate.
 - **Work package**: a swarm-tree `task` holding 1–5 units, each listed in `units[]`. The same coder agent executes its units sequentially. Each package has one workflow; when review is required, it happens once at the package boundary. The default package holds 3–5 units.
 
 ## The batching test
@@ -36,7 +36,19 @@ Small edits of the same kind across many files batch well, even beyond 5 units: 
 - **Truly independent work that will actually run in parallel.** Separate packages let the orchestrator run them at the same time. If they would run one after another anyway, batch them.
 - **Contracts before consumers.** When packages share an interface (types, schema, API), the package defining it goes first. Batch on each side of it, not across it.
 
-A single-unit package is fine when one of these reasons applies. Say which one in the task's `solo` field (for example `"solo": "irreversible migration"`). Without a reason, plan registration returns these as `warnings[]` (registration still succeeds; the warning shows on the board's plan review screen). Read all plan-registration warnings: they also flag split RED/GREEN/review tasks, TDD scripts without a test step, packages over five units, and stories made entirely of single-unit tasks.
+A single-unit package is fine when one of these reasons applies. Say which one in the task's `solo` field (for example `"solo": "irreversible migration"`). Without a reason, plan registration returns these as `warnings[]` (registration still succeeds; the warning shows on the board's plan review screen). Resolve or explain each plan-registration warning (fix the plan, or put the reason in `solo` or the plan notes): they also flag split RED/GREEN/review tasks, TDD scripts without a test step, packages over five units, and stories made entirely of single-unit tasks.
+
+## Declaring proof
+
+Each unit declares what proves it, following `swarm-testing`:
+
+| proof | use it for | evidence the coder records |
+|---|---|---|
+| `test` (default) | behaviour: logic, APIs, data, bug fixes | failing run, then passing run, each with `cmd` |
+| `render` | visual work: layout, styling, motion, native UI | screenshots or browser/device output at the committed sha |
+| `check` | docs, copy, skill and prompt text, config, generated files | the existing guards pass in `verify` |
+
+`render` and `check` need a `proof_reason` the reviewer checks; never use them to skip a test of real behaviour. Never plan a test that pins wording, class names, source text or constants, and when a unit adds a case to something already tested, extend the existing table test instead of a new test.
 
 ## Size bounds
 
