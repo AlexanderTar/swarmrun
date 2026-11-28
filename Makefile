@@ -7,7 +7,7 @@ GOFMT ?= $(shell $(GO) env GOROOT)/bin/gofmt
 PREFIX ?= $(HOME)/.swarm
 # Pinned: the newest staticcheck that reads Go 1.27 export data. CI runs the same version through `make lint`.
 STATICCHECK ?= honnef.co/go/tools/cmd/staticcheck@v0.8.2
-# checkptr=0 for the SQLite driver: its C-to-Go pointer code is checked by checkptr and ~2x slower with it. Not -race=false
+# checkptr=0 for the SQLite driver: its C-to-Go pointer code is checked by checkptr and slower with it. Not -race=false
 # for the driver: that gives false race reports (docs/ci.md). Keep the same string in .github/workflows/ci.yml.
 GO_TEST_FLAGS := -race -gcflags='modernc.org/...=-d=checkptr=0'
 ifeq ($(UNAME_S),Darwin)
@@ -52,7 +52,7 @@ test: test-go test-web $(MENUBAR_TEST)
 # -race is several times slower; Go's 10m default timeout is too tight for internal/runtime.
 # One run feeds the coverage gate: -cover per package (no -coverpkg), tee'd under pipefail so a failing test still fails.
 test-go: vet fmt web-build
-	set -o pipefail; $(GO) test $(GO_TEST_FLAGS) -cover -timeout 30m ./... | tee go-test.out
+	set -o pipefail; $(GO) test $(GO_TEST_FLAGS) -count=1 -cover -timeout 30m ./... | tee go-test.out
 	GO=$(GO) scripts/cover.sh go-test.out
 
 test-web:
