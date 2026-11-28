@@ -237,6 +237,20 @@ func (s *Store) nativePromptFor(ctx context.Context, tx *sql.Tx, req Request, se
 				}
 				approveLine = b.String()
 			}
+			var treeJSON string
+			if err := tx.QueryRowContext(ctx, `SELECT COALESCE(tree_json, '') FROM artifact_revisions
+				WHERE artifact_id = ? AND revision = ?`, req.ArtifactID, req.ArtifactRevision).Scan(&treeJSON); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return NativePrompt{}, err
+			}
+			if ex := exemptionsOfTreeJSON(treeJSON); len(ex) > 0 {
+				var b strings.Builder
+				b.WriteString(approveLine)
+				b.WriteString("\nUnits proven without a test:")
+				for _, e := range ex {
+					b.WriteString("\n- " + e)
+				}
+				approveLine = b.String()
+			}
 			q := buildApprovalQuestion(head, planPathsBlock(reviewPaths), approveLine)
 			return withAgentOptions(req, NativePrompt{Header: "Spike approval", Question: q, Options: approveOptions}), nil
 		default: // KindApproveReport

@@ -27,7 +27,9 @@ type replacementEnv struct {
 	record func(unit int)
 	// recordRender writes a render entry for unit as the earlier agent.
 	recordRender func(unit int)
-	endSec       func() int64
+	// recordRenderNote is recordRender with the entry's note chosen by the caller.
+	recordRenderNote func(unit int, note string)
+	endSec           func() int64
 }
 
 func replacementFixture(t *testing.T) replacementEnv {
@@ -89,6 +91,13 @@ func replacementFixture(t *testing.T) replacementEnv {
 			t.Helper()
 			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("render %d", unit),
 				Verification: []Verify{{Cmd: "web screenshot", Phase: "render", OK: true, Note: "shots/card.png", Unit: unit}}}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		recordRenderNote: func(unit int, note string) {
+			t.Helper()
+			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("render %d", unit),
+				Verification: []Verify{{Cmd: "web screenshot", Phase: "render", OK: true, Note: note, Unit: unit}}}); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -288,5 +297,24 @@ func TestTDDGateCarriesEarlierAgentRenderUnit(t *testing.T) {
 	head := commitAt(t, e.dir, "u3", e.endSec()+3600)
 	if err := completeUnit3(t, e.s, e.ses, head); err != nil {
 		t.Fatalf("the earlier agent's committed render for unit 1 carries: %v", err)
+	}
+}
+
+// An earlier agent's render entry whose note named no path is not proof the
+// replacement can inherit: unit 1 is owed again.
+func TestTDDGateDoesNotCarryARenderWithoutAPath(t *testing.T) {
+	e := replacementFixture(t)
+	setProofUnits(t, e.s, "TASK-1",
+		items.Unit{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
+		items.Unit{Title: "logic", Steps: []string{"do it"}},
+		items.Unit{Title: "more", Steps: []string{"do it"}})
+	e.recordRenderNote(1, "looked fine")
+	commitAt(t, e.dir, "u1", e.endSec())
+	e.record(2)
+	commitAt(t, e.dir, "u2", e.endSec())
+	head := commitAt(t, e.dir, "u3", e.endSec()+3600)
+	err := completeUnit3(t, e.s, e.ses, head)
+	if err == nil || !strings.Contains(err.Error(), "Render evidence missing for unit(s) 1") {
+		t.Fatalf("a path-less earlier render must not carry; err = %v", err)
 	}
 }

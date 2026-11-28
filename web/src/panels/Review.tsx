@@ -53,6 +53,17 @@ function Snapshot({ r }: { r: Request }) {
           </ul>
         </Alert>
       )}
+      {r.kind === "approve_plan" && art.data?.exemptions && art.data.exemptions.length > 0 && (
+        <Alert aria-label="Units without a test">
+          <h3 className="font-semibold">Units without a test</h3>
+          <ul className="list-disc pl-5">
+            {art.data.exemptions.map((line, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: exemption lines are plain strings that can repeat and the list is never reordered
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
       {art.data ? (
         <Markdown>{art.data.markdown}</Markdown>
       ) : (

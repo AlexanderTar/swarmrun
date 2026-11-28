@@ -413,3 +413,28 @@ func TestApproveBodyCarriesChoiceAndComment(t *testing.T) {
 		t.Fatalf("custom = %d: %s", rec.Code, rec.Body)
 	}
 }
+
+// The board's plan review reads the artifact route, so it lists each non-test
+// unit with its reason there.
+func TestArtifactRouteReturnsRevisionExemptions(t *testing.T) {
+	s, seed := newArtifactServer(t)
+	tree := `{"root":{"type":"epic","title":"E"},"children":[{"ref":"t","type":"task","title":"T","units":[` +
+		`{"title":"logic","steps":["Write test"]},` +
+		`{"title":"layout","steps":["Restyle"],"proof":"render","proof_reason":"pure layout"}]}]}`
+	if _, err := s.RT.DB.ExecContext(context.Background(), `UPDATE artifact_revisions SET tree_json = ? WHERE artifact_id = ? AND revision = 2`, tree, seed.ArtifactID); err != nil {
+		t.Fatal(err)
+	}
+	rec := s.get(t, "/api/artifacts/"+seed.ArtifactID)
+	if rec.Code != 200 {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var body struct {
+		Exemptions []string `json:"exemptions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Task t unit 2 (render): pure layout"; len(body.Exemptions) != 1 || body.Exemptions[0] != want {
+		t.Fatalf("exemptions = %q, want [%q]", body.Exemptions, want)
+	}
+}

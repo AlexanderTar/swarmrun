@@ -471,6 +471,7 @@ export interface ArtifactResponse {
   artifact: Artifact;
   markdown: string;
   warnings?: string[];
+  exemptions?: string[];
 }
 
 export interface Advice {

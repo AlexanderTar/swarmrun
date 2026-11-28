@@ -1865,6 +1865,36 @@ func TestTDDGatePackageWideFindingNeedsAnyPairRoundCopy(t *testing.T) {
 	}
 }
 
+// A batched package's fix round with a package-wide finding (no unit) takes an
+// untagged red/green pair: the finding names no unit, so the pair that fixes it
+// needs no unit tag either (it counted before the proof types landed).
+func TestTDDGateBatchedPackageWideFindingAcceptsUntaggedPair(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	orch, coder, coderSes := worker(t, s)
+	setItemWorkflow(t, s, "TASK-1", workflow.Spec{Steps: []workflow.Step{
+		{ID: "build", Run: "coder", Gates: []workflow.Gate{workflow.GateTDD}},
+		{ID: "review", Review: []string{"reviewer"}, Of: "build"},
+	}})
+	setItemUnits(t, s, "TASK-1", "one", "two")
+	it, err := s.Items.Get(ctx, "TASK-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflowID, _ := seedWorkflowRun(t, s, it.ID, orch.RootItemID, orch.ID, coder.ID, "build", "coder", 2)
+	seedReviewFindings(t, s, workflowID, 1, []workflow.Finding{
+		{Severity: "major", File: "x.go", Summary: "general cleanup, no single unit"},
+	})
+
+	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "fixed",
+		Verification: []Verify{
+			{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2"},
+			{Cmd: "go test ./x", Phase: "green", OK: true},
+		}}); err != nil {
+		t.Fatalf("an untagged pair should satisfy a package-wide finding in a batched package: %v", err)
+	}
+}
+
 // R3, fix round 1 finding 1: round-1 evidence must not carry into round 2's
 // own fix-round requirement -- a NEW workflow_runs row for the retried
 // agent starts the evidence window over.

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -702,7 +703,7 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 				reds[v.Unit] = true
 			case v.Phase == "green" && v.OK && reds[v.Unit] && len(v.Heads) > 0:
 				proofs[v.Unit] = earlierProof{heads: v.Heads}
-			case v.Phase == "render" && v.OK && strings.TrimSpace(v.Note) != "" && len(v.Heads) > 0:
+			case v.Phase == "render" && v.OK && hasPath(v.Note) && len(v.Heads) > 0:
 				proofs[v.Unit] = earlierProof{render: true, heads: v.Heads}
 			}
 		}
@@ -949,11 +950,45 @@ func hasRedBeforeGreen(entries []Verify, unit int) bool {
 	return unitEvidence(entries, unit, false) == evProven
 }
 
+// renderPathRe splits a token into a stem and a file extension: a dot, then 1-5
+// alphanumerics, at the end of the token (card.png, out.txt).
+var renderPathRe = regexp.MustCompile(`^(.*)\.([A-Za-z0-9]{1,5})$`)
+
+// hasLetter reports whether s holds an ASCII letter.
+func hasLetter(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' })
+}
+
+// hasPath reports whether a render note carries a path-shaped token: one with a
+// slash, or a file extension with a letter in both the name and the extension.
+// "card.png" and "shots/a" count; "looks fine", "v1.2" and "scaled 1.5x" do
+// not. It is a heuristic: "and/or" still passes, since it cannot be told from
+// a short real path.
+func hasPath(note string) bool {
+	return slices.ContainsFunc(strings.Fields(note), func(tok string) bool {
+		tok = strings.Trim(tok, `"'()[],;:`)
+		if strings.Contains(tok, "/") {
+			return true
+		}
+		m := renderPathRe.FindStringSubmatch(tok)
+		return m != nil && hasLetter(m[1]) && hasLetter(m[2])
+	})
+}
+
 // hasRender reports whether entries carry a render entry for unit: a
-// {phase: "render", ok: true} run whose note names the screenshot or output.
+// {phase: "render", ok: true} run whose note names the path of the screenshot
+// or output.
 func hasRender(entries []Verify, unit int) bool {
 	return slices.ContainsFunc(entries, func(v Verify) bool {
-		return v.Phase == "render" && v.OK && v.Unit == unit && strings.TrimSpace(v.Note) != ""
+		return v.Phase == "render" && v.OK && v.Unit == unit && hasPath(v.Note)
+	})
+}
+
+// hasRenderNoPath reports whether entries carry a passing render entry for
+// unit with a note, but no path in it.
+func hasRenderNoPath(entries []Verify, unit int) bool {
+	return slices.ContainsFunc(entries, func(v Verify) bool {
+		return v.Phase == "render" && v.OK && v.Unit == unit && strings.TrimSpace(v.Note) != "" && !hasPath(v.Note)
 	})
 }
 
@@ -964,7 +999,9 @@ func hasRender(entries []Verify, unit int) bool {
 func anyUnitEvidence(entries []Verify, units []int) (evState, int) {
 	tags := map[int]bool{}
 	for _, v := range entries {
-		if v.Phase == "red" && !v.OK && (units == nil || slices.Contains(units, v.Unit)) {
+		// Unit 0 is the untagged pair: a package-wide finding names no unit,
+		// so the pair that fixes it needs no tag.
+		if v.Phase == "red" && !v.OK && (units == nil || v.Unit == 0 || slices.Contains(units, v.Unit)) {
 			tags[v.Unit] = true
 		}
 	}
@@ -1044,6 +1081,14 @@ func renderMissingError(units []int) error {
 	}
 	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(
 		`Render evidence missing for unit(s) %s: record {phase: "render", ok: true, unit: <n>, note: "<path of the screenshot or output>"}.`, joinUnits(units))}
+}
+
+func renderNoPathError(units []int) error {
+	const tail = `put the path of the screenshot or output in "note", not a description.`
+	if len(units) == 1 && units[0] == 0 {
+		return &items.Error{Code: items.CodeBadRequest, Message: "Render evidence has no path: " + tail}
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("Render evidence for unit(s) %s has no path: %s", joinUnits(units), tail)}
 }
 
 func tddMissingUnitsError(missing []int) error {
@@ -1271,14 +1316,21 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 			return &items.Error{Code: items.CodeBadRequest, Message: tddMissingCopy}
 		}
 	}
-	var noRender []int
+	var noRender, noPath []int
 	for _, u := range renders {
-		if !hasRender(entries, u) {
+		switch {
+		case hasRender(entries, u):
+		case hasRenderNoPath(entries, u):
+			noPath = append(noPath, u)
+		default:
 			noRender = append(noRender, u)
 		}
 	}
 	if len(noRender) > 0 {
 		return renderMissingError(noRender)
+	}
+	if len(noPath) > 0 {
+		return renderNoPathError(noPath)
 	}
 	return nil
 }

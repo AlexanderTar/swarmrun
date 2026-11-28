@@ -418,3 +418,43 @@ func TestRegisterPlanListsExemptions(t *testing.T) {
 		t.Fatalf("exemptions = %q, want %q", res.Exemptions, want)
 	}
 }
+
+// The user's plan approval prompt lists every non-test unit with its reason, so
+// the exemptions are approved by the person who sees them, not only the planner.
+func TestApprovePlanPromptListsExemptions(t *testing.T) {
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Exemptions", Intent: "feature", Kind: Fake, Model: "fake-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := s.LatestSession(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RegisterArtifact(ctx, ses.ID, "register", key, "spec", writeFile(t, "# Spec\n\n## Context\n\nx\n"), ""); err != nil {
+		t.Fatal(err)
+	}
+	tree := lintFixture()
+	task := &tree.Children[0].Children[0]
+	task.Steps = nil
+	task.Units = []TreeUnit{
+		{Title: "logic", Steps: []string{"Write test", "Implement"}},
+		{Title: "docs", Steps: []string{"Edit the page"}, Proof: "check", ProofReason: "docs only"},
+		{Title: "layout", Steps: []string{"Restyle"}, Proof: "render", ProofReason: "pure layout"},
+	}
+	plan, err := s.RegisterArtifact(ctx, ses.ID, "register", key, "plan", writeFile(t, planMarkdown(t, tree)), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := s.Ask(ctx, ses.ID, AskInput{Kind: "approval", ArtifactID: plan.ArtifactID, Prompt: "Ship the plan."})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := req.NativePrompt.Question
+	for _, want := range []string{"Task t unit 2 (check): docs only", "Task t unit 3 (render): pure layout"} {
+		if !strings.Contains(q, want) {
+			t.Fatalf("the approval prompt must list %q, got:\n%s", want, q)
+		}
+	}
+}
