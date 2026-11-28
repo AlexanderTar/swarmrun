@@ -28,13 +28,4 @@ describe("TodoList", () => {
     await userEvent.click(screen.getByRole("button", { name: "TASK-12 · Add login form" }));
     expect(onSelect).toHaveBeenCalledWith("TASK-12");
   });
-
-  it("lets a long task label wrap inside a narrow Details sheet", () => {
-    const label = "TASK-12 · Make the repository chooser work in a narrow mobile sheet";
-    render(<TodoList todos={[{ ...todos[1]!, label }]} onSelect={vi.fn()} />);
-    const task = screen.getByRole("button", { name: label });
-    expect(task).toHaveClass("min-w-0", "flex-1", "whitespace-normal", "break-words");
-    expect(task).not.toHaveClass("shrink-0", "whitespace-nowrap");
-    expect(task.closest("li")).toHaveClass("min-w-0");
-  });
 });

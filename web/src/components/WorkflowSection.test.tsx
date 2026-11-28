@@ -43,16 +43,13 @@ const state: NonNullable<ItemDetail["workflow_state"]> = {
 };
 
 describe("WorkflowSection", () => {
-  it("shows a chevron that rotates with the workflow disclosure state", async () => {
+  it("toggles the workflow disclosure", async () => {
     render(
       <WorkflowSection workflow={workflow} state={state} connected onOpenTerminal={vi.fn()} />,
     );
     const trigger = screen.getByRole("button", {
       name: "Workflow · tdd-reviewed · Running · Round 2 of 3",
     });
-    const chevron = trigger.querySelector("svg.lucide-chevron-right");
-    expect(chevron).toBeInTheDocument();
-    expect(chevron).toHaveClass("group-data-[state=open]:rotate-90");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
@@ -110,23 +107,9 @@ describe("WorkflowSection", () => {
       screen.getByRole("button", { name: "Workflow · tdd-reviewed · Running · Round 2 of 3" }),
     );
     const terminal = screen.getByRole("button", { name: "critic" });
-    expect(terminal).toHaveAttribute("data-slot", "button");
-    expect(terminal).toHaveClass("h-auto", "p-0", "focus-visible:ring-ring/50");
     expect(terminal).toBeDisabled();
     await userEvent.click(terminal);
     expect(onOpenTerminal).not.toHaveBeenCalled();
-  });
-
-  it("allows the workflow label to wrap in a narrow sheet", () => {
-    render(
-      <div style={{ width: 320 }}>
-        <WorkflowSection workflow={workflow} state={state} connected onOpenTerminal={vi.fn()} />
-      </div>,
-    );
-    const trigger = screen.getByRole("button", {
-      name: "Workflow · tdd-reviewed · Running · Round 2 of 3",
-    });
-    expect(trigger).toHaveClass("whitespace-normal", "min-w-0", "break-words");
   });
 
   it("shows the escalation reason and next action", async () => {

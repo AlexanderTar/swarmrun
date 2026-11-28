@@ -56,17 +56,6 @@ const card = (key: string) => screen.getByTestId(`card-${key}`);
 const cell = (lane: string, status: string) => screen.getByTestId(`cell-${lane}-${status}`);
 
 describe("Kanban view (§16.7)", () => {
-  it("styles column and lane controls and keeps lane keys regular", async () => {
-    renderWithDaemon(<Host />, { events: false });
-    const column = await screen.findByTestId("col-ready");
-    expect(column).toHaveAttribute("data-slot", "button");
-    expect(column).toHaveClass("focus-visible:ring-ring/50");
-    const lane = screen.getByTestId("lane-EPIC-12");
-    const toggle = within(lane).getByRole("button", { name: /EPIC-12/ });
-    expect(toggle).toHaveAttribute("data-slot", "button");
-    expect(within(toggle).getByText("EPIC-12")).toHaveClass("font-normal");
-  });
-
   it("shows active workflow crew and a badge after round one", async () => {
     const d = createMockDaemon();
     const task = d.db.items.find((i) => i.key === "TASK-101")!;
@@ -88,7 +77,7 @@ describe("Kanban view (§16.7)", () => {
     expect(within(c).getByText("R2")).toBeInTheDocument();
     expect(within(c).getByLabelText("Crew")).toHaveTextContent("💻🔍✏️+1");
   });
-  it("puts a busy worker's state on its own card line and leaves the name uncapped", async () => {
+  it("shows a busy worker's state on the card", async () => {
     const d = createMockDaemon();
     const coder = d.db.agents[0]?.children.find((a) => a.item_key === "TASK-101");
     if (!coder?.session) throw new Error("TASK-101 coder fixture missing");
@@ -101,12 +90,9 @@ describe("Kanban view (§16.7)", () => {
     renderWithDaemon(<Host />, { daemon: d, events: false });
     const c = await screen.findByTestId("card-TASK-101");
     const busyLine = within(c).getByText("12 min · 2 waiting");
-    const name = within(c).getByText(coder.name);
-    expect(busyLine.parentElement).not.toBe(name.parentElement);
-    expect(name).toHaveClass("flex-1", "min-w-0", "truncate");
-    expect(name.className).not.toMatch(/max-w/);
-    const label = within(name.parentElement as HTMLElement).getByText("Busy");
-    expect(label).toHaveClass("shrink-0");
+    expect(busyLine).toBeInTheDocument();
+    expect(within(c).getByText(coder.name)).toBeInTheDocument();
+    expect(within(c).getByText("Busy")).toBeInTheDocument();
     expect(within(c).queryByText(/running a long task/)).not.toBeInTheDocument();
   });
 
@@ -133,18 +119,11 @@ describe("Kanban view (§16.7)", () => {
     expect(screen.getByRole("button", { name: /^Done \d+$/ })).toBe(done);
   });
 
-  it("collapsed headers below sm read 'Draft · 0' with single spacing and the expanded casing", async () => {
+  it("a collapsed header names its status and count", async () => {
     renderWithDaemon(<Host />, { events: false });
     const draft = await screen.findByTestId("col-draft");
     expect(draft).toHaveAttribute("data-collapsed", "true");
-    // The Button's own gap spaces the parts; per-part margins doubled it. Casing matches the expanded headers.
-    expect(draft).toHaveClass("uppercase", "tracking-wide");
-    expect(draft).not.toHaveClass("max-sm:normal-case");
-    expect(draft).not.toHaveClass("max-sm:tracking-normal");
-    expect(draft.lastElementChild).not.toHaveClass("max-sm:ml-1");
-    // Below sm the label and count are one text node, so no flex gap shows between them.
-    const phoneText = draft.querySelector(".max-sm\\:inline")!;
-    expect(phoneText).toHaveTextContent(/^Draft · 0$/);
+    expect(draft).toHaveTextContent("Draft · 0");
   });
 
   it("shows every conditional card line", async () => {
@@ -157,12 +136,6 @@ describe("Kanban view (§16.7)", () => {
     expect(card("TASK-104")).toHaveTextContent("Blocked by TASK-102");
     expect(card("TASK-104")).toHaveTextContent("Waiting");
     expect(card("TASK-103")).not.toHaveTextContent("Blocked by");
-  });
-
-  it("keeps card keys together beside status badges", async () => {
-    renderWithDaemon(<Host />, { events: false });
-    const key = within(await screen.findByTestId("card-TASK-104")).getByText("TASK-104");
-    expect(key.parentElement).toHaveClass("whitespace-nowrap");
   });
 
   it("shows ROOT / PARENT in flat mode and story progress at story level", async () => {

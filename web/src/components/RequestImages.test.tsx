@@ -71,10 +71,8 @@ describe("RequestImages file tiles", () => {
     expect(screen.getByText("GZ")).toBeInTheDocument();
   });
 
-  it("gives a file tile the image tile footprint and a remove button that removes it", async () => {
+  it("removes a file tile with its remove button", async () => {
     render(<Harness initial={[file("f1", "Spec.pdf"), img(1)]} />);
-    const tiles = screen.getAllByRole("listitem");
-    expect(tiles[0]?.className).toBe(tiles[1]?.className);
     await userEvent.click(screen.getByRole("button", { name: "Remove Spec.pdf" }));
     expect(screen.queryByText("PDF")).not.toBeInTheDocument();
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
@@ -97,13 +95,6 @@ describe("RequestImages tile kind", () => {
     render(<Harness initial={[psd]} />);
     expect(document.querySelectorAll("img")).toHaveLength(0);
     expect(screen.getByText("PSD")).toBeInTheDocument();
-  });
-
-  it("keeps the label out of the remove button's corner by anchoring it to the bottom", () => {
-    render(<Harness initial={[file("f1", "Spec.pdf")]} />);
-    const wrap = screen.getByText("PDF").parentElement;
-    expect(wrap?.className).toMatch(/\bitems-end\b/);
-    expect(wrap?.className).not.toMatch(/place-items-center/);
   });
 });
 
@@ -166,13 +157,12 @@ describe("RequestImages", () => {
     expect(onRemove).toHaveBeenCalledWith("i2");
   });
 
-  it("renders a pulse tile per pending file, hidden from assistive tech", () => {
+  it("renders a placeholder tile per pending file, hidden from assistive tech", () => {
     const { container } = render(
       <RequestImages images={imgs(1)} pending={2} onAdd={vi.fn()} onRemove={vi.fn()} />,
     );
     const tiles = container.querySelectorAll('li[aria-hidden="true"]');
     expect(tiles).toHaveLength(2);
-    expect(tiles[0]).toHaveClass("motion-safe:animate-pulse");
   });
 
   it("keeps the polite error line mounted, empty when there is no error", () => {
@@ -228,22 +218,15 @@ describe("RequestImages", () => {
     const add = screen.getByRole("button", { name: "Add files…" });
     const first = screen.getByRole("button", { name: "Remove shot-1.png" });
     expect(add.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(phone.container.querySelector("ul")).toHaveClass(
-      "grid",
-      "grid-cols-[repeat(5,minmax(0,72px))]",
-    );
     phone.unmount();
     media(true);
-    const desk = render(
-      <RequestImages images={imgs(2)} pending={0} onAdd={vi.fn()} onRemove={vi.fn()} />,
-    );
+    render(<RequestImages images={imgs(2)} pending={0} onAdd={vi.fn()} onRemove={vi.fn()} />);
     expect(
       screen
         .getByRole("button", { name: "Remove shot-1.png" })
         .compareDocumentPosition(screen.getByRole("button", { name: "Add files…" })) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(desk.container.querySelector("ul")).toHaveClass("flex", "overflow-x-auto");
   });
 
   it("does not render the strip when there is nothing to show", () => {

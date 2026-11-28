@@ -35,15 +35,6 @@ function setup(p: Partial<HierarchyProps> = {}) {
 const row = (key: string) => screen.getByRole("treeitem", { name: new RegExp(`^${key} `) });
 
 describe("Hierarchy view (§16.6)", () => {
-  it("styles keyboard controls and keeps top-level mono keys at regular weight", () => {
-    setup();
-    const epic = row("EPIC-12");
-    const expand = within(epic).getByRole("button", { name: "Collapse EPIC-12" });
-    expect(expand).toHaveAttribute("data-slot", "button");
-    expect(expand).toHaveClass("focus-visible:ring-ring/50");
-    expect(within(epic).getByText("EPIC-12")).toHaveClass("font-normal");
-  });
-
   it("renders the columns, ordering, indentation and statuses", () => {
     setup();
     expect(screen.getByText("WORK ITEM")).toBeInTheDocument();
@@ -59,18 +50,7 @@ describe("Hierarchy view (§16.6)", () => {
     ]);
     expect(row("EPIC-12")).toHaveAttribute("aria-level", "1");
     expect(row("TASK-101")).toHaveAttribute("aria-level", "3");
-    expect(row("EPIC-12")).toHaveClass("font-semibold");
     expect(within(row("TASK-102")).getByText("Blocked")).toBeInTheDocument();
-  });
-
-  it("reserves the same trailing slots below sm on rows with and without Add child", () => {
-    setup();
-    const slots = (key: string) =>
-      Array.from(row(key).lastElementChild!.children).map((c) => c.className);
-    // TASK-102 is a task (no Add child button); EPIC-12 has one. The agents, needs-you and add slots exist on both.
-    expect(slots("EPIC-12")).toHaveLength(3);
-    expect(slots("TASK-102")).toEqual(slots("EPIC-12"));
-    expect(slots("TASK-102")[2]).toContain("max-sm:w-11");
   });
 
   it("shows agent counts with a tooltip that open the Agents section", async () => {
@@ -131,14 +111,12 @@ describe("Hierarchy view (§16.6)", () => {
   it("dims context rows while filtering", () => {
     setup({ filter: { ...none, q: "session" } });
     expect(row("EPIC-12")).toHaveAttribute("data-context", "true");
-    expect(row("EPIC-12")).toHaveClass("opacity-50");
     expect(within(row("EPIC-12")).getByText("context")).toBeInTheDocument();
     expect(row("TASK-102")).toHaveAttribute("data-context", "false");
   });
 
   it("offers Add story on epics and Add task on stories, bugs and spikes", async () => {
     const { user, props } = setup();
-    expect(row("EPIC-12")).toHaveClass("h-[30px]");
     fireEvent.contextMenu(row("EPIC-12"));
     expect(screen.getByRole("menuitem", { name: "Add story" })).toHaveAttribute(
       "data-slot",
@@ -162,7 +140,6 @@ describe("Hierarchy view (§16.6)", () => {
     expect(props.onAddChild).toHaveBeenCalledWith("EPIC-12", "story");
     const tree = screen.getByRole("tree");
     tree.focus();
-    expect(tree).toHaveClass("focus-visible:ring-2");
     await user.keyboard("{Shift>}{F10}{/Shift}");
     expect(screen.getByRole("menuitem", { name: "Add story" })).toBeInTheDocument();
   });

@@ -62,6 +62,17 @@ for (const width of [375, 390])
       const box = (await radio.boundingBox())!;
       expect(box.x + box.width).toBeLessThanOrEqual(sheetBox.x + sheetBox.width - 8);
     }
+    // Agent rows stack label over control too, not just Intent.
+    for (const name of ["Agent", "Advisor"]) {
+      const lbl = (await sheet
+        .locator("label", { hasText: new RegExp(`^${name}$`) })
+        .first()
+        .boundingBox())!;
+      const control = (await sheet.getByRole("combobox", { name, exact: true }).boundingBox())!;
+      expect(control.y, `${name} control sits below its label`).toBeGreaterThanOrEqual(
+        lbl.y + lbl.height - 1,
+      );
+    }
     // Footer: helper text on its own line, buttons full width and stacked.
     const cancel = (await sheet
       .getByRole("button", { name: "Cancel", exact: true })
@@ -295,6 +306,8 @@ test("kanban lane headers wrap inside the screen and collapsed names are not cut
     expect(await col.evaluate((e) => e.scrollWidth <= e.clientWidth), s).toBe(true);
     await expect(col).toContainText("·");
   }
+  // Collapsed headers read 'DRAFT · 0': one space each side of the dot, in the expanded headers' casing.
+  await expect(page.getByTestId("col-draft")).toHaveText(/^DRAFT · \d+$/, { useInnerText: true });
   const card = page.getByTestId("card-TASK-101");
   const cell = (await page.getByTestId("cell-EPIC-12-in_progress").boundingBox())!;
   const cardBox = (await card.boundingBox())!;
@@ -565,6 +578,15 @@ test("hierarchy rows fold status under the title and are 44px tall on phones", a
       .boundingBox())!;
     expect(Math.abs(pill.x - icon.x), k).toBeLessThanOrEqual(4);
   }
+  // Rows with and without an Add child button reserve the same trailing slots.
+  const slots = (k: string) =>
+    page
+      .getByRole("treeitem", { name: new RegExp(`^${k} `) })
+      .locator(":scope > :last-child > *")
+      .evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().x)));
+  const epicSlots = await slots("EPIC-12");
+  expect(epicSlots).toHaveLength(3);
+  expect(await slots("TASK-102"), "TASK-102 slots line up with EPIC-12's").toEqual(epicSlots);
   await noHorizontalOverflow(page);
 });
 
@@ -639,6 +661,16 @@ test("Progress and PR links fit a narrow Details sheet", async ({ page }) => {
         auto_merge: true,
         state: "open",
         checks: "passing",
+      },
+      {
+        repo: "docs",
+        kind: "kept",
+        base: "main",
+        head: "swarm/epic-12",
+        auto_merge: false,
+        state: "merged",
+        checks: "",
+        note: `https://example.com/${"a".repeat(200)}`,
       },
     ];
     await route.fulfill({ response, json: body });
@@ -1133,6 +1165,17 @@ test("New orchestrator request attachments: a PDF sits in the strip beside image
   ]);
   expect(pdfBox?.width).toBeCloseTo(pngBox?.width ?? 0, 0);
   expect(pdfBox?.height).toBeCloseTo(pngBox?.height ?? 0, 0);
+  // The file-type label sits in the lower half of its tile, clear of the remove button's corner.
+  const label = (await tile.getByText("PDF").boundingBox())!;
+  const removeBox = (await sheet
+    .getByRole("button", { name: "Remove Spec.pdf" })
+    .locator(":scope > *")
+    .first()
+    .boundingBox())!;
+  expect(label.y, "label in the lower half").toBeGreaterThanOrEqual(pdfBox!.y + pdfBox!.height / 2);
+  expect(label.y, "label below the remove disc").toBeGreaterThanOrEqual(
+    removeBox.y + removeBox.height - 1,
+  );
   await noHorizontalOverflow(page);
   await sheet.getByRole("button", { name: "Remove Spec.pdf" }).click();
   await expect(sheet.getByText("2 of 10")).toBeVisible();
@@ -1244,4 +1287,367 @@ test("remove disc stays 24px in a 44px target at 24px root text on a phone", asy
   expect(m.th, "target height").toBeGreaterThanOrEqual(44 - 0.5);
   expect(m.th, "target height").toBeLessThanOrEqual(48);
   expect(m.inside, "target inside the tile corner").toBe(true);
+});
+
+// Layout and visual claims that jsdom cannot measure. They set their own viewport, so the phone and
+// tablet projects would only repeat them: the desktop project runs them.
+const ownViewport = (testInfo: TestInfo) =>
+  test.skip(testInfo.project.name !== "mock", "sets its own viewport");
+
+type Json = Record<string, unknown>;
+
+// Rewrites the item detail and the agents list so TASK-101's coder looks as `patch` says.
+async function reshapeCoder(page: Page, patch: (agent: Json) => void) {
+  const visit = (node: unknown): void => {
+    if (!node || typeof node !== "object") return;
+    const n = node as Json;
+    if (n.item_key === "TASK-101" && n.session) patch(n);
+    for (const v of Object.values(n)) visit(v);
+  };
+  for (const url of ["**/api/items/TASK-101", "**/api/agents*"])
+    await page.route(url, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      visit(body);
+      await route.fulfill({ response, json: body });
+    });
+}
+const busyCoder = (agent: Json) =>
+  Object.assign(agent.session as Json, {
+    stale: false,
+    waiting: false,
+    busy_since: Date.now() - 12 * 60_000 - 5_000,
+    messages_waiting: 2,
+  });
+
+test("a sheet header keeps its title clear of a 44px Close target", async ({ page }, testInfo) => {
+  ownViewport(testInfo);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "New item" }).click();
+  await page.getByRole("menuitem", { name: "Task" }).click();
+  const sheet = page.getByRole("dialog", { name: "New item" });
+  await settled(sheet);
+  const title = (await sheet.getByRole("heading", { name: "New item" }).boundingBox())!;
+  const close = (await sheet.getByRole("button", { name: "Close" }).boundingBox())!;
+  expect(title.x + title.width, "title right edge vs Close").toBeLessThanOrEqual(close.x);
+  expect(close.width, "Close width").toBeGreaterThanOrEqual(44);
+  expect(close.height, "Close height").toBeGreaterThanOrEqual(44);
+});
+
+test("reduced motion stops the sheet slide-in, the overlay fade and the loading skeleton pulse", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("**/api/items/TASK-103", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.goto("/#/hierarchy?item=TASK-103");
+  const skeleton = page.getByLabel("Item details");
+  await expect(skeleton).toBeVisible();
+  for (const row of await skeleton.locator(":scope > *").all())
+    await expect(row, "skeleton row").toHaveCSS("animation-name", "none");
+  await expect(page.getByRole("dialog", { name: "TASK-103" }), "Details sheet").toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await page.goto("/");
+  await page.getByRole("button", { name: "New item" }).click();
+  await page.getByRole("menuitem", { name: "Task" }).click();
+  await expect(page.getByRole("dialog", { name: "New item" }), "form sheet").toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(page.locator("[data-slot=sheet-overlay]"), "overlay").toHaveCSS(
+    "animation-name",
+    "none",
+  );
+});
+
+test("a narrow Details sheet starts its content under the top edge and a long brief wraps and grows", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await page.route("**/api/items/TASK-102", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.item.brief =
+      'Fix internal/workflow/templates.go:20 `"debug": reviewed("fix", "debugger")`\nsecond line';
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/hierarchy?item=TASK-102");
+  const sheet = page.getByRole("dialog", { name: "TASK-102" });
+  const brief = sheet.getByRole("button", { name: "Brief" });
+  await expect(brief).toBeVisible();
+  await settled(sheet);
+  const sheetBox = (await sheet.boundingBox())!;
+  const content = (await sheet.getByTestId("details").boundingBox())!;
+  expect(content.y - sheetBox.y, "gap between the sheet's top edge and its content").toBeLessThan(
+    28,
+  );
+  const box = (await brief.boundingBox())!;
+  expect(box.height, "a two-line brief grows past one 44px row").toBeGreaterThan(44);
+  const { scrollWidth, clientWidth } = await brief.evaluate((e) => ({
+    scrollWidth: e.scrollWidth,
+    clientWidth: e.clientWidth,
+  }));
+  expect(scrollWidth, "brief text stays inside its box").toBeLessThanOrEqual(clientWidth);
+});
+
+test("a busy worker's label wraps without squeezing its name, and the state dot stays round", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await reshapeCoder(page, busyCoder);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/hierarchy?item=TASK-101");
+  const sheet = page.getByRole("dialog", { name: "TASK-101" });
+  const agents = sheet.getByRole("region", { name: "Agents" });
+  const label = agents.getByText("Busy 12 min · 2 waiting");
+  await expect(label).toBeVisible();
+  await settled(sheet);
+  const name = agents.getByText("login-form-coder", { exact: true });
+  expect(
+    await name.evaluate((e) => e.scrollWidth <= e.clientWidth),
+    "the name is not ellipsised",
+  ).toBe(true);
+  const sheetBox = (await sheet.boundingBox())!;
+  const labelBox = (await label.boundingBox())!;
+  expect(labelBox.x + labelBox.width, "label inside the sheet").toBeLessThanOrEqual(
+    sheetBox.x + sheetBox.width,
+  );
+
+  await sheet.getByRole("tab", { name: "Agents" }).click();
+  const dot = page.getByTestId("agent-login-form-coder").locator("span.rounded-full").first();
+  await expect(dot).toBeVisible();
+  const d = (await dot.boundingBox())!;
+  expect(d.width, "dot width").toBeCloseTo(d.height, 0);
+  expect(d.width, "dot is not squeezed").toBeGreaterThanOrEqual(7);
+});
+
+test("a kanban card puts a busy worker's state on its own line and keeps the name whole", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await reshapeCoder(page, busyCoder);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/kanban");
+  const card = page.getByTestId("card-TASK-101");
+  await card.scrollIntoViewIfNeeded();
+  const name = card.getByText("login-form-coder", { exact: true });
+  const line = card.getByText("12 min · 2 waiting");
+  await expect(line).toBeVisible();
+  const [n, l] = [(await name.boundingBox())!, (await line.boundingBox())!];
+  expect(l.y, "busy line sits below the name line").toBeGreaterThanOrEqual(n.y + n.height - 1);
+  expect(await name.evaluate((e) => e.scrollWidth <= e.clientWidth), "name not ellipsised").toBe(
+    true,
+  );
+});
+
+for (const [state, patch] of [
+  ["queued", (a: Json) => Object.assign(a, { state: "queued" })],
+  ["spawning", (a: Json) => Object.assign(a.session as Json, { state: "spawning" })],
+  [
+    "capacity-paused",
+    (a: Json) => Object.assign(a, { replacement: { reason: "capacity", phase: "waiting" } }),
+  ],
+] as const)
+  test(`the ${state} state dot stays visible on the dark palette and stills for reduced motion`, async ({
+    page,
+  }, testInfo) => {
+    ownViewport(testInfo);
+    await reshapeCoder(page, patch);
+    await page.goto("/#/hierarchy?item=TASK-101");
+    await page
+      .getByRole("dialog", { name: "TASK-101" })
+      .getByRole("tab", { name: "Agents" })
+      .click();
+    const dot = page.getByTestId("agent-login-form-coder").locator("span.rounded-full").first();
+    await expect(dot).toBeVisible();
+    const paint = await dot.evaluate((e) => {
+      const s = getComputedStyle(e);
+      return {
+        bg: s.backgroundColor,
+        border: Number.parseFloat(s.borderTopWidth) > 0 ? s.borderTopColor : "transparent",
+      };
+    });
+    const visible = (c: string) => !/^(rgba\(0, 0, 0, 0\)|transparent)$/.test(c);
+    expect(
+      visible(paint.bg) || visible(paint.border),
+      `dot paints a fill or a border: ${JSON.stringify(paint)}`,
+    ).toBe(true);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(dot).toHaveCSS("animation-name", "none");
+  });
+
+test("the in-progress pill keeps a visible border on the dark palette", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await page.goto("/#/hierarchy");
+  const pill = page
+    .getByRole("treeitem", { name: /^TASK-101 / })
+    .getByText("In progress", { exact: true });
+  await expect(pill).toBeVisible();
+  const border = await pill.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return { width: Number.parseFloat(s.borderTopWidth), color: s.borderTopColor };
+  });
+  expect(border.width, "border width").toBeGreaterThan(0);
+  expect(border.color, "border colour is not transparent").not.toMatch(
+    /^(rgba\(0, 0, 0, 0\)|transparent)$/,
+  );
+});
+
+test("a workflow header wraps in a narrow sheet and its chevron turns when opened", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await page.route("**/api/items/TASK-101", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.item.workflow = {
+      template: "tdd-reviewed",
+      steps: [{ id: "build", run: "coder" }],
+      max_rounds: 3,
+    };
+    body.workflow_state = { state: "running", round: 2, runs: [] };
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/#/hierarchy?item=TASK-101");
+  const sheet = page.getByRole("dialog", { name: "TASK-101" });
+  const trigger = sheet.getByRole("button", {
+    name: "Workflow · tdd-reviewed · Running · Round 2 of 3",
+  });
+  await expect(trigger).toBeVisible();
+  await settled(sheet);
+  const [t, sheetBox] = [(await trigger.boundingBox())!, (await sheet.boundingBox())!];
+  expect(t.x + t.width, "header inside the sheet").toBeLessThanOrEqual(sheetBox.x + sheetBox.width);
+  expect(await trigger.evaluate((e) => e.scrollWidth <= e.clientWidth), "header text fits").toBe(
+    true,
+  );
+  const chevron = trigger.locator("svg").first();
+  const turn = () => chevron.evaluate((e) => getComputedStyle(e).rotate);
+  expect(await turn(), "closed").toBe("none");
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(turn, "open").toBe("90deg");
+});
+
+test("hierarchy dims rows that only give context for a search match", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await page.goto("/#/hierarchy");
+  await page.getByRole("searchbox", { name: "Search name or key…" }).fill("session");
+  await expect(page.getByText("1 matches")).toBeVisible();
+  await expect(page.getByRole("treeitem", { name: /^EPIC-12 / })).toHaveAttribute(
+    "data-context",
+    "true",
+  );
+  await expect(page.getByRole("treeitem", { name: /^EPIC-12 / })).toHaveCSS("opacity", "0.5");
+  await expect(page.getByRole("treeitem", { name: /^TASK-102 / })).toHaveCSS("opacity", "1");
+});
+
+test("a wrapped repo reason keeps normal line spacing", async ({ page }, testInfo) => {
+  ownViewport(testInfo);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/inbox?req=req_repos");
+  const reason = page.getByText("Reason: the sync queue lives in the app's data layer.");
+  await expect(reason).toBeVisible();
+  const { lineHeight, fontSize, height } = await reason.evaluate((e) => {
+    const s = getComputedStyle(e);
+    return {
+      lineHeight: Number.parseFloat(s.lineHeight),
+      fontSize: Number.parseFloat(s.fontSize),
+      height: e.getBoundingClientRect().height,
+    };
+  });
+  expect(height, "the reason wraps onto two lines").toBeGreaterThan(lineHeight * 1.5);
+  expect(lineHeight / fontSize, "line height relative to font size").toBeGreaterThanOrEqual(1.2);
+});
+
+const LONG_TASK = "TASK-101 · Make the repository chooser work in a narrow mobile Details sheet";
+
+// EPIC-12 with a long Progress label and a kept repo whose note is one 200-character unbroken token.
+async function longEpicDetails(page: Page) {
+  await page.route("**/api/items/EPIC-12", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.todos = [
+      { id: "TASK-101", label: LONG_TASK, status: "in_progress", item_key: "TASK-101" },
+    ];
+    body.merges = [
+      {
+        repo: "docs",
+        kind: "kept",
+        base: "main",
+        head: "swarm/epic-12",
+        auto_merge: false,
+        state: "merged",
+        checks: "",
+        note: `https://example.com/${"a".repeat(200)}`,
+      },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/hierarchy?item=EPIC-12");
+}
+
+test("a long Progress label wraps inside its button in a narrow Details sheet", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await longEpicDetails(page);
+  const task = page
+    .getByRole("dialog", { name: "EPIC-12" })
+    .getByRole("button", { name: LONG_TASK });
+  await expect(task).toBeVisible();
+  expect(
+    await task.evaluate((e) => e.scrollWidth <= e.clientWidth),
+    "label wraps instead of overflowing its button",
+  ).toBe(true);
+});
+
+test("a kept repo's long unbroken note wraps inside a narrow Details sheet", async ({
+  page,
+}, testInfo) => {
+  ownViewport(testInfo);
+  await longEpicDetails(page);
+  const sheet = page.getByRole("dialog", { name: "EPIC-12" });
+  const note = sheet.getByText(/^Kept · /);
+  await expect(note).toBeVisible();
+  await settled(sheet);
+  const [n, s] = [(await note.boundingBox())!, (await sheet.boundingBox())!];
+  expect(n.x + n.width, "note inside the sheet").toBeLessThanOrEqual(s.x + s.width);
+});
+
+test("Hierarchy keyboard focus draws a ring on its controls and on the tree", async ({
+  page,
+}, testInfo) => {
+  desktopOnly(testInfo, "desktop hierarchy rows");
+  await page.goto("/#/hierarchy");
+  const expand = page
+    .getByRole("treeitem", { name: /^EPIC-12 / })
+    .getByRole("button", { name: "Collapse EPIC-12" });
+  await expand.focus();
+  await expect(expand).toBeFocused();
+  await expect(expand).toHaveCSS("box-shadow", /rgba?\(/);
+  await page.getByRole("tree").focus();
+  await expect(page.getByRole("tree")).toHaveCSS("box-shadow", /rgba?\(/);
+});
+
+test("a top-level hierarchy row is semibold while its mono key stays regular", async ({
+  page,
+}, testInfo) => {
+  desktopOnly(testInfo, "desktop hierarchy rows");
+  await page.goto("/#/hierarchy");
+  const row = page.getByRole("treeitem", { name: /^EPIC-12 / });
+  await expect(row).toHaveCSS("font-weight", "600");
+  await expect(row.getByText("EPIC-12", { exact: true })).toHaveCSS("font-weight", "400");
 });
