@@ -303,6 +303,7 @@ func TestTDDGateCarriesEarlierAgentRenderUnit(t *testing.T) {
 // An earlier agent's render entry whose note named no path is not proof the
 // replacement can inherit: unit 1 is owed again.
 func TestTDDGateDoesNotCarryARenderWithoutAPath(t *testing.T) {
+	t.Parallel()
 	e := replacementFixture(t)
 	setProofUnits(t, e.s, "TASK-1",
 		items.Unit{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},

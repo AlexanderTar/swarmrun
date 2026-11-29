@@ -1869,6 +1869,7 @@ func TestTDDGatePackageWideFindingNeedsAnyPairRoundCopy(t *testing.T) {
 // untagged red/green pair: the finding names no unit, so the pair that fixes it
 // needs no unit tag either (it counted before the proof types landed).
 func TestTDDGateBatchedPackageWideFindingAcceptsUntaggedPair(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, coder, coderSes := worker(t, s)

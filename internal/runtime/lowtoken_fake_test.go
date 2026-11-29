@@ -72,7 +72,10 @@ func (f *fakeLowTokenRepo) LiveAgentIDs(context.Context) ([]string, error) {
 }
 func (f *fakeLowTokenRepo) GlobalLowToken(context.Context) (bool, error) { return f.global, nil }
 func (f *fakeLowTokenRepo) SetOverride(_ context.Context, id string, on bool) error {
-	a := f.agents[id]
+	a, ok := f.agents[id]
+	if !ok {
+		return nil // like the real UPDATE, an unknown id matches no row
+	}
 	a.LowToken = &on
 	f.agents[id] = a
 	return nil

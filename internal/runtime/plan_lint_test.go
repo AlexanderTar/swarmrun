@@ -422,6 +422,7 @@ func TestRegisterPlanListsExemptions(t *testing.T) {
 // The user's plan approval prompt lists every non-test unit with its reason, so
 // the exemptions are approved by the person who sees them, not only the planner.
 func TestApprovePlanPromptListsExemptions(t *testing.T) {
+	t.Parallel()
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	key, a, _, err := s.StartSpike(ctx, SpikeInput{Name: "Exemptions", Intent: "feature", Kind: Fake, Model: "fake-1"})

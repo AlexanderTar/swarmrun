@@ -225,6 +225,7 @@ func TestTDDGateFixRoundByProof(t *testing.T) {
 // A render entry's note must carry a path to the screenshot or output: a
 // description alone is no evidence anyone can open.
 func TestTDDGateRenderNoteNeedsAPath(t *testing.T) {
+	t.Parallel()
 	units := []items.Unit{
 		{Title: "logic", Steps: []string{"write a test"}},
 		{Title: "layout", Steps: []string{"restyle"}, Proof: items.ProofRender, ProofReason: "pure layout"},
