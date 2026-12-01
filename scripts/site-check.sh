@@ -124,7 +124,8 @@ if grep -qE 'hero-icon|hero-name' "$PAGE"; then
   fail "hero logo lockup present in dist/index.html (hero starts with the h1)"
 fi
 
-# Every Screens string, word for word.
+# The Screens strings the site-seo checks do not cover (those pin the definition
+# sentence against site/definition.txt, the facts block and the FAQ).
 while IFS= read -r line; do
   [ -z "$line" ] && continue
   grep -qF "$line" "$PAGE" || fail "missing Screens string: $line"
@@ -135,15 +136,10 @@ How it works
 Agents
 Install
 Run your coding agents as a team.
-Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.
 Tell Swarm what you want built. It drafts a plan for you to approve, then gives each piece to an agent and has another agent review it.
 Install Swarm
 View on GitHub
 Free and open source.
-Swarm at a glance
-Who it's for
-The three parts
-Where your data lives
 All your agents on one board
 Your agents keep their own logins and models. Swarm keeps track of what each one is doing.
 The board
@@ -171,12 +167,6 @@ Open any agent's session, answer its questions, or pause everything.
 Accept the result
 You get one change to accept, as a pull request or a merge.
 Install in one line
-Questions
-Is this Claude Code's agent teams or swarm mode?
-Which coding agents does Swarm work with?
-Which systems does Swarm run on?
-Where does Swarm keep its data?
-Whose name goes on the commits?
 Paste this into a terminal:
 curl -fsSL https://swarmrun.dev/install.sh | sh
 The script installs anything missing, builds Swarm and runs its setup. Rather do it by hand?

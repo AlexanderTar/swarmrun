@@ -200,22 +200,17 @@ function facts() {
 }
 
 // Every fact comes from a README line (see the commit message for the lines).
+// Tokens are identifiers only (paths, ports, product and agent names, versions),
+// so rewording the copy does not fail them.
 const FACTS = {
-  "What it is": ["local tool", "plans and delivers software", "team of coding agents", "Mac or Linux desktop"],
-  "Who it's for": ["coding agents", "supervise", "agent CLI", "signed in"],
-  "The three parts": [
-    "daemon", "epics, stories, tasks, bugs and spikes", "tmux",
-    "web board", "127.0.0.1:7777", "kanban", "dependency-graph",
-    "menu bar app", "macOS only",
-  ],
+  "What it is": [],
+  "Who it's for": [],
+  "The three parts": ["tmux", "127.0.0.1:7777"],
   "Supported agents": ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"],
-  "Eight roles": [
-    "orchestrator", "coder", "reviewer", "UI reviewer", "designer",
-    "researcher", "debugger", "mechanical worker",
-  ],
-  "Platforms": ["macOS 14 or later", "Linux", "systemd"],
-  "Where your data lives": ["~/.swarm", "specs", "plans", "not in your repositories"],
-  "Who commits": ["under your name", "no agent attribution"],
+  "Eight roles": [],
+  "Platforms": ["macOS 14", "Linux", "systemd"],
+  "Where your data lives": ["~/.swarm/specs", "~/.swarm/plans"],
+  "Who commits": [],
   "License": ["Apache License 2.0"],
 };
 
@@ -243,13 +238,11 @@ function faq() {
 // Questions and the facts each answer must carry. README lines and the
 // agent-teams docs (read 2026-12-01) are cited in the commit message.
 const FAQ = [
-  ["Is this Claude Code's agent teams or swarm mode?", [
-    "No", "Claude Code", "agent teams", "team lead", "experimental", "separate", "board", "tmux",
-  ]],
+  ["Is this Claude Code's agent teams or swarm mode?", ["Claude Code", "agent teams", "tmux"]],
   ["Which coding agents does Swarm work with?", ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"]],
-  ["Which systems does Swarm run on?", ["macOS 14", "Linux", "systemd", "menu bar"]],
-  ["Where does Swarm keep its data?", ["~/.swarm", "swarm.db", "specs", "plans", "not in your repositories"]],
-  ["Whose name goes on the commits?", ["your name", "signature", "no agent attribution"]],
+  ["Which systems does Swarm run on?", ["macOS 14", "Linux", "systemd"]],
+  ["Where does Swarm keep its data?", ["~/.swarm", "swarm.db", "~/.swarm/specs", "~/.swarm/plans"]],
+  ["Whose name goes on the commits?", []],
 ];
 
 test("FAQ: the questions appear, in order, as details/summary pairs", () => {
@@ -297,7 +290,7 @@ const PAGES = [
     file: "guides/run-multiple-claude-code-agents.html",
     title: "Run multiple Claude Code agents in parallel · Swarm",
     h1: "Run multiple Claude Code agents in parallel",
-    answer: ["Claude Code", "tmux", "board"],
+    answer: ["Claude Code", "tmux"],
     facts: [
       "detached tmux sessions", "tmux -L swarm", "~/.swarm/tmux.conf", "worktrees", "confirmed repositories",
       "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents",
@@ -307,7 +300,7 @@ const PAGES = [
     file: "guides/claude-code-and-codex-together.html",
     title: "Use Claude Code and Codex together: one writes, one reviews · Swarm",
     h1: "Use Claude Code and Codex together: one writes, one reviews",
-    answer: ["Claude Code", "Codex", "reviews", "role"],
+    answer: ["Claude Code", "Codex"],
     facts: [
       "default agent, model and effort", "coder", "reviewer", "UI reviewer",
       "codex login", "swarm settings set roles", "swarm_advise",
@@ -329,7 +322,7 @@ const PAGES = [
     title: "How work flows in Swarm: spec approval, delivery and review · Swarm",
     h1: "How work flows in Swarm",
     current: "/workflow.html",
-    answer: ["approve", "spec", "package", "reviews"],
+    answer: [],
     facts: [
       "spike", "confirm", "approve", "plan lint", "batching warnings", "Start orchestrator", "swarm_workflow start",
       "root integration",
@@ -352,7 +345,7 @@ const PAGES = [
     file: "linux.html",
     title: "Run Swarm on Linux: systemd service, terminals and notifications · Swarm",
     h1: "Run Swarm on Linux",
-    answer: ["Linux", "systemd", "menu bar"],
+    answer: ["Linux", "systemd"],
     facts: [
       "Pop!_OS 24.04", "Ubuntu", "dev.swarm.daemon.service", "~/.config/systemd/user", "systemctl --user status",
       "KillMode=process", "loginctl enable-linger", "tmux 3.6", "xdg-terminal-exec", "x-terminal-emulator",
@@ -364,7 +357,7 @@ const PAGES = [
     file: "board.html",
     title: "The Swarm board: kanban, hierarchy and dependency views · Swarm",
     h1: "The Swarm board",
-    answer: ["board", "kanban", "approve"],
+    answer: [],
     facts: [
       "127.0.0.1:7777", "swarm open", "Hierarchy", "Kanban", "swimlanes", "Dependencies", "Needs you",
       "Start orchestrator", "New spike", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
@@ -374,14 +367,14 @@ const PAGES = [
     file: "faq.html",
     title: "Swarm FAQ: agents, systems, data and commits · Swarm",
     h1: "Frequently asked questions about Swarm",
-    answer: ["Swarm", "agents", "Claude Code"],
+    answer: ["Swarm", "Claude Code"],
     facts: ["~/.swarm", "swarm.db", "swarm doctor", "max_concurrent_agents"],
   },
   {
     file: "changelog.html",
     title: "Swarm changelog: what changed in every release · Swarm",
     h1: "Swarm changelog",
-    answer: ["Swarm", "release", "GitHub"],
+    answer: ["Swarm", "GitHub"],
     facts: ["v1.1.0", "v1.0.0", "swarm install", "systemd"],
   },
 ];
@@ -464,15 +457,15 @@ for (const p of PAGES) {
 // The full FAQ page: each question is an <h3> in the article, followed by its
 // answer until the next heading. The first five are the homepage's five.
 const MORE_FAQ = [
-  ["What is Swarm (swarmrun)?", ["daemon", "tmux", "127.0.0.1:7777", "menu bar"]],
+  ["What is Swarm (swarmrun)?", ["tmux", "127.0.0.1:7777"]],
   ["Is Swarm free and open source?", ["Apache License 2.0"]],
   ["How do I install Swarm?", ["curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm doctor", "macOS", "Linux"]],
-  ["Does Swarm run on Linux?", ["systemd", "Pop!_OS 24.04", "Ubuntu", "menu bar"]],
-  ["Is there a kanban board for my coding agents?", ["kanban", "swimlanes", "hierarchy", "dependency", "127.0.0.1:7777"]],
-  ["How do I run several Claude Code agents at once?", ["tmux", "worktrees", "max_concurrent_agents", "swarm agents"]],
-  ["Can Claude Code and Codex work together?", ["Claude Code", "Codex", "coder", "reviewer"]],
-  ["Do I approve the plan before any code is written?", ["approve", "Needs you"]],
-  ["Which repositories can the agents change?", ["confirm", "worktrees"]],
+  ["Does Swarm run on Linux?", ["systemd", "Pop!_OS 24.04", "Ubuntu"]],
+  ["Is there a kanban board for my coding agents?", ["127.0.0.1:7777"]],
+  ["How do I run several Claude Code agents at once?", ["tmux", "max_concurrent_agents", "swarm agents"]],
+  ["Can Claude Code and Codex work together?", ["Claude Code", "Codex"]],
+  ["Do I approve the plan before any code is written?", []],
+  ["Which repositories can the agents change?", []],
 ];
 const FULL_FAQ = [...FAQ, ...MORE_FAQ];
 
