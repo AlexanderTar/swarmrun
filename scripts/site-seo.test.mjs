@@ -189,7 +189,7 @@ test("llms.txt puts its links under an H2", () => {
 });
 
 // Visible text of an HTML fragment.
-const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const text = (html) => html.replace(/<wbr>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 // The homepage facts block as { label: text }, read from the built page.
 function facts() {
