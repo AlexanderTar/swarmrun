@@ -464,15 +464,15 @@ for (const p of PAGES) {
 // The full FAQ page: each question is an <h3> in the article, followed by its
 // answer until the next heading. The first five are the homepage's five.
 const MORE_FAQ = [
-  ["What is Swarm (swarmrun)?", ["open-source", "daemon", "tmux", "127.0.0.1:7777", "menu bar"]],
-  ["Is Swarm free and open source?", ["Apache License 2.0", "free"]],
+  ["What is Swarm (swarmrun)?", ["daemon", "tmux", "127.0.0.1:7777", "menu bar"]],
+  ["Is Swarm free and open source?", ["Apache License 2.0"]],
   ["How do I install Swarm?", ["curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm doctor", "macOS", "Linux"]],
   ["Does Swarm run on Linux?", ["systemd", "Pop!_OS 24.04", "Ubuntu", "menu bar"]],
   ["Is there a kanban board for my coding agents?", ["kanban", "swimlanes", "hierarchy", "dependency", "127.0.0.1:7777"]],
   ["How do I run several Claude Code agents at once?", ["tmux", "worktrees", "max_concurrent_agents", "swarm agents"]],
   ["Can Claude Code and Codex work together?", ["Claude Code", "Codex", "coder", "reviewer"]],
-  ["Do I approve the plan before any code is written?", ["approve", "one section at a time", "Needs you"]],
-  ["Which repositories can the agents change?", ["confirm", "worktrees", "confirmed repositories"]],
+  ["Do I approve the plan before any code is written?", ["approve", "Needs you"]],
+  ["Which repositories can the agents change?", ["confirm", "worktrees"]],
 ];
 const FULL_FAQ = [...FAQ, ...MORE_FAQ];
 

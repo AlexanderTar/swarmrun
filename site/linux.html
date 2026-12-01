@@ -104,7 +104,7 @@
       </div>
 
       <h2 id="service">The systemd service</h2>
-      <p><code>swarm install</code> writes <code>~/.config/systemd/user/dev.swarm.daemon.service</code>, or the same path under <code>$XDG_CONFIG_HOME</code>, then runs <code>systemctl --user daemon-reload</code>, <code>enable</code> and <code>restart</code>. It also keeps Homebrew ahead of <code>/usr/bin</code> on the daemon's <code>PATH</code>, so the daemon uses Homebrew's tmux rather than an older distribution one.</p>
+      <p><code>swarm install</code> writes <code>~/.config/<wbr>systemd/<wbr>user/<wbr>dev.swarm.daemon.service</code>, or the same path under <code>$XDG_CONFIG_HOME</code>, then runs <code>systemctl --&#8288;user daemon-reload</code>, <code>enable</code> and <code>restart</code>. It also keeps Homebrew ahead of <code>/usr/bin</code> on the daemon's <code>PATH</code>, so the daemon uses Homebrew's tmux rather than an older distribution one.</p>
       <p>The unit restarts the daemon if it crashes. It leaves the agents' tmux server running when the daemon restarts or stops (<code>KillMode=process</code>), as launchd does on macOS. <code>swarm uninstall</code> disables and removes the unit. To see the daemon's state:</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
@@ -125,7 +125,7 @@
         <li><strong>The terminal button</strong> on the board opens the agent's tmux session in your terminal emulator on the current desktop session. Over SSH or with no desktop, use <code>swarm attach NAME</code>.</li>
         <li><strong>Usage numbers:</strong> Claude's come from <code>~/.claude/.credentials.json</code> instead of the keychain. Cursor's are not available yet on Linux.</li>
         <li><strong>LAN access:</strong> <code>swarm auth set</code>, then <code>swarm lan enable</code>, publishes swarm.local through Avahi. That needs <code>avahi-daemon</code> running and <code>avahi-utils</code> installed; without them the board is still at the address <code>swarm lan status</code> prints. If a firewall such as ufw is on, allow the port.</li>
-        <li><code>swarm migrate</code> is for Swarm 1.x, which only ran on macOS. On Linux it has nothing to do.</li>
+        <li><code>swarm migrate</code> is the one-time import from an older, macOS-only Swarm install; it is not an upgrade between the releases in the <a href="/changelog.html">changelog</a>. On Linux it has nothing to do.</li>
       </ul>
       <p>Set the concurrency limit or the enabled agents the same way:</p>
       <div class="code">
