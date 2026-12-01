@@ -204,7 +204,7 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .prose > :first-child { margin-top: 0; }
 .prose h2 + *, .prose h3 + * { margin-top: var(--space-3); }
 .prose strong { font-weight: var(--weight-semibold); color: var(--foreground); }
-.prose a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.prose a { overflow-wrap: anywhere; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
 .prose ul, .prose ol { padding-left: var(--space-6); }
 .prose li + li { margin-top: var(--space-2); }
 .prose li::marker { color: var(--muted-foreground); }
