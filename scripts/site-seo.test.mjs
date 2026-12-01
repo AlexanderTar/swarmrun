@@ -336,6 +336,18 @@ const PAGES = [
       "~/.swarm/specs", "~/.swarm/plans", "no agent attribution",
     ],
   },
+  {
+    file: "install.html",
+    title: "Install Swarm on macOS and Linux · Swarm",
+    h1: "Install Swarm on macOS and Linux",
+    current: "/install.html",
+    answer: ["macOS", "Linux", "one command", "builds Swarm"],
+    facts: [
+      "curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm install", "swarm doctor", "macOS 14 or later", "Homebrew",
+      "Go 1.27", "tmux 3.6", "Ghostty", "Ollama", "qwen3-embedding:0.6b", "commit signing", "systemd", "Pop!_OS 24.04",
+      "make install", "127.0.0.1:7777", "dev.swarm.daemon", "Not signed in",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);

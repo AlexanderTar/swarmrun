@@ -7,6 +7,7 @@
 - [swarmrun.dev](https://swarmrun.dev/): what Swarm does, which agents it works with, and the one-line install.
 - [Supported coding agents](https://swarmrun.dev/agents.html): the six agents Swarm works with, their commands and how to sign in.
 - [How work flows in Swarm](https://swarmrun.dev/workflow.html): spike, spec approval, plan, delivery and package review, and where specs, plans and commits live.
+- [Install Swarm on macOS and Linux](https://swarmrun.dev/install.html): the one-line install, what you need and how to build it by hand.
 - [Run multiple Claude Code agents in parallel](https://swarmrun.dev/guides/run-multiple-claude-code-agents.html): how Swarm runs several Claude Code agents at once, each in its own tmux session.
 - [Use Claude Code and Codex together](https://swarmrun.dev/guides/claude-code-and-codex-together.html): set one agent per role, such as Claude Code writing and Codex reviewing.
 - [GitHub repository](https://github.com/AlexanderTar/swarmrun): source code, setup guide and releases.
