@@ -313,6 +313,17 @@ const PAGES = [
       "codex login", "swarm settings set roles", "swarm_advise", "keep their own logins",
     ],
   },
+  {
+    file: "agents.html",
+    title: "Supported coding agents · Swarm",
+    h1: "Supported coding agents",
+    current: "/agents.html",
+    answer: ["Claude Code", "Codex", "Antigravity CLI", "Cursor CLI", "Muse", "Grok Build"],
+    facts: [
+      "Claude Code (the default)", "agy", "cursor-agent", "grok", "codex login", "cursor-agent login", "muse login", "grok login",
+      "Not signed in", "enabled_agents", "swarm_advise",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
@@ -374,6 +385,14 @@ for (const p of PAGES) {
     assert.ok(article, "has an <article>");
     const body = pageText(article[0]);
     for (const t of p.facts) assert.ok(body.includes(t), `article mentions "${t}"`);
+  });
+
+  test(`${p.file}: the header marks ${p.current ?? "no page"} as current`, () => {
+    built(p.file);
+    const header = read(p.file).match(/<header\b[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header, "has a <header>");
+    const current = [...header.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map((m) => m[0].match(/href="([^"]*)"/)?.[1]);
+    assert.deepEqual(current, p.current ? [p.current] : []);
   });
 
   test(`${p.file}: listed in the sitemap and linked from the home page`, () => {
