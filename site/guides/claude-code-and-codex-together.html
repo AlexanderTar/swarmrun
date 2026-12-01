@@ -96,7 +96,10 @@
       <p>Without the menu bar app, use the command line. Name only the roles to change: the others stay as they are.</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
-        <pre><code><span class="p">$ </span>swarm settings set roles '{"coder": {"agent": "claude", "model": "MODEL"}, "reviewer": {"agent": "codex", "model": "MODEL"}}'</code></pre>
+        <pre><code><span class="p">$ </span>swarm settings set roles '{
+  "coder": {"agent": "claude", "model": "MODEL"},
+  "reviewer": {"agent": "codex", "model": "MODEL"}
+}'</code></pre>
       </div>
       <p>Replace each <code>MODEL</code> with a model that agent offers. Run <code>swarm settings</code> to print the current settings.</p>
 
