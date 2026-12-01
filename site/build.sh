@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the swarmrun.dev site into site/dist/.
+# Build the swarmrun.dev site into site/dist/ (or $DIST, which tests use to build in parallel without sharing a directory).
 # Copies site/ (every page in site/*.html and the guides in site/guides/) plus the generated tokens and fonts; the page uses
 # tokens only. dist/install.sh is the one-line installer served at /install.sh,
 # dist/changelog.html the changelog built from site/releases.json by scripts/gen-changelog.mjs,
@@ -10,7 +10,7 @@
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIST="$ROOT/site/dist"
+DIST="${DIST:-$ROOT/site/dist}"
 
 rm -rf "$DIST"
 mkdir -p "$DIST/assets" "$DIST/fonts" "$DIST/guides"
@@ -25,6 +25,6 @@ cp "$ROOT/site/assets/social-preview.png" "$DIST/social-preview.png"
 cp "$ROOT/site/robots.txt" "$ROOT/site/sitemap.xml" "$ROOT/site/llms.txt" "$DIST/"
 # changelog.html is generated from the committed site/releases.json (offline);
 # refresh that file with `node scripts/gen-changelog.mjs --fetch`.
-node "$ROOT/scripts/gen-changelog.mjs"
+node "$ROOT/scripts/gen-changelog.mjs" --out "$DIST/changelog.html"
 
 printf 'site/dist built\n'

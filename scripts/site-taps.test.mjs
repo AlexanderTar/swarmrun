@@ -1,7 +1,9 @@
 // Rendered tap checks on the built site, in headless Chromium with touch at a
 // phone width. Playwright comes from web/node_modules (CI installs it in the
-// site job). Parses site/dist, never the source, so the before() hook builds it.
+// site job). Parses the built site, never the source, so the before() hook builds it.
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
@@ -9,19 +11,23 @@ import assert from "node:assert/strict";
 const ROOT = new URL("..", import.meta.url).pathname;
 const { chromium } = createRequire(`${ROOT}web/package.json`)("@playwright/test");
 
+// Built into its own directory: site-seo.test.mjs builds too, in a parallel
+// process, and a shared site/dist would be deleted under one of them.
+const DIST = mkdtempSync(`${tmpdir()}/swarm-site-taps-`);
+
 let browser;
 let server;
 let origin;
 
 before(async () => {
-  execFileSync("sh", [`${ROOT}site/build.sh`], { stdio: "pipe" });
+  execFileSync("sh", [`${ROOT}site/build.sh`], { stdio: "pipe", env: { ...process.env, DIST } });
   const { createServer } = await import("node:http");
   const { readFile } = await import("node:fs/promises");
   server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     try {
       res.setHeader("content-type", path.endsWith(".css") ? "text/css" : "text/html");
-      res.end(await readFile(`${ROOT}site/dist${path === "/" ? "/index.html" : path}`));
+      res.end(await readFile(`${DIST}${path === "/" ? "/index.html" : path}`));
     } catch {
       res.statusCode = 404;
       res.end();
@@ -35,6 +41,7 @@ before(async () => {
 after(async () => {
   await browser?.close();
   server?.close();
+  rmSync(DIST, { recursive: true, force: true });
 });
 
 // Which element a finger lands on at 50% and 75% down each link's glyph box
@@ -71,8 +78,8 @@ test("every link in the homepage install sentence takes the tap on its own text 
 });
 
 // A command longer than the screen wraps at spaces. It must stay an ordinary
-// inline code run: no page-container rules (max-width, auto margins, gutter
-// padding), and the chip keeps its padding and background on every line.
+// inline code chip: on every line the chip's box reaches 4 to 6px past the text
+// on both sides (its own padding), never the page gutter's and never none.
 for (const name of ["faq.html", "changelog.html"]) {
   test(`${name}: a wrapped inline command is a plain code chip on every line at 390 wide`, async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
@@ -82,16 +89,23 @@ for (const name of ["faq.html", "changelog.html"]) {
       els
         .filter((e) => e.getClientRects().length > 1)
         .map((e) => {
-          const c = getComputedStyle(e);
-          return { text: e.textContent.slice(0, 30), maxWidth: c.maxWidth, marginLeft: c.marginLeft, paddingLeft: parseFloat(c.paddingLeft), decoration: c.boxDecorationBreak };
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          const text = [...range.getClientRects()];
+          return {
+            text: e.textContent.slice(0, 30),
+            lines: [...e.getClientRects()].map((box, i) => ({ left: text[i].left - box.left, right: box.right - text[i].right })),
+            textLines: text.length,
+          };
         }),
     );
     assert.ok(wrapped.length > 0, `${name} has a command that wraps at 390`);
     for (const w of wrapped) {
-      assert.equal(w.maxWidth, "none", `${w.text}: no container max-width`);
-      assert.equal(w.marginLeft, "0px", `${w.text}: no auto margins`);
-      assert.ok(w.paddingLeft <= 6, `${w.text}: chip padding, not gutter padding (${w.paddingLeft}px)`);
-      assert.equal(w.decoration, "clone", `${w.text}: continuation lines keep the chip's padding`);
+      assert.equal(w.lines.length, w.textLines, `${w.text}: one text box per chip line`);
+      w.lines.forEach((l, i) => {
+        assert.ok(l.left >= 4 && l.left <= 6, `${w.text}: line ${i + 1} has ${l.left}px chip padding on the left`);
+        assert.ok(l.right >= 4 && l.right <= 6, `${w.text}: line ${i + 1} has ${l.right}px chip padding on the right`);
+      });
     }
     await ctx.close();
   });
