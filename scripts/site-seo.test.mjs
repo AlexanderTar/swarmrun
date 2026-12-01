@@ -187,3 +187,46 @@ test("llms.txt puts its links under an H2", () => {
   assert.ok(txt.indexOf("- [", h2) > h2, "link list follows the H2");
   assert.ok(!/^- \[/m.test(txt.slice(0, h2)), "no links before the H2");
 });
+
+// Visible text of an HTML fragment.
+const text = (html) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+// The homepage facts block as { label: text }, read from the built page.
+function facts() {
+  const block = read("index.html").match(/<dl class="facts">([\s\S]*?)<\/dl>/);
+  assert.ok(block, "home page has a <dl class=\"facts\"> block");
+  const pairs = [...block[1].matchAll(/<dt>([\s\S]*?)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)];
+  return Object.fromEntries(pairs.map((m) => [text(m[1]), text(m[2])]));
+}
+
+// Every fact comes from a README line (see the commit message for the lines).
+const FACTS = {
+  "What it is": ["local tool", "plans and delivers software", "team of coding agents", "Mac or Linux desktop"],
+  "Who it's for": ["coding agents", "supervise", "agent CLI", "signed in"],
+  "The three parts": [
+    "daemon", "epics, stories, tasks, bugs and spikes", "tmux",
+    "web board", "127.0.0.1:7777", "kanban", "dependency-graph",
+    "menu bar app", "macOS only",
+  ],
+  "Supported agents": ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"],
+  "Eight roles": [
+    "orchestrator", "coder", "reviewer", "UI reviewer", "designer",
+    "researcher", "debugger", "mechanical worker",
+  ],
+  "Platforms": ["macOS 14 or later", "Linux", "systemd"],
+  "Where your data lives": ["~/.swarm", "specs", "plans", "not in your repositories"],
+  "Who commits": ["under your name", "no agent attribution"],
+  "License": ["Apache License 2.0"],
+};
+
+for (const [label, tokens] of Object.entries(FACTS)) {
+  test(`facts block: ${label}`, () => {
+    const body = facts()[label];
+    assert.ok(body, `facts block has a "${label}" entry`);
+    for (const t of tokens) assert.ok(body.toLowerCase().includes(t.toLowerCase()), `"${label}" mentions "${t}": ${body}`);
+  });
+}
+
+test("facts block lists exactly the nine facts, in order", () => {
+  assert.deepEqual(Object.keys(facts()), Object.keys(FACTS));
+});

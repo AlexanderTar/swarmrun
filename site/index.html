@@ -88,6 +88,31 @@
     </div>
   </section>
 
+  <section id="facts" aria-labelledby="facts-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="title" id="facts-h">Swarm at a glance</h2>
+      </div>
+      <dl class="facts">
+        <div><dt>What it is</dt><dd>A local tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.</dd></div>
+        <div><dt>Who it's for</dt><dd>People who build software with coding agents and want to supervise a team of them. You need at least one agent CLI installed and signed in.</dd></div>
+        <div class="wide"><dt>The three parts</dt><dd>
+          <ul>
+            <li>A <b>daemon</b> that keeps a board of epics, stories, tasks, bugs and spikes, starts agents in detached tmux sessions, and relays their messages and checkpoints.</li>
+            <li>A <b>web board</b> at <code>127.0.0.1:7777</code> with hierarchy, kanban and dependency-graph views.</li>
+            <li>A <b>menu bar app</b> (macOS only) showing running agents, requests that need you, usage per agent and notifications.</li>
+          </ul>
+        </dd></div>
+        <div><dt>Supported agents</dt><dd>Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build.</dd></div>
+        <div><dt>Eight roles</dt><dd>Orchestrator, coder, reviewer, UI reviewer, designer, researcher, debugger and mechanical worker.</dd></div>
+        <div><dt>Platforms</dt><dd>macOS 14 or later, and Linux with a systemd user session. On Linux the board, the CLI and desktop notifications stand in for the menu bar app.</dd></div>
+        <div><dt>Where your data lives</dt><dd>Specs and plans live in <code>~/.swarm/specs</code> and <code>~/.swarm/plans</code>, not in your repositories.</dd></div>
+        <div><dt>Who commits</dt><dd>Commits and pull requests are made under your name and signature, with no agent attribution.</dd></div>
+        <div><dt>License</dt><dd>Apache License 2.0.</dd></div>
+      </dl>
+    </div>
+  </section>
+
   <section id="get" aria-labelledby="get-h">
     <div class="wrap">
       <div class="head">

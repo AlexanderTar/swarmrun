@@ -96,6 +96,16 @@ section + section { border-top: 1px solid var(--border); }
 .shot img { width: 100%; height: auto; }
 @media (max-width: 639px) { .shot { margin-top: var(--space-12); } }
 
+/* Facts */
+.facts { display: grid; gap: var(--space-4); margin: 0; }
+@media (min-width: 900px) { .facts { grid-template-columns: repeat(2, 1fr); gap: var(--space-6); } .facts .wide { grid-column: 1 / -1; } }
+.facts > div { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); min-width: 0; }
+.facts dt { font: var(--text-caption)/1.4 var(--font-mono); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--link); }
+.facts dd { margin: var(--space-2) 0 0; color: var(--foreground-soft); }
+.facts ul { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
+.facts b { color: var(--foreground); font-weight: var(--weight-semibold); }
+.facts code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+
 /* Cards */
 .grid2 { display: grid; gap: var(--space-4); }
 @media (min-width: 900px) { .grid2 { grid-template-columns: repeat(2, 1fr); gap: var(--space-6); } }

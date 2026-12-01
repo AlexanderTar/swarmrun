@@ -113,6 +113,10 @@ Tell Swarm what you want built. It drafts a plan for you to approve, then gives 
 Install Swarm
 View on GitHub
 Free and open source.
+Swarm at a glance
+Who it's for
+The three parts
+Where your data lives
 All your agents on one board
 Your agents keep their own logins and models. Swarm keeps track of what each one is doing.
 The board
