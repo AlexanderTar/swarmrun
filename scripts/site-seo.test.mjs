@@ -230,3 +230,50 @@ for (const [label, tokens] of Object.entries(FACTS)) {
 test("facts block lists exactly the nine facts, in order", () => {
   assert.deepEqual(Object.keys(facts()), Object.keys(FACTS));
 });
+
+// The homepage FAQ as [{ q, a, html }], one per <details>/<summary> pair in #faq.
+function faq() {
+  const sec = read("index.html").match(/<section id="faq"[\s\S]*?<\/section>/);
+  assert.ok(sec, "home page has a #faq section");
+  return [...sec[0].matchAll(/<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(
+    (m) => ({ q: text(m[1]), a: text(m[2]), html: m[2] }),
+  );
+}
+
+// Questions and the facts each answer must carry. README lines and the
+// agent-teams docs (read 2026-12-01) are cited in the commit message.
+const FAQ = [
+  ["Is this Claude Code's agent teams or swarm mode?", [
+    "No", "Claude Code", "agent teams", "team lead", "experimental", "separate", "board", "tmux",
+  ]],
+  ["Which coding agents does Swarm work with?", ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"]],
+  ["Which systems does Swarm run on?", ["macOS 14", "Linux", "systemd", "menu bar"]],
+  ["Where does Swarm keep its data?", ["~/.swarm", "swarm.db", "specs", "plans", "not in your repositories"]],
+  ["Whose name goes on the commits?", ["your name", "signature", "no agent attribution"]],
+];
+
+test("FAQ: the questions appear, in order, as details/summary pairs", () => {
+  assert.deepEqual(faq().map((f) => f.q), FAQ.map(([q]) => q));
+});
+
+for (const [q, tokens] of FAQ) {
+  test(`FAQ answer: ${q}`, () => {
+    const item = faq().find((f) => f.q === q);
+    assert.ok(item, `FAQ has "${q}"`);
+    for (const t of tokens) assert.ok(item.a.toLowerCase().includes(t.toLowerCase()), `answer mentions "${t}": ${item.a}`);
+  });
+}
+
+test("FAQ: the agent-teams answer links to the Claude Code agent-teams docs", () => {
+  const item = faq().find((f) => f.q.startsWith("Is this Claude Code's agent teams"));
+  assert.ok(item, "agent-teams question present");
+  const a = item.html.match(/<a\b[^>]*href="https:\/\/code\.claude\.com\/docs\/en\/agent-teams"[^>]*>/);
+  assert.ok(a, "links to https://code.claude.com/docs/en/agent-teams");
+  assert.match(a[0], /target="_blank"/);
+  assert.match(a[0], /rel="[^"]*noopener/);
+});
+
+test("FAQ: no FAQPage markup (Google retired FAQ rich results in May 2026)", () => {
+  assert.equal(byType("FAQPage"), undefined);
+  assert.doesNotMatch(read("index.html"), /itemtype="[^"]*FAQPage/);
+});

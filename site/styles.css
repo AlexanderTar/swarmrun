@@ -138,6 +138,18 @@ section + section { border-top: 1px solid var(--border); }
 @media (max-width: 479px) { .code pre { font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: anywhere; } }
 .more { margin-top: var(--space-6); font-size: var(--text-small); }
 
+/* FAQ */
+.faq { display: grid; gap: var(--space-3); }
+.faq details { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.faq summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 44px; padding: var(--space-4) var(--space-6); cursor: pointer; list-style: none; font-size: var(--text-heading); line-height: var(--leading-heading); font-weight: var(--weight-semibold); letter-spacing: var(--tracking-heading); }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: ""; flex: none; width: 8px; height: 8px; border-right: 2px solid var(--muted-foreground); border-bottom: 2px solid var(--muted-foreground); transform: rotate(45deg); transition: transform var(--duration-fast) var(--ease-out); }
+.faq details[open] summary::after { transform: rotate(-135deg); }
+.faq details > p { padding: 0 var(--space-6); color: var(--foreground-soft); }
+.faq details > p:last-child { padding-bottom: var(--space-6); }
+.faq details > p + p { margin-top: var(--space-3); }
+.faq code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+
 /* Footer */
 footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--space-10); font-size: var(--text-small); color: var(--muted-foreground); }
 .foot { display: grid; gap: var(--space-8); }

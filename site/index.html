@@ -181,6 +181,37 @@
       </div>
     </div>
   </section>
+
+  <section id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="title" id="faq-h">Questions</h2>
+      </div>
+      <div class="faq narrow">
+        <details>
+          <summary>Is this Claude Code's agent teams or swarm mode?</summary>
+          <p>No. Agent teams are a Claude Code feature: one Claude Code session acts as the team lead and coordinates teammates, which are other Claude Code instances that share a task list and message each other. Claude Code's documentation, read on 1 December 2026, calls agent teams experimental and off by default, and doesn't call them swarm mode.</p>
+          <p>Swarm is a separate tool. It keeps a board of tasks on your machine, starts each agent in its own tmux session and has a second agent review each package of work. The agents can be Claude Code, Codex, Antigravity, Cursor, Muse or Grok. See the <a href="https://code.claude.com/docs/en/agent-teams" target="_blank" rel="noopener noreferrer">Claude Code agent teams documentation</a>.</p>
+        </details>
+        <details>
+          <summary>Which coding agents does Swarm work with?</summary>
+          <p>Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build. Install at least one of them and sign in, then pick a different agent for each role if you like.</p>
+        </details>
+        <details>
+          <summary>Which systems does Swarm run on?</summary>
+          <p>macOS 14 or later, and Linux with a systemd user session. The menu bar app is macOS only. On Linux the board, the CLI and desktop notifications cover the same ground.</p>
+        </details>
+        <details>
+          <summary>Where does Swarm keep its data?</summary>
+          <p>In <code>~/.swarm</code> on your machine: the board and agent history in <code>swarm.db</code>, a markdown knowledge base and logs. The specs and plans that spikes write are in <code>~/.swarm/specs</code> and <code>~/.swarm/plans</code>, not in your repositories.</p>
+        </details>
+        <details>
+          <summary>Whose name goes on the commits?</summary>
+          <p>Yours. Commits and pull requests are made under your name and signature, with no agent attribution. Swarm needs commit signing enabled in the repositories agents work in.</p>
+        </details>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer>

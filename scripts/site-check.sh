@@ -144,6 +144,12 @@ Open any agent's session, answer its questions, or pause everything.
 Accept the result
 You get one change to accept, as a pull request or a merge.
 Install in one line
+Questions
+Is this Claude Code's agent teams or swarm mode?
+Which coding agents does Swarm work with?
+Which systems does Swarm run on?
+Where does Swarm keep its data?
+Whose name goes on the commits?
 Paste this into a terminal:
 curl -fsSL https://swarmrun.dev/install.sh | sh
 The script installs anything missing, builds Swarm and runs its setup. Rather do it by hand?
