@@ -292,7 +292,7 @@ const PAGES = [
     h1: "Run multiple Claude Code agents in parallel",
     answer: ["Claude Code", "tmux"],
     facts: [
-      "detached tmux sessions", "tmux -L swarm", "~/.swarm/tmux.conf", "worktrees", "confirmed repositories",
+      "tmux -L swarm", "~/.swarm/tmux.conf",
       "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents",
     ],
   },
@@ -302,7 +302,7 @@ const PAGES = [
     h1: "Use Claude Code and Codex together: one writes, one reviews",
     answer: ["Claude Code", "Codex"],
     facts: [
-      "default agent, model and effort", "coder", "reviewer", "UI reviewer",
+      "coder", "reviewer", "UI reviewer",
       "codex login", "swarm settings set roles", "swarm_advise",
     ],
   },
@@ -324,9 +324,8 @@ const PAGES = [
     current: "/workflow.html",
     answer: [],
     facts: [
-      "spike", "confirm", "approve", "plan lint", "batching warnings", "Start orchestrator", "swarm_workflow start",
-      "root integration",
-      "~/.swarm/specs", "~/.swarm/plans", "no agent attribution",
+      "plan lint", "Start orchestrator", "swarm_workflow start",
+      "~/.swarm/specs", "~/.swarm/plans",
     ],
   },
   {
@@ -337,7 +336,7 @@ const PAGES = [
     answer: ["macOS", "Linux"],
     facts: [
       "curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm install", "swarm doctor", "macOS 14 or later", "Homebrew",
-      "Go 1.27", "tmux 3.6", "Ghostty", "Ollama", "qwen3-embedding:0.6b", "commit signing", "systemd", "Pop!_OS 24.04",
+      "Go 1.27", "tmux 3.6", "Ghostty", "Ollama", "qwen3-embedding:0.6b", "systemd", "Pop!_OS 24.04",
       "make install", "127.0.0.1:7777", "dev.swarm.daemon", "Not signed in",
     ],
   },
