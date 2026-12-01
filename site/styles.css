@@ -53,7 +53,7 @@ h1, h2, h3, p, ul, ol, pre, figure { margin: 0; }
 /* Section scaffolding */
 section { padding: var(--section-y) 0; }
 section + section { border-top: 1px solid var(--border); }
-.eyebrow { font: var(--text-caption)/1.4 var(--font-mono); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--link); }
+.eyebrow, .facts dt { font: var(--text-caption)/1.4 var(--font-mono); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--link); }
 .title { margin-top: var(--space-3); font-size: var(--text-title); line-height: var(--leading-title); font-weight: var(--weight-display); letter-spacing: var(--tracking-title); text-wrap: balance; }
 .intro { margin-top: var(--space-4); max-width: 40rem; font-size: var(--text-lead); line-height: 1.5; color: var(--foreground-soft); text-wrap: pretty; }
 .head { margin-bottom: var(--space-12); }
@@ -101,8 +101,8 @@ section + section { border-top: 1px solid var(--border); }
 .facts { display: grid; gap: var(--space-4); margin: 0; }
 @media (min-width: 900px) { .facts { grid-template-columns: repeat(2, 1fr); gap: var(--space-6); } .facts .wide { grid-column: 1 / -1; } }
 .facts > div { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: var(--space-6); min-width: 0; }
-.facts dt { font: var(--text-caption)/1.4 var(--font-mono); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--link); }
 .facts dd { margin: var(--space-2) 0 0; color: var(--foreground-soft); }
+.facts .wide dd { max-width: 44rem; }
 .facts ul { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
 .facts b { color: var(--foreground); font-weight: var(--weight-semibold); }
 .facts code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
@@ -133,6 +133,10 @@ section + section { border-top: 1px solid var(--border); }
 /* Install */
 .narrow { max-width: 44rem; }
 #install .code { margin-top: var(--space-4); }
+/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen). */
+:not(pre) > code { white-space: nowrap; }
+/* A command longer than the screen (the changelog's, the FAQ's curl line) wraps at spaces. */
+code.wrap, .changelog code { white-space: normal; }
 .code { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--neutral-900); overflow: hidden; }
 .code pre { margin: 0; padding: var(--space-4); overflow-x: auto; font-size: var(--text-code); line-height: var(--leading-code); color: var(--foreground); tab-size: 2; }
 .code pre .p { color: var(--violet-300); user-select: none; }
@@ -160,7 +164,9 @@ footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--s
 .foot nav a { color: var(--foreground-soft); }
 @media (max-width: 767px) {
   .foot nav ul { gap: 0 var(--space-6); }
-  .foot nav a, .more a { display: inline-flex; align-items: center; min-height: 44px; }
+  .foot nav a { display: inline-flex; align-items: center; min-height: 44px; }
+  /* Links in running text keep a 44px touch area through padding, so the sentence still flows. */
+  .more a { padding-block: calc(var(--space-3) + 1px); }
   .more { margin-top: var(--space-3); }
 }
 .legal { margin-top: var(--space-10); padding-top: var(--space-6); border-top: 1px solid var(--border); font-size: var(--text-caption); display: grid; gap: var(--space-2); }
@@ -184,8 +190,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 @media (min-width: 1024px) { .doc-head { padding: var(--space-12) 0 var(--space-12); } }
 
 .crumbs ol { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); font-size: var(--text-small); line-height: 1.4; color: var(--muted-foreground); }
-.crumbs li { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.crumbs li + li::before { content: "/"; color: var(--neutral-700); }
+.crumbs li { min-width: 0; }
+/* The separator is inline text at the start of its crumb, so a wrapped title keeps it on its first line. */
+.crumbs li + li::before { content: "/"; margin-right: var(--space-2); color: var(--neutral-700); }
 .crumbs a { display: inline-flex; align-items: center; min-height: 32px; color: var(--foreground-soft); }
 .crumbs a:hover { color: var(--foreground); }
 .crumbs [aria-current="page"] { color: var(--muted-foreground); }
