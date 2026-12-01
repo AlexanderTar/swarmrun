@@ -6,4 +6,5 @@
 
 - [swarmrun.dev](https://swarmrun.dev/): what Swarm does, which agents it works with, and the one-line install.
 - [Run multiple Claude Code agents in parallel](https://swarmrun.dev/guides/run-multiple-claude-code-agents.html): how Swarm runs several Claude Code agents at once, each in its own tmux session.
+- [Use Claude Code and Codex together](https://swarmrun.dev/guides/claude-code-and-codex-together.html): set one agent per role, such as Claude Code writing and Codex reviewing.
 - [GitHub repository](https://github.com/AlexanderTar/swarmrun): source code, setup guide and releases.

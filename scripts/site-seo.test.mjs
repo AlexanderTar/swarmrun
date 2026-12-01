@@ -303,6 +303,16 @@ const PAGES = [
       "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents", "Claude Code (the default)",
     ],
   },
+  {
+    file: "guides/claude-code-and-codex-together.html",
+    title: "Use Claude Code and Codex together: one writes, one reviews · Swarm",
+    h1: "Use Claude Code and Codex together: one writes, one reviews",
+    answer: ["Claude Code", "Codex", "reviews", "role"],
+    facts: [
+      "default agent, model and effort", "coder", "reviewer", "UI reviewer", "after the units are committed",
+      "codex login", "swarm settings set roles", "swarm_advise", "keep their own logins",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
