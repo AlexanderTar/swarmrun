@@ -370,6 +370,13 @@ const PAGES = [
       "Start orchestrator", "New spike", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
     ],
   },
+  {
+    file: "faq.html",
+    title: "Swarm FAQ: agents, systems, data and commits · Swarm",
+    h1: "Frequently asked questions about Swarm",
+    answer: ["Swarm", "agents", "Claude Code"],
+    facts: ["~/.swarm", "swarm.db", "swarm doctor", "max_concurrent_agents"],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
@@ -446,3 +453,59 @@ for (const p of PAGES) {
     assert.ok(read("index.html").includes(`href="/${p.file}"`), "home page links to it");
   });
 }
+
+// The full FAQ page: each question is an <h3> in the article, followed by its
+// answer until the next heading. The first five are the homepage's five.
+const MORE_FAQ = [
+  ["What is Swarm (swarmrun)?", ["open-source", "daemon", "tmux", "127.0.0.1:7777", "menu bar"]],
+  ["Is Swarm free and open source?", ["Apache License 2.0", "free"]],
+  ["How do I install Swarm?", ["curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm doctor", "macOS", "Linux"]],
+  ["Does Swarm run on Linux?", ["systemd", "Pop!_OS 24.04", "Ubuntu", "menu bar"]],
+  ["Is there a kanban board for my coding agents?", ["kanban", "swimlanes", "hierarchy", "dependency", "127.0.0.1:7777"]],
+  ["How do I run several Claude Code agents at once?", ["tmux", "worktrees", "max_concurrent_agents", "swarm agents"]],
+  ["Can Claude Code and Codex work together?", ["Claude Code", "Codex", "coder", "reviewer"]],
+  ["Do I approve the plan before any code is written?", ["approve", "one section at a time", "Needs you"]],
+  ["Which repositories can the agents change?", ["confirm", "worktrees", "confirmed repositories"]],
+];
+const FULL_FAQ = [...FAQ, ...MORE_FAQ];
+
+function fullFaq() {
+  const article = read("faq.html").match(/<article\b[\s\S]*?<\/article>/)?.[0];
+  assert.ok(article, "faq.html has an <article>");
+  const parts = article.split(/(?=<h[23]\b)/).filter((p) => p.startsWith("<h3"));
+  return parts.map((p) => ({
+    q: text(p.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/)[1]),
+    a: text(p.replace(/<h3\b[\s\S]*?<\/h3>/, "").replace(/<nav class="pager"[\s\S]*$/, "")),
+    html: p,
+  }));
+}
+
+test("faq.html lists every question, in order, the homepage's five first", () => {
+  assert.deepEqual(fullFaq().map((f) => f.q), FULL_FAQ.map(([q]) => q));
+});
+
+for (const [q, tokens] of FULL_FAQ) {
+  test(`faq.html answer: ${q}`, () => {
+    const item = fullFaq().find((f) => f.q === q);
+    assert.ok(item, `faq.html has "${q}"`);
+    for (const t of tokens) assert.ok(item.a.toLowerCase().includes(t.toLowerCase()), `answer mentions "${t}": ${item.a}`);
+  });
+}
+
+test("faq.html: the agent-teams answer links to the Claude Code agent-teams docs", () => {
+  const item = fullFaq().find((f) => f.q.startsWith("Is this Claude Code's agent teams"));
+  assert.ok(item, "agent-teams question present");
+  const a = item.html.match(/<a\b[^>]*href="https:\/\/code\.claude\.com\/docs\/en\/agent-teams"[^>]*>/);
+  assert.ok(a, "links to https://code.claude.com/docs/en/agent-teams");
+  assert.match(a[0], /target="_blank"/);
+  assert.match(a[0], /rel="[^"]*noopener/);
+});
+
+test("faq.html: the homepage keeps five questions and links the full FAQ", () => {
+  assert.equal(faq().length, 5);
+  assert.ok(read("index.html").includes('href="/faq.html"'));
+});
+
+test("faq.html: no FAQPage markup", () => {
+  assert.doesNotMatch(read("faq.html"), /FAQPage/);
+});
