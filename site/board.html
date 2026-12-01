@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Swarm board: kanban, hierarchy and dependency views · Swarm</title>
+<meta name="description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<link rel="canonical" href="https://swarmrun.dev/board.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Swarm">
+<meta property="og:title" content="The Swarm board: kanban, hierarchy and dependency views · Swarm">
+<meta property="og:description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<meta property="og:image" content="https://swarmrun.dev/social-preview.png">
+<meta property="og:url" content="https://swarmrun.dev/board.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The Swarm board: kanban, hierarchy and dependency views · Swarm">
+<meta name="twitter:description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://swarmrun.dev/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "The Swarm board",
+      "item": "https://swarmrun.dev/board.html"
+    }
+  ]
+}
+</script>
+<!-- meta theme-color takes a literal: this is --neutral-950. -->
+<meta name="theme-color" content="#0b0b0e">
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="lockup" href="/" aria-label="Swarm home"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="/workflow.html">How it works</a>
+      <a href="/agents.html">Agents</a>
+      <a href="/install.html">Install</a>
+    </nav>
+    <a class="btn btn-secondary btn-sm" href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="doc-main">
+  <div class="doc-top">
+    <div class="wrap">
+      <div class="doc doc-head">
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="/">Home</a></li>
+            <li><span aria-current="page">The Swarm board</span></li>
+          </ol>
+        </nav>
+        <p class="eyebrow">Reference</p>
+        <h1 id="doc-h">The Swarm board</h1>
+        <p class="lead">The Swarm board is a web page on your own machine. It lists every epic, story, task, bug and spike, which agent has each one and what is waiting on you, in hierarchy, kanban and dependency views. You approve plans and finished work there.</p>
+        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <article class="doc prose" aria-labelledby="doc-h">
+      <h2 id="open">Open the board</h2>
+      <p>The daemon serves the board at <code>http://127.0.0.1:7777</code>. On macOS you can also choose Open board in the menu bar. From a terminal, <code>swarm open</code> opens it, and <code>swarm open KEY</code> opens one item.</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>swarm open</code></pre>
+      </div>
+
+      <h2 id="views">The three views</h2>
+      <ul>
+        <li><strong>Hierarchy</strong> shows epics, bugs and spikes with their children.</li>
+        <li><strong>Kanban</strong> shows tasks (or stories, or top-level items) by status, in swimlanes per top-level item. Drag a card to change its status. Swarm refuses moves that break the rules and says why.</li>
+        <li><strong>Dependencies</strong> shows the dependency graph for an item's tree or its neighbourhood.</li>
+      </ul>
+
+      <h2 id="needs-you">Needs you</h2>
+      <p>Needs you lists the same requests as the menu bar: an agent's question, a plan to approve, repositories to confirm. Spec sections open in full for review, and you approve them one section at a time. Nothing is built before you approve the plan.</p>
+
+      <h2 id="start">Start work from the board</h2>
+      <ul>
+        <li><strong>New spike</strong> starts the research and planning for a feature or a bug fix. The command-line way is <code>swarm new</code>.</li>
+        <li><strong>Start orchestrator</strong> is on any epic, bug or spike, with agent and model defaults you can override.</li>
+      </ul>
+      <p>See <a href="/workflow.html">how work flows in Swarm</a> for what happens after that.</p>
+
+      <h2 id="agents">Watch the agents</h2>
+      <p>The terminal button on an agent opens its tmux session in your terminal. Over SSH, or with no desktop, run <code>swarm attach NAME</code> instead. Checkpoints are on each item, so you can read them instead of transcripts.</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>swarm attach NAME</code></pre>
+      </div>
+
+      <h2 id="access">Reach it from your network</h2>
+      <p>To reach the board from your local network, run <code>swarm auth set</code>, then <code>swarm lan enable</code>. That publishes swarm.local, and <code>swarm lan status</code> prints the address. The API token for the board and the menu bar is <code>~/.swarm/run/daemon.token</code>. The board, agents, sessions, checkpoints and messages are stored in <code>~/.swarm/swarm.db</code>.</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>swarm auth set
+<span class="p">$ </span>swarm lan enable
+<span class="p">$ </span>swarm lan status</code></pre>
+      </div>
+      <p>On Linux, swarm.local needs <code>avahi-daemon</code> running and <code>avahi-utils</code> installed, as <a href="/linux.html">the Linux page</a> describes.</p>
+
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="/linux.html" rel="prev">
+          <span class="dir"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Previous</span>
+          <b>Run Swarm on Linux</b>
+        </a>
+      </nav>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="lockup" href="/"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+        <p>Swarm runs your coding agents as a team.</p>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <span>© 2026 Alexander Taraymovich. Apache-2.0.</span>
+      <span>Claude Code, Codex, Cursor, Antigravity, Grok and Muse are trademarks of their respective owners.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

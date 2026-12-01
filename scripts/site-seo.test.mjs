@@ -360,6 +360,16 @@ const PAGES = [
       "swarm settings set", "swarm lan enable", "avahi-daemon", "avahi-utils", "swarm migrate",
     ],
   },
+  {
+    file: "board.html",
+    title: "The Swarm board: kanban, hierarchy and dependency views · Swarm",
+    h1: "The Swarm board",
+    answer: ["board", "kanban", "approve"],
+    facts: [
+      "127.0.0.1:7777", "swarm open", "Hierarchy", "Kanban", "swimlanes", "Dependencies", "Needs you",
+      "Start orchestrator", "New spike", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
