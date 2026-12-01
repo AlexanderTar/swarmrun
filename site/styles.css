@@ -165,8 +165,7 @@ footer { border-top: 1px solid var(--border); padding: var(--space-12) 0 var(--s
 @media (max-width: 767px) {
   .foot nav ul { gap: 0 var(--space-6); }
   .foot nav a { display: inline-flex; align-items: center; min-height: 44px; }
-  /* Links in running text keep a 44px touch area through padding, so the sentence still flows. */
-  .more a { padding-block: calc(var(--space-3) + 1px); }
+  /* Links in running text get no vertical padding: wrapped lines would overlap their neighbours' tap targets (WCAG 2.5.8 exempts inline links in sentences). Only standalone links keep a 44px box. */
   .more { margin-top: var(--space-3); }
 }
 .legal { margin-top: var(--space-10); padding-top: var(--space-6); border-top: 1px solid var(--border); font-size: var(--text-caption); display: grid; gap: var(--space-2); }
