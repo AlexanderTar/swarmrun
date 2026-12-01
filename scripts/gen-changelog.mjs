@@ -22,7 +22,7 @@ function inline(s) {
   let last = 0;
   for (const m of s.matchAll(INLINE)) {
     out += esc(s.slice(last, m.index));
-    if (m[1] !== undefined) out += `<code>${esc(m[1])}</code>`;
+    if (m[1] !== undefined) out += `<code${m[1].length > 40 ? ' class="wrap"' : ""}>${esc(m[1])}</code>`; // a command longer than a phone screen wraps at spaces; shorter ones stay whole
     else if (m[2] !== undefined) out += `<strong>${inline(m[2])}</strong>`;
     else if (m[3] !== undefined) out += external(m[4], inline(m[3]));
     else out += external(m[5], esc(m[5]));

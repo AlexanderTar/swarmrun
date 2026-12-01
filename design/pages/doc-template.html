@@ -148,8 +148,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 @media (min-width: 1024px) { .doc-head { padding: var(--space-12) 0 var(--space-12); } }
 
 .crumbs ol { list-style: none; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); font-size: var(--text-small); line-height: 1.4; color: var(--muted-foreground); }
-.crumbs li { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.crumbs li + li::before { content: "/"; color: var(--neutral-700); }
+.crumbs li { min-width: 0; }
+/* The separator is inline text at the start of its crumb, so a wrapped title keeps it on its first line. */
+.crumbs li + li::before { content: "/"; margin-right: var(--space-2); color: var(--neutral-700); }
 .crumbs a { display: inline-flex; align-items: center; min-height: 32px; color: var(--foreground-soft); }
 .crumbs a:hover { color: var(--foreground); }
 .crumbs [aria-current="page"] { color: var(--muted-foreground); }
@@ -173,6 +174,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .prose li + li { margin-top: var(--space-2); }
 .prose li::marker { color: var(--muted-foreground); }
 .prose :not(pre) > code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen); a command longer than the screen takes code.wrap and wraps at spaces. */
+.prose :not(pre) > code { white-space: nowrap; }
+.prose :not(pre) > code.wrap { white-space: normal; }
 /* The pager keeps its own, larger gap even straight after a code block. */
 .prose .code, .prose .code + :not(h2, h3, .pager) { margin-top: var(--space-6); }
 /* Code wrapping is the site's: under 480px lines wrap anywhere (Part A), so a
@@ -188,8 +192,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .table th, .table td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; text-wrap: pretty; }
 .table th { font-weight: var(--weight-semibold); color: var(--foreground); background: var(--neutral-850); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .table tr + tr td { border-top: 1px solid var(--border); }
-/* Code in a cell wraps only at spaces, so a word like `claude` is never split. */
-.table td code { overflow-wrap: normal; }
+/* Code in a cell wraps only at spaces, so a word like `claude` is never split; a hyphenated name is wrapped in .nw to stay whole. */
+.table td code { white-space: normal; overflow-wrap: normal; }
+.nw { white-space: nowrap; }
 
 /* Previous and next. */
 .prose .pager { display: grid; gap: var(--space-4); margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--border); }

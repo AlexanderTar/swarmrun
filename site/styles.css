@@ -105,7 +105,7 @@ section + section { border-top: 1px solid var(--border); }
 .facts .wide dd { max-width: 44rem; }
 .facts ul { list-style: none; padding: 0; display: grid; gap: var(--space-3); }
 .facts b { color: var(--foreground); font-weight: var(--weight-semibold); }
-.facts code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+.facts code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); }
 
 /* Cards */
 .grid2 { display: grid; gap: var(--space-4); }
@@ -136,7 +136,7 @@ section + section { border-top: 1px solid var(--border); }
 /* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen). */
 :not(pre) > code { white-space: nowrap; }
 /* A command longer than the screen (the changelog's, the FAQ's curl line) wraps at spaces. */
-code.wrap, .changelog code { white-space: normal; }
+code.wrap { white-space: normal; }
 .code { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--neutral-900); overflow: hidden; }
 .code pre { margin: 0; padding: var(--space-4); overflow-x: auto; font-size: var(--text-code); line-height: var(--leading-code); color: var(--foreground); tab-size: 2; }
 .code pre .p { color: var(--violet-300); user-select: none; }
@@ -231,8 +231,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .table th, .table td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; text-wrap: pretty; }
 .table th { font-weight: var(--weight-semibold); color: var(--foreground); background: var(--neutral-850); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .table tr + tr td { border-top: 1px solid var(--border); }
-/* Code in a cell wraps only at spaces, so a word like `claude` is never split. */
-.table td code { overflow-wrap: normal; }
+/* Code in a cell wraps only at spaces, so a word like `claude` is never split; a hyphenated name is wrapped in .nw to stay whole. */
+.table td code { white-space: normal; overflow-wrap: normal; }
+.nw { white-space: nowrap; }
 
 /* Previous and next. */
 .prose .pager { display: grid; gap: var(--space-4); margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--border); }
