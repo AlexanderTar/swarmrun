@@ -174,9 +174,9 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .prose li + li { margin-top: var(--space-2); }
 .prose li::marker { color: var(--muted-foreground); }
 .prose :not(pre) > code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen); a command longer than the screen takes code.wrap and wraps at spaces. */
-.prose :not(pre) > code { white-space: nowrap; }
-.prose :not(pre) > code.wrap { white-space: normal; }
+/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen); a command longer than the screen takes code.cmd-wrap, wraps at spaces and keeps its chip padding on every line. Mirrors site/styles.css. */
+:not(pre) > code { white-space: nowrap; }
+code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* The pager keeps its own, larger gap even straight after a code block. */
 .prose .code, .prose .code + :not(h2, h3, .pager) { margin-top: var(--space-6); }
 /* Code wrapping is the site's: under 480px lines wrap anywhere (Part A), so a

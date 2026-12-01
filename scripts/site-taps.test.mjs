@@ -69,3 +69,30 @@ test("every link in the homepage install sentence takes the tap on its own text 
   assert.deepEqual(missed, [], "a tap on a link's glyph box must open that link");
   await ctx.close();
 });
+
+// A command longer than the screen wraps at spaces. It must stay an ordinary
+// inline code run: no page-container rules (max-width, auto margins, gutter
+// padding), and the chip keeps its padding and background on every line.
+for (const name of ["faq.html", "changelog.html"]) {
+  test(`${name}: a wrapped inline command is a plain code chip on every line at 390 wide`, async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.goto(`${origin}/${name}`);
+    const wrapped = await page.$$eval("code", (els) =>
+      els
+        .filter((e) => e.getClientRects().length > 1)
+        .map((e) => {
+          const c = getComputedStyle(e);
+          return { text: e.textContent.slice(0, 30), maxWidth: c.maxWidth, marginLeft: c.marginLeft, paddingLeft: parseFloat(c.paddingLeft), decoration: c.boxDecorationBreak };
+        }),
+    );
+    assert.ok(wrapped.length > 0, `${name} has a command that wraps at 390`);
+    for (const w of wrapped) {
+      assert.equal(w.maxWidth, "none", `${w.text}: no container max-width`);
+      assert.equal(w.marginLeft, "0px", `${w.text}: no auto margins`);
+      assert.ok(w.paddingLeft <= 6, `${w.text}: chip padding, not gutter padding (${w.paddingLeft}px)`);
+      assert.equal(w.decoration, "clone", `${w.text}: continuation lines keep the chip's padding`);
+    }
+    await ctx.close();
+  });
+}
