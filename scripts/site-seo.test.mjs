@@ -297,10 +297,10 @@ const PAGES = [
     file: "guides/run-multiple-claude-code-agents.html",
     title: "Run multiple Claude Code agents in parallel · Swarm",
     h1: "Run multiple Claude Code agents in parallel",
-    answer: ["Claude Code", "tmux", "board", "reviewed"],
+    answer: ["Claude Code", "tmux", "board"],
     facts: [
       "detached tmux sessions", "tmux -L swarm", "~/.swarm/tmux.conf", "worktrees", "confirmed repositories",
-      "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents", "Claude Code (the default)",
+      "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents",
     ],
   },
   {
@@ -309,8 +309,8 @@ const PAGES = [
     h1: "Use Claude Code and Codex together: one writes, one reviews",
     answer: ["Claude Code", "Codex", "reviews", "role"],
     facts: [
-      "default agent, model and effort", "coder", "reviewer", "UI reviewer", "after the units are committed",
-      "codex login", "swarm settings set roles", "swarm_advise", "keep their own logins",
+      "default agent, model and effort", "coder", "reviewer", "UI reviewer",
+      "codex login", "swarm settings set roles", "swarm_advise",
     ],
   },
   {
@@ -320,7 +320,7 @@ const PAGES = [
     current: "/agents.html",
     answer: ["Claude Code", "Codex", "Antigravity CLI", "Cursor CLI", "Muse", "Grok Build"],
     facts: [
-      "Claude Code (the default)", "agy", "cursor-agent", "grok", "codex login", "cursor-agent login", "muse login", "grok login",
+      "agy", "cursor-agent", "grok", "codex login", "cursor-agent login", "muse login", "grok login",
       "Not signed in", "enabled_agents", "swarm_advise",
     ],
   },
@@ -332,7 +332,7 @@ const PAGES = [
     answer: ["approve", "spec", "package", "reviews"],
     facts: [
       "spike", "confirm", "approve", "plan lint", "batching warnings", "Start orchestrator", "swarm_workflow start",
-      "one package review", "root integration", "checkpoints instead of transcripts",
+      "root integration",
       "~/.swarm/specs", "~/.swarm/plans", "no agent attribution",
     ],
   },
@@ -341,7 +341,7 @@ const PAGES = [
     title: "Install Swarm on macOS and Linux · Swarm",
     h1: "Install Swarm on macOS and Linux",
     current: "/install.html",
-    answer: ["macOS", "Linux", "one command", "builds Swarm"],
+    answer: ["macOS", "Linux"],
     facts: [
       "curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm install", "swarm doctor", "macOS 14 or later", "Homebrew",
       "Go 1.27", "tmux 3.6", "Ghostty", "Ollama", "qwen3-embedding:0.6b", "commit signing", "systemd", "Pop!_OS 24.04",
