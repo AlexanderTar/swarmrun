@@ -147,26 +147,35 @@ test("llms.txt summarises the site and links to the home page and repo", () => {
   assert.ok(txt.includes("https://github.com/AlexanderTar/swarmrun"));
 });
 
+// The attributes of the first <link> tag with the given rel and href.
+function hasLink(h, rel, href) {
+  return (h.match(/<link\b[^>]*>/g) ?? []).some(
+    (tag) => new RegExp(`rel="${rel}"`).test(tag) && new RegExp(`href="${href}"`).test(tag),
+  );
+}
+
 test("404.html is noindex, links home and uses the design tokens", () => {
   const h = head("404.html");
   assert.equal(meta(h, "name", "robots"), "noindex");
   assert.match(h, /<title>[^<]*swarmrun[^<]*<\/title>/i);
-  assert.match(h, /<link rel="stylesheet" href="\/tokens\.css">/);
-  assert.match(h, /<link rel="stylesheet" href="\/styles\.css">/);
+  assert.ok(hasLink(h, "stylesheet", "/tokens\\.css"), "links /tokens.css");
+  assert.ok(hasLink(h, "stylesheet", "/styles\\.css"), "links /styles.css");
   assert.doesNotMatch(h, /rel="canonical"/);
   const body = read("404.html");
   assert.match(body, /<a [^>]*href="\/"/);
 });
 
-test("404.html has the skip link, the GitHub nav button and the footer of the home page", () => {
+test("404.html has a working skip link, a GitHub link in the header and the licence footer", () => {
   const body = read("404.html");
-  assert.match(body, /<a class="skip" href="#main">/);
-  assert.match(
-    body,
-    /<a class="btn btn-secondary btn-sm" href="https:\/\/github\.com\/AlexanderTar\/swarmrun"[^>]*>[\s\S]*?GitHub<\/a>/,
-  );
-  assert.match(body, /<footer>[\s\S]*<\/footer>/);
-  assert.match(body, /Apache-2\.0/);
+  const skip = body.match(/<a\b[^>]*href="#([^"]+)"/);
+  assert.ok(skip, "has a skip link");
+  assert.ok(body.includes(`id="${skip[1]}"`), `skip target #${skip[1]} exists`);
+  const header = body.match(/<header\b[\s\S]*?<\/header>/)?.[0];
+  assert.ok(header, "has a <header>");
+  assert.ok(header.includes('href="https://github.com/AlexanderTar/swarmrun"'), "header links to the repo");
+  const footer = body.match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+  assert.ok(footer, "has a <footer>");
+  assert.match(footer, /Apache-2\.0/);
   // A 404 is served at any path, so its assets must be absolute.
   assert.doesNotMatch(body, /(?:src|href)="(?:assets\/|tokens\.css|styles\.css)/);
 });
