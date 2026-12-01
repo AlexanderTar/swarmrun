@@ -12,6 +12,7 @@ on:
       - "site/**"
       - "design/**"
       - ".github/workflows/pages.yml"
+      - "scripts/cf-purge.sh"
   workflow_dispatch:
 
 permissions:

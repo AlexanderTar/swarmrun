@@ -92,6 +92,16 @@ test("a failed zone lookup fails the job", () => {
   assert.doesNotMatch(r.log, /purge_cache/);
 });
 
+test("a non-JSON response fails the job and shows the start of the body", () => {
+  const html = `<html><head><title>502 Bad Gateway</title></head><body>${"x".repeat(500)}TAIL-MARKER</body></html>`;
+  const r = run({ zones: html });
+  assert.notEqual(r.code, 0);
+  assert.match(r.out, /502 Bad Gateway/);
+  assert.doesNotMatch(r.out, /TAIL-MARKER/, "only the first bytes of the body are printed");
+  assert.doesNotMatch(r.out, /parse error/i, "no raw jq errors");
+  assert.doesNotMatch(r.log, /purge_cache/);
+});
+
 test("a curl failure fails the job", () => {
   const r = run({ zones: "", exit: 7 });
   assert.notEqual(r.code, 0);

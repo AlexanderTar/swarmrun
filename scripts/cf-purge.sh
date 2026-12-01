@@ -32,7 +32,12 @@ cf() {
 }
 
 # api_ok JSON: succeed when the response says success:true; otherwise print its errors.
+# A body that is not JSON (a 502 HTML page) prints its first 200 bytes instead.
 api_ok() {
+  if ! printf '%s' "$1" | jq -e . >/dev/null 2>&1; then
+    printf 'cf-purge: Cloudflare returned a non-JSON response: %s\n' "$(printf '%s' "$1" | head -c 200)" >&2
+    return 1
+  fi
   [ "$(printf '%s' "$1" | jq -r '.success')" = "true" ] && return 0
   printf 'cf-purge: Cloudflare API error: %s\n' "$(printf '%s' "$1" | jq -c '.errors // .')" >&2
   return 1
