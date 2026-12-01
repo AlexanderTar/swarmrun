@@ -377,6 +377,13 @@ const PAGES = [
     answer: ["Swarm", "agents", "Claude Code"],
     facts: ["~/.swarm", "swarm.db", "swarm doctor", "max_concurrent_agents"],
   },
+  {
+    file: "changelog.html",
+    title: "Swarm changelog: what changed in every release · Swarm",
+    h1: "Swarm changelog",
+    answer: ["Swarm", "release", "GitHub"],
+    facts: ["v1.1.0", "v1.0.0", "swarm install", "systemd"],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);

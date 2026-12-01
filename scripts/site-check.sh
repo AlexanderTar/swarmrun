@@ -8,7 +8,8 @@
 # board-kanban png/webp); no raw colours in site/*.css (hex or colour
 # functions); no "Agent Swarm" text; no hero logo lockup (hero starts with the
 # h1); and every Screens string present in dist/index.html. Also: robots.txt,
-# sitemap.xml, llms.txt and a noindex 404.html are built
+# sitemap.xml, llms.txt, changelog.html (generated from site/releases.json) and
+# a noindex 404.html are built
 # (scripts/site-seo.test.mjs checks their content).
 set -eu
 
@@ -26,7 +27,7 @@ sh "$ROOT/site/build.sh" || fail "site/build.sh failed"
 [ -f "$PAGE" ] || fail "dist/index.html missing after build"
 [ -f "$DIST/install.sh" ] || fail "dist/install.sh missing (build must copy site/install.sh)"
 [ -f "$DIST/social-preview.png" ] || fail "dist/social-preview.png missing (build must copy site/assets/social-preview.png for og:image)"
-for f in robots.txt sitemap.xml llms.txt 404.html; do
+for f in robots.txt sitemap.xml llms.txt 404.html changelog.html; do
   [ -f "$DIST/$f" ] || fail "dist/$f missing (build must copy site/$f)"
 done
 grep -q 'name="robots" content="noindex"' "$DIST/404.html" || fail "dist/404.html is not noindex"

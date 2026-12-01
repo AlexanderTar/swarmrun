@@ -11,6 +11,7 @@
 - [Run Swarm on Linux](https://swarmrun.dev/linux.html): the systemd user service, what you need, terminals and notifications, and what differs from macOS.
 - [The Swarm board](https://swarmrun.dev/board.html): the hierarchy, kanban and dependency views, Needs you, and how to open the board.
 - [Frequently asked questions about Swarm](https://swarmrun.dev/faq.html): how Swarm differs from Claude Code agent teams, which agents and systems it supports, where it keeps data and whose name goes on commits.
+- [Swarm changelog](https://swarmrun.dev/changelog.html): what changed in each Swarm release, newest first.
 - [Run multiple Claude Code agents in parallel](https://swarmrun.dev/guides/run-multiple-claude-code-agents.html): how Swarm runs several Claude Code agents at once, each in its own tmux session.
 - [Use Claude Code and Codex together](https://swarmrun.dev/guides/claude-code-and-codex-together.html): set one agent per role, such as Claude Code writing and Codex reviewing.
 - [GitHub repository](https://github.com/AlexanderTar/swarmrun): source code, setup guide and releases.
