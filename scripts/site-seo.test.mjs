@@ -508,3 +508,9 @@ test("faq.html: the homepage keeps five questions and links the full FAQ", () =>
 test("faq.html: no FAQPage markup", () => {
   assert.doesNotMatch(read("faq.html"), /FAQPage/);
 });
+
+test("site/ tracks no editor or sed backup files", () => {
+  const tracked = execFileSync("git", ["-C", ROOT, "ls-files", "site"], { encoding: "utf8" }).split("\n").filter(Boolean);
+  const stray = tracked.filter((f) => /(-E|~|\.bak|\.orig|\.swp)$/.test(f));
+  assert.deepEqual(stray, []);
+});
