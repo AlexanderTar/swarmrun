@@ -80,6 +80,7 @@ export function renderChangelog(releases, template) {
   const sorted = [...releases].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
   const body = sorted
     .map((r) => {
+      if (!/^https?:\/\//.test(r.url)) throw new Error(`gen-changelog: ${r.tag} has no http(s) url`);
       const id = r.tag.replace(/[^A-Za-z0-9._-]/g, "-");
       return [
         `      <h2 id="${id}">${esc(r.name || r.tag)}</h2>`,

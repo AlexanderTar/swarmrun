@@ -108,3 +108,8 @@ test("fetchReleases keeps published releases, newest first, with their notes", (
   });
   assert.ok(calls.every((c) => c.includes("--repo AlexanderTar/swarmrun")), "every gh call names the repo");
 });
+
+test("a release url that is not http(s) is refused, so a hand-edited file cannot inject a javascript: link", () => {
+  const bad = [{ ...FIXTURE[0], url: "javascript:alert(1)" }];
+  assert.throws(() => renderChangelog(bad, TEMPLATE), /v1\.0\.0/);
+});
