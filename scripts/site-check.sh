@@ -36,6 +36,9 @@ grep -q '^Sitemap: https://swarmrun.dev/sitemap.xml$' "$DIST/robots.txt" || fail
 [ -f "$ROOT/site/assets/board-kanban.png" ] || fail "site/assets/board-kanban.png missing (hero board capture)"
 [ -f "$ROOT/site/assets/board-kanban.webp" ] || fail "site/assets/board-kanban.webp missing (hero board capture)"
 
+# The README's first line is the site's one-sentence definition.
+[ "$(head -n 1 "$ROOT/README.md")" = "$(cat "$ROOT/site/definition.txt")" ] || fail "README.md first line differs from site/definition.txt"
+
 if grep -rEi '#[0-9a-f]{3,8}\b' "$ROOT"/site/*.css >/dev/null 2>&1; then
   grep -rEi '#[0-9a-f]{3,8}\b' "$ROOT"/site/*.css >&2
   fail "raw hex colour in site/*.css (use tokens)"
