@@ -348,6 +348,18 @@ const PAGES = [
       "make install", "127.0.0.1:7777", "dev.swarm.daemon", "Not signed in",
     ],
   },
+  {
+    file: "linux.html",
+    title: "Run Swarm on Linux: systemd service, terminals and notifications · Swarm",
+    h1: "Run Swarm on Linux",
+    answer: ["Linux", "systemd", "menu bar"],
+    facts: [
+      "Pop!_OS 24.04", "Ubuntu", "dev.swarm.daemon.service", "~/.config/systemd/user", "systemctl --user status",
+      "KillMode=process", "loginctl enable-linger", "tmux 3.6", "xdg-terminal-exec", "x-terminal-emulator",
+      "swarm attach", "notify-send", "wl-copy", "xclip", "xsel", "~/.claude/.credentials.json",
+      "swarm settings set", "swarm lan enable", "avahi-daemon", "avahi-utils", "swarm migrate",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
