@@ -1,6 +1,6 @@
-# GitHub repository metadata (proposal)
+# GitHub repository metadata
 
-Proposed wording for the repository's About box. Not applied yet; apply with `gh repo edit` only after approval.
+Wording for the repository's About box. The description, website and topics were applied on 2026-12-01.
 
 ## Description
 
@@ -14,7 +14,7 @@ https://swarmrun.dev
 
 `coding-agents`, `ai-agents`, `claude-code`, `codex`, `cursor`, `tmux`, `kanban`, `macos`, `linux`, `golang`
 
-## Command (after approval)
+## Command (as applied)
 
 ```sh
 gh repo edit AlexanderTar/swarmrun \

@@ -1,3 +1,5 @@
+Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop. Site: https://swarmrun.dev
+
 ## What's new
 
 <!-- One or two sentences on what this release changes for people who use Swarm. -->
