@@ -109,6 +109,7 @@ How it works
 Agents
 Install
 Run your coding agents as a team.
+Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.
 Tell Swarm what you want built. It drafts a plan for you to approve, then gives each piece to an agent and has another agent review it.
 Install Swarm
 View on GitHub

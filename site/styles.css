@@ -85,6 +85,7 @@ section + section { border-top: 1px solid var(--border); }
 .hero .wrap { position: relative; }
 .hero h1 { margin: var(--space-6) auto 0; max-width: 17em; font-size: var(--text-display); line-height: var(--leading-display); font-weight: var(--weight-display); letter-spacing: var(--tracking-display); text-wrap: balance; }
 .hero .lead { margin: var(--space-6) auto 0; max-width: 36rem; font-size: var(--text-lead); line-height: 1.55; color: var(--foreground-soft); text-wrap: pretty; }
+.hero .sub { margin: var(--space-4) auto 0; max-width: 36rem; color: var(--muted-foreground); text-wrap: pretty; }
 .ctas { margin-top: var(--space-10); display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
 .hero-note { margin-top: var(--space-5); font-size: var(--text-small); color: var(--muted-foreground); }
 @media (max-width: 479px) { .ctas .btn { flex: 1 1 100%; } }

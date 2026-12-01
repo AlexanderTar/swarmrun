@@ -277,3 +277,13 @@ test("FAQ: no FAQPage markup (Google retired FAQ rich results in May 2026)", () 
   assert.equal(byType("FAQPage"), undefined);
   assert.doesNotMatch(read("index.html"), /itemtype="[^"]*FAQPage/);
 });
+
+test("site/definition.txt is the first paragraph of the home page", () => {
+  const definition = readFileSync(`${ROOT}site/definition.txt`, "utf8").trim();
+  assert.ok(definition.length > 0, "definition.txt is not empty");
+  assert.ok(!definition.includes("\n"), "definition.txt is one sentence on one line");
+  const body = read("index.html").match(/<body>([\s\S]*)<\/body>/)[1];
+  const first = body.match(/<p\b[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(first, "home page has a paragraph");
+  assert.equal(text(first[1]), definition);
+});
