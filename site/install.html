@@ -92,7 +92,7 @@
       <ul>
         <li>macOS 14 or later, logged in to the GUI session</li>
         <li><a href="https://brew.sh" target="_blank" rel="noopener noreferrer">Homebrew</a></li>
-        <li>Go 1.27+, tmux 3.6+, Node 22 and pnpm 10 (to build the board), and the Xcode 16+ command line tools (to build the menu bar app)</li>
+        <li>Go 1.27 or later, tmux 3.6 or later, Node 22 and pnpm 10 (to build the board), and the Xcode 16 or later command line tools (to build the menu bar app)</li>
         <li><a href="https://ghostty.org" target="_blank" rel="noopener noreferrer">Ghostty</a> 1.3+</li>
         <li><a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> with <code>qwen3-embedding:0.6b</code> (knowledge base search)</li>
       </ul>
@@ -100,13 +100,13 @@
       <ul>
         <li>A systemd user session, and a graphical session for the terminal button and desktop notifications</li>
         <li>Homebrew on Linux, plus <code>git</code> and <code>make</code></li>
-        <li>Go 1.27+, tmux 3.6 or later, Node 22 and pnpm 10</li>
+        <li>Go 1.27 or later, tmux 3.6 or later, Node 22 and pnpm 10</li>
         <li>A terminal emulator for the board's terminal button: Ghostty, or GNOME Terminal, Konsole, kitty, Alacritty, WezTerm, foot or xterm</li>
         <li>Optional: Ollama with <code>qwen3-embedding:0.6b</code></li>
       </ul>
       <h3 id="req-both">On both</h3>
       <ul>
-        <li>At least one agent CLI, signed in: <code>claude</code>, <code>codex</code>, <code>agy</code>, <code>cursor-agent</code>, Muse or Grok Build</li>
+        <li>At least one agent CLI, signed in: <code>claude</code>, <code>codex</code>, <code>agy</code>, <code>cursor-agent</code>, <code>muse</code> or <code>grok</code></li>
         <li>Git commit signing turned on (<code>commit.gpgsign=true</code>) in the repositories your agents work in</li>
       </ul>
       <p>The script installs anything missing, builds Swarm and runs its setup. On Linux that means Go, tmux, pnpm, uv, Node and Ollama from Homebrew and the embedding model, then a build and <code>swarm install</code>. It does not install a terminal emulator, <code>notify-send</code> or the clipboard tools.</p>
