@@ -88,27 +88,32 @@
 
       <h2 id="requirements">What you need</h2>
       <p>The script installs most of these for you. You bring an agent you already use, signed in.</p>
-      <div class="table" role="region" aria-labelledby="requirements" tabindex="0">
-        <table>
-          <thead>
-            <tr><th scope="col">Requirement</th><th scope="col">macOS</th><th scope="col">Linux</th></tr>
-          </thead>
-          <tbody>
-            <tr><td>System</td><td>macOS 14 or later, logged in to the GUI session</td><td>A systemd user session and a graphical session for the terminal button and desktop notifications</td></tr>
-            <tr><td>Package manager</td><td>Homebrew</td><td>Homebrew on Linux, plus <code>git</code> and <code>make</code></td></tr>
-            <tr><td>Build tools</td><td>Go 1.27+, tmux 3.6+, Node 22 and pnpm 10, Xcode 16+ command line tools</td><td>Go 1.27+, tmux 3.6 or later, Node 22 and pnpm 10</td></tr>
-            <tr><td>Terminal</td><td>Ghostty 1.3+</td><td>Ghostty, or another terminal emulator such as GNOME Terminal, Konsole, kitty, Alacritty, WezTerm, foot or xterm</td></tr>
-            <tr><td>Search</td><td>Ollama with <code>qwen3-embedding:0.6b</code> (knowledge base search)</td><td>Optional: Ollama with the same model</td></tr>
-            <tr><td>An agent CLI, signed in</td><td colspan="2"><code>claude</code>, <code>codex</code>, <code>agy</code>, <code>cursor-agent</code>, Muse or Grok Build</td></tr>
-            <tr><td>Commit signing</td><td colspan="2">Turned on (<code>commit.gpgsign=true</code>) in the repositories your agents work in</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <h3 id="req-macos">On macOS</h3>
+      <ul>
+        <li>macOS 14 or later, logged in to the GUI session</li>
+        <li><a href="https://brew.sh" target="_blank" rel="noopener noreferrer">Homebrew</a></li>
+        <li>Go 1.27+, tmux 3.6+, Node 22 and pnpm 10 (to build the board), and the Xcode 16+ command line tools (to build the menu bar app)</li>
+        <li><a href="https://ghostty.org" target="_blank" rel="noopener noreferrer">Ghostty</a> 1.3+</li>
+        <li><a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> with <code>qwen3-embedding:0.6b</code> (knowledge base search)</li>
+      </ul>
+      <h3 id="req-linux">On Linux</h3>
+      <ul>
+        <li>A systemd user session, and a graphical session for the terminal button and desktop notifications</li>
+        <li>Homebrew on Linux, plus <code>git</code> and <code>make</code></li>
+        <li>Go 1.27+, tmux 3.6 or later, Node 22 and pnpm 10</li>
+        <li>A terminal emulator for the board's terminal button: Ghostty, or GNOME Terminal, Konsole, kitty, Alacritty, WezTerm, foot or xterm</li>
+        <li>Optional: Ollama with <code>qwen3-embedding:0.6b</code></li>
+      </ul>
+      <h3 id="req-both">On both</h3>
+      <ul>
+        <li>At least one agent CLI, signed in: <code>claude</code>, <code>codex</code>, <code>agy</code>, <code>cursor-agent</code>, Muse or Grok Build</li>
+        <li>Git commit signing turned on (<code>commit.gpgsign=true</code>) in the repositories your agents work in</li>
+      </ul>
       <p>The script installs anything missing, builds Swarm and runs its setup. On Linux that means Go, tmux, pnpm, uv, Node and Ollama from Homebrew and the embedding model, then a build and <code>swarm install</code>. It does not install a terminal emulator, <code>notify-send</code> or the clipboard tools.</p>
 
       <h2 id="what-it-does">What swarm install does</h2>
       <ul>
-        <li>Writes <code>~/Library/LaunchAgents/dev.swarm.daemon.plist</code> and starts the daemon on 127.0.0.1:7777. On Linux it writes a systemd user service, <code>~/.config/systemd/user/dev.swarm.daemon.service</code>.</li>
+        <li>Installs the daemon as a service and starts it on 127.0.0.1:7777: a launchd agent, <code>dev.swarm.daemon.plist</code>, on macOS, and a systemd user service, <code>dev.swarm.daemon.service</code>, on Linux.</li>
         <li>Writes <code>~/.swarm/tmux.conf</code>, so agents run on a private tmux socket (<code>tmux -L swarm</code>).</li>
         <li>For each installed agent, installs the superpowers plugins it supports, and adds the <code>swarm</code> MCP server, the Swarm hooks and the Swarm role skills.</li>
         <li>Installs graphify 0.9.71 with uv and gives every agent the graphify skill.</li>

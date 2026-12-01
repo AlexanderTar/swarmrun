@@ -224,6 +224,8 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .table th, .table td { padding: var(--space-3) var(--space-4); text-align: left; vertical-align: top; text-wrap: pretty; }
 .table th { font-weight: var(--weight-semibold); color: var(--foreground); background: var(--neutral-850); border-bottom: 1px solid var(--border); white-space: nowrap; }
 .table tr + tr td { border-top: 1px solid var(--border); }
+/* Code in a cell stays whole; a wide table scrolls inside its box instead of breaking a command. */
+.table td code { white-space: nowrap; }
 
 /* Previous and next. */
 .prose .pager { display: grid; gap: var(--space-4); margin-top: var(--space-16); padding-top: var(--space-8); border-top: 1px solid var(--border); }
