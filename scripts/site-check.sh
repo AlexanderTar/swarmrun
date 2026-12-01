@@ -1,13 +1,15 @@
 #!/bin/sh
 # site-check.sh: fail when the swarmrun.dev site is stale or broken.
-# Checks: tokens fresh, the build runs, every local link and asset exists
-# (including /install.sh and /social-preview.png), the tracked sources of the
-# served images exist (site/assets/social-preview.png, board-kanban png/webp),
-# no raw colours in site/*.css (hex or colour functions), no "Agent Swarm"
-# text, every external link opens in a new tab with rel noopener, no hero logo
-# lockup (hero starts with the h1), and every Screens string present in
-# dist/index.html. Also: robots.txt, sitemap.xml, llms.txt and a noindex 404.html
-# are built (scripts/site-seo.test.mjs checks their content).
+# Checks: tokens fresh, the build runs, in every built page (the guides and
+# reference pages as well as the home page) every local link and asset exists
+# (including /install.sh and /social-preview.png), every #fragment has its id
+# and every external link opens in a new tab with rel noopener; the tracked
+# sources of the served images exist (site/assets/social-preview.png,
+# board-kanban png/webp); no raw colours in site/*.css (hex or colour
+# functions); no "Agent Swarm" text; no hero logo lockup (hero starts with the
+# h1); and every Screens string present in dist/index.html. Also: robots.txt,
+# sitemap.xml, llms.txt and a noindex 404.html are built
+# (scripts/site-seo.test.mjs checks their content).
 set -eu
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -48,49 +50,69 @@ if grep -r "Agent Swarm" "$DIST" >/dev/null 2>&1; then
   fail "Agent Swarm text in site/dist"
 fi
 
-# Local links and assets: relative href/src must resolve inside dist
-# (fragment-only links skip the file check), every #fragment must match
-# an id in the page, and every srcset candidate must resolve inside dist.
-grep -oE '(href|src)="[^"]+"' "$PAGE" | sed -E 's/^(href|src)="([^"]*)"$/\2/' | while IFS= read -r link; do
-  case "$link" in
-    http*|mailto:*|data:*) continue ;;
-  esac
-  path="${link%%#*}"
-  frag="${link#*#}"
-  [ "$path" = "$link" ] && frag=""
-  if [ -n "$path" ]; then
-    [ -e "$DIST/$path" ] || fail "missing asset: $path"
-  fi
-  if [ -n "$frag" ]; then
-    grep -q "id=\"$frag\"" "$PAGE" || fail "missing #$frag target"
-  fi
-done
-grep -oE 'srcset="[^"]+"' "$PAGE" | sed -E 's/^srcset="//; s/"$//' | tr ',' '\n' | while IFS= read -r cand; do
-  url=$(printf '%s' "$cand" | awk '{print $1}')
-  case "$url" in
-    ""|http*|data:*) continue ;;
-  esac
-  [ -e "$DIST/$url" ] || fail "missing srcset asset: $url"
-done
-
-# Every external link must open in a new tab with noopener.
-tmp_tags="$(mktemp)"
-grep -oE '<a[^>]*>' "$PAGE" > "$tmp_tags" || true
-while IFS= read -r tag; do
-  case "$tag" in
-    *'href="http'*) ;;
-    *) continue ;;
-  esac
-  case "$tag" in
-    *'target="_blank"'*) ;;
-    *) fail "external link without target=\"_blank\": $tag" ;;
-  esac
-  case "$tag" in
-    *'rel="'*noopener*) ;;
-    *) fail "external link without rel noopener: $tag" ;;
-  esac
-done < "$tmp_tags"
-rm -f "$tmp_tags"
+# Every built page (site/dist/**/*.html, the 404 page included): relative
+# href/src must resolve inside dist (a leading "/" is the dist root, anything
+# else is relative to the page), every #fragment must match an id in the page
+# it points at, every srcset candidate must resolve, and every external link
+# must open in a new tab with noopener.
+check_page() {
+  page="$1"
+  rel="${page#"$DIST"/}"
+  dir="$(dirname "$page")"
+  grep -oE '(href|src)="[^"]+"' "$page" | sed -E 's/^(href|src)="([^"]*)"$/\2/' | while IFS= read -r link; do
+    case "$link" in
+      http*|mailto:*|data:*) continue ;;
+    esac
+    path="${link%%#*}"
+    frag="${link#*#}"
+    [ "$path" = "$link" ] && frag=""
+    target="$page"
+    if [ -n "$path" ]; then
+      case "$path" in
+        /*) target="$DIST$path" ;;
+        *) target="$dir/$path" ;;
+      esac
+      [ -e "$target" ] || fail "$rel: missing asset: $path"
+      [ -d "$target" ] && target="$target/index.html"
+    fi
+    if [ -n "$frag" ]; then
+      grep -q "id=\"$frag\"" "$target" || fail "$rel: missing #$frag target in ${target#"$DIST"/}"
+    fi
+  done
+  grep -oE 'srcset="[^"]+"' "$page" | sed -E 's/^srcset="//; s/"$//' | tr ',' '\n' | while IFS= read -r cand; do
+    url=$(printf '%s' "$cand" | awk '{print $1}')
+    case "$url" in
+      ""|http*|data:*) continue ;;
+    esac
+    case "$url" in
+      /*) [ -e "$DIST$url" ] || fail "$rel: missing srcset asset: $url" ;;
+      *) [ -e "$dir/$url" ] || fail "$rel: missing srcset asset: $url" ;;
+    esac
+  done
+  tmp_tags="$(mktemp)"
+  grep -oE '<a[^>]*>' "$page" > "$tmp_tags" || true
+  while IFS= read -r tag; do
+    case "$tag" in
+      *'href="http'*) ;;
+      *) continue ;;
+    esac
+    case "$tag" in
+      *'target="_blank"'*) ;;
+      *) fail "$rel: external link without target=\"_blank\": $tag" ;;
+    esac
+    case "$tag" in
+      *'rel="'*noopener*) ;;
+      *) fail "$rel: external link without rel noopener: $tag" ;;
+    esac
+  done < "$tmp_tags"
+  rm -f "$tmp_tags"
+}
+tmp_pages="$(mktemp)"
+find "$DIST" -name '*.html' | sort > "$tmp_pages"
+while IFS= read -r built_page; do
+  check_page "$built_page"
+done < "$tmp_pages"
+rm -f "$tmp_pages"
 
 # The hero starts with the headline: no logo lockup (nav already has it).
 if grep -qE 'hero-icon|hero-name' "$PAGE"; then

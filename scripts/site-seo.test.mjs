@@ -287,3 +287,87 @@ test("site/definition.txt is the first paragraph of the home page", () => {
   assert.ok(first, "home page has a paragraph");
   assert.equal(text(first[1]), definition);
 });
+
+// Guide and reference pages (the doc template, design/pages/doc-template.html).
+// Each entry is one built page: its target question is answered in the lead
+// paragraph, and `facts` are the README facts its article must carry (the
+// commit message cites the README lines).
+const PAGES = [
+  {
+    file: "guides/run-multiple-claude-code-agents.html",
+    title: "Run multiple Claude Code agents in parallel · Swarm",
+    h1: "Run multiple Claude Code agents in parallel",
+    answer: ["Claude Code", "tmux", "board", "reviewed"],
+    facts: [
+      "detached tmux sessions", "tmux -L swarm", "~/.swarm/tmux.conf", "worktrees", "confirmed repositories",
+      "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents", "Claude Code (the default)",
+    ],
+  },
+];
+
+const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
+const pageText = (html) => text(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ""));
+const words = (s) => s.split(/\s+/).filter(Boolean).length;
+
+// The page's visible breadcrumb names and its BreadcrumbList JSON-LD items.
+function crumbs(name) {
+  const html = read(name);
+  const nav = html.match(/<nav class="crumbs"[\s\S]*?<\/nav>/);
+  assert.ok(nav, `${name} has a breadcrumb nav`);
+  const visible = [...nav[0].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]));
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]))
+    .find((v) => v["@type"] === "BreadcrumbList");
+  assert.ok(ld, `${name} has a BreadcrumbList`);
+  return { visible, items: ld.itemListElement };
+}
+
+for (const p of PAGES) {
+  const url = `${ORIGIN}/${p.file}`;
+
+  test(`${p.file}: built with title, description, canonical and Open Graph tags`, () => {
+    built(p.file);
+    const h = head(p.file);
+    assert.equal(h.match(/<title>([^<]*)<\/title>/)?.[1], p.title);
+    const description = meta(h, "name", "description");
+    assert.ok(description && description.length >= 50 && description.length <= 160, `description is 50 to 160 characters: ${description}`);
+    assert.equal(h.match(/<link\b[^>]*rel="canonical"[^>]*href="([^"]*)"/)?.[1], url);
+    assert.equal(meta(h, "property", "og:url"), url);
+    assert.equal(meta(h, "property", "og:title"), p.title);
+    assert.equal(meta(h, "property", "og:description"), description);
+    assert.equal(meta(h, "property", "og:image"), `${ORIGIN}/social-preview.png`);
+    assert.equal(meta(h, "name", "twitter:card"), "summary_large_image");
+  });
+
+  test(`${p.file}: one h1, and the breadcrumb matches its JSON-LD`, () => {
+    built(p.file);
+    const h1s = [...read(p.file).matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1]));
+    assert.deepEqual(h1s, [p.h1]);
+    const { visible, items } = crumbs(p.file);
+    assert.deepEqual(visible, ["Home", p.h1]);
+    assert.deepEqual(items.map((i) => i.name), visible);
+    assert.deepEqual(items.map((i) => i.item), [`${ORIGIN}/`, url]);
+  });
+
+  test(`${p.file}: opens with an answer paragraph`, () => {
+    built(p.file);
+    const lead = read(p.file).match(/<p class="lead">([\s\S]*?)<\/p>/);
+    assert.ok(lead, "has a <p class=\"lead\">");
+    const a = text(lead[1]);
+    assert.ok(words(a) >= 20 && words(a) <= 70, `answer is 20 to 70 words, got ${words(a)}: ${a}`);
+    for (const t of p.answer) assert.ok(a.includes(t), `answer mentions "${t}": ${a}`);
+  });
+
+  test(`${p.file}: the article carries its README facts`, () => {
+    built(p.file);
+    const article = read(p.file).match(/<article\b[\s\S]*?<\/article>/);
+    assert.ok(article, "has an <article>");
+    const body = pageText(article[0]);
+    for (const t of p.facts) assert.ok(body.includes(t), `article mentions "${t}"`);
+  });
+
+  test(`${p.file}: listed in the sitemap and linked from the home page`, () => {
+    assert.ok(read("sitemap.xml").includes(`<loc>${url}</loc>`), "sitemap lists it");
+    assert.ok(read("index.html").includes(`href="/${p.file}"`), "home page links to it");
+  });
+}
