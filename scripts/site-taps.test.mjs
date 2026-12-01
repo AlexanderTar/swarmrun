@@ -96,3 +96,29 @@ for (const name of ["faq.html", "changelog.html"]) {
     await ctx.close();
   });
 }
+
+// A link that is the whole paragraph (a "See how the board works" pointer) is a
+// standalone target, not part of a sentence: on a phone it keeps a 44px-tall
+// box, and its neighbours' boxes never cover it.
+test("every standalone link in a .more paragraph is at least 44px tall at 390 wide and takes its own taps", async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto(`${origin}/index.html`);
+  const solo = await page.$$eval("p.more", (ps) =>
+    ps
+      .filter((p) => p.children.length === 1 && p.children[0].tagName === "A" && p.textContent.trim() === p.children[0].textContent.trim())
+      .map((p) => {
+        const a = p.children[0];
+        a.scrollIntoView({ block: "center", behavior: "instant" });
+        const r = a.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+        return { text: a.textContent.slice(0, 40), height: r.height, ownTap: hit === a || a.contains(hit) };
+      }),
+  );
+  assert.ok(solo.length >= 4, `found the standalone links (got ${solo.length})`);
+  for (const l of solo) {
+    assert.ok(l.height >= 44, `${l.text}: ${l.height}px tall, needs 44px`);
+    assert.ok(l.ownTap, `${l.text}: a tap on its own box hits it`);
+  }
+  await ctx.close();
+});
