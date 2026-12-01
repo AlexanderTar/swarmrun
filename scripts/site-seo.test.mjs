@@ -324,6 +324,18 @@ const PAGES = [
       "Not signed in", "enabled_agents", "swarm_advise",
     ],
   },
+  {
+    file: "workflow.html",
+    title: "How work flows in Swarm: spec approval, delivery and review · Swarm",
+    h1: "How work flows in Swarm",
+    current: "/workflow.html",
+    answer: ["approve", "spec", "package", "reviews"],
+    facts: [
+      "spike", "confirm", "approve", "plan lint", "batching warnings", "Start orchestrator", "swarm_workflow start",
+      "one package review", "root integration", "checkpoints instead of transcripts",
+      "~/.swarm/specs", "~/.swarm/plans", "no agent attribution",
+    ],
+  },
 ];
 
 const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);

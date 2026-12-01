@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How work flows in Swarm: spec approval, delivery and review · Swarm</title>
+<meta name="description" content="How Swarm takes a request from a spike to a reviewed change: spec approval, plan, delivery, package review and acceptance.">
+<link rel="canonical" href="https://swarmrun.dev/workflow.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Swarm">
+<meta property="og:title" content="How work flows in Swarm: spec approval, delivery and review · Swarm">
+<meta property="og:description" content="How Swarm takes a request from a spike to a reviewed change: spec approval, plan, delivery, package review and acceptance.">
+<meta property="og:image" content="https://swarmrun.dev/social-preview.png">
+<meta property="og:url" content="https://swarmrun.dev/workflow.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="How work flows in Swarm: spec approval, delivery and review · Swarm">
+<meta name="twitter:description" content="How Swarm takes a request from a spike to a reviewed change: spec approval, plan, delivery, package review and acceptance.">
+<meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://swarmrun.dev/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "How work flows in Swarm",
+      "item": "https://swarmrun.dev/workflow.html"
+    }
+  ]
+}
+</script>
+<!-- meta theme-color takes a literal: this is --neutral-950. -->
+<meta name="theme-color" content="#0b0b0e">
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="lockup" href="/" aria-label="Swarm home"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="/workflow.html" aria-current="page">How it works</a>
+      <a href="/agents.html">Agents</a>
+      <a href="/#install">Install</a>
+    </nav>
+    <a class="btn btn-secondary btn-sm" href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="doc-main">
+  <div class="doc-top">
+    <div class="wrap">
+      <div class="doc doc-head">
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="/">Home</a></li>
+            <li><span aria-current="page">How work flows in Swarm</span></li>
+          </ol>
+        </nav>
+        <p class="eyebrow">Reference</p>
+        <h1 id="doc-h">How work flows in Swarm</h1>
+        <p class="lead">In Swarm you approve the spec before any code is written. A spike researches the work and writes the spec, the plan batches related TDD units into packages that coders build, and a second agent reviews each package before you accept one result.</p>
+        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <article class="doc prose" aria-labelledby="doc-h">
+      <h2 id="steps">The six steps</h2>
+      <ol>
+        <li><strong>Start a spike.</strong> Use New orchestrator in the menu bar, New spike on the board, or <code>swarm new</code>. Give it a name, pick feature or debug, and optionally suggest repositories.</li>
+        <li><strong>Confirm repositories.</strong> The spike works out which repositories the work needs, suggests any you missed, and asks you to confirm. Agents only create worktrees in confirmed repositories.</li>
+        <li><strong>Research, design and approve.</strong> The spike delegates research questions, uses a designer and UI reviewer for new screens, and asks you to approve each spec section.</li>
+        <li><strong>Get an epic (or a bug).</strong> The plan assigns a workflow to every task and batches related TDD units into packages. Materialization creates the approved tree, including its roles, verify commands and dependencies.</li>
+        <li><strong>Start delivery.</strong> Press Start orchestrator on the epic. The orchestrator creates worktrees and calls <code>swarm_workflow start</code> for each Ready package. One coder executes the package's units in order, and the daemon starts one package review after the units are committed. Story review and root integration follow, then you accept the result.</li>
+        <li><strong>Supervise.</strong> Open any agent's terminal, pause one agent or everything, and read checkpoints instead of transcripts.</li>
+      </ol>
+
+      <h2 id="approval">Where you approve</h2>
+      <p>Nothing is built before you approve the spec. Approvals happen in the menu bar or on the board, where the Needs you view shows the same requests with the full spec sections for review. You see plan lint and batching warnings before you approve the plan.</p>
+      <p>The command line has the same controls:</p>
+      <div class="table" role="region" aria-labelledby="approval" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Command</th><th scope="col">What it does</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>swarm requests</code></td><td>Lists the open requests.</td></tr>
+            <tr><td><code>swarm approve REQ</code></td><td>Approves a request.</td></tr>
+            <tr><td><code>swarm request-changes REQ COMMENT</code></td><td>Sends a request back with your comment.</td></tr>
+            <tr><td><code>swarm confirm-repos REQ PATH...</code></td><td>Confirms the repositories for a spike.</td></tr>
+            <tr><td><code>swarm answer REQ TEXT</code></td><td>Answers a question an agent asked.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="review">How delivery is reviewed</h2>
+      <p>The plan turns into small packages of related TDD units. A coder works through a package's units in order. When they are committed, the daemon starts one review of the package, and story review and root integration follow. You then accept the result as a pull request or a merge.</p>
+
+      <h2 id="supervise">Supervise without reading transcripts</h2>
+      <p>You follow an agent through its checkpoints and read those instead of its transcript, so you do not have to read every line it wrote. When you want to look closer, open any agent's terminal from the menu bar or the board, or attach from a terminal. You can pause one agent or everything at any time.</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>swarm agents
+<span class="p">$ </span>swarm attach NAME
+<span class="p">$ </span>swarm pause --all</code></pre>
+      </div>
+      <p>The board has hierarchy, kanban and dependency-graph views, so you can see every task and which agent has it.</p>
+
+      <h2 id="where">Where specs, plans and commits live</h2>
+      <p>Specs and plans live in <code>~/.swarm/specs</code> and <code>~/.swarm/plans</code>, not in your repositories. Commits and pull requests are made under your name and signature, with no agent attribution. Swarm needs commit signing turned on in the repositories your agents work in.</p>
+      <div class="table" role="region" aria-labelledby="where" tabindex="0">
+        <table>
+          <thead>
+            <tr><th scope="col">Path</th><th scope="col">What</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>~/.swarm/swarm.db</code></td><td>Board, agents, sessions, checkpoints, messages.</td></tr>
+            <tr><td><code>~/.swarm/specs</code>, <code>~/.swarm/plans</code></td><td>Specs and plans written by spikes.</td></tr>
+            <tr><td><code>~/.swarm/kb/</code></td><td>Knowledge base (markdown).</td></tr>
+            <tr><td><code>~/.swarm/logs/</code></td><td>Daemon logs.</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="/agents.html" rel="prev">
+          <span class="dir"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Previous</span>
+          <b>Supported coding agents</b>
+        </a>
+      </nav>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="lockup" href="/"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+        <p>Swarm runs your coding agents as a team.</p>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <span>© 2026 Alexander Taraymovich. Apache-2.0.</span>
+      <span>Claude Code, Codex, Cursor, Antigravity, Grok and Muse are trademarks of their respective owners.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
