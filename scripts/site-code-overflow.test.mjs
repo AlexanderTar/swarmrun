@@ -1,9 +1,10 @@
-// Rendered checks on the built site, at phone widths (320, 360, 375 and 390px) with the
-// browser's default text at 16, 17, 24 and 32px (100%, 150%, 200% and a step between):
+// Rendered checks on the built site, at phone widths (320, 360, 375, 390, 414 and 430px) with the
+// browser's default text at 16, 24 and 32px (100%, 150% and 200%):
 //  - no inline code text, and no text right after a chip (a closing bracket or comma), runs
 //    past the page gutter (1rem, so 16/24/32px);
-//  - at 375px and wider with 16px text, a short chip (up to 30 characters) stays on one line,
-//    so names like xdg-terminal-exec don't split at their hyphen.
+//  - at 360px and wider with 16px text (the 22em large-text rule is off), a short chip (up to
+//    30 characters) stays on one line, and no chip breaks right after a hyphen inside a word
+//    (request-|changes, build-|icon.sh): a long chip breaks only at a space, a slash or a <wbr>.
 // The default size is set as Chromium's own default font size, not an html rule: the site's
 // em media queries follow the browser default, which a page style can't change. Not isMobile:
 // it doesn't change how em in a media query resolves, and the viewport option sets the width
@@ -54,21 +55,45 @@ async function measure(page, width) {
             r.setEnd(next, Math.min(next.length, (/^\S+/.exec(next.data) ?? [""])[0].length || 1));
             after = Math.max(0, ...[...r.getClientRects()].map((q) => q.right));
           }
-          return { text: e.textContent, right: Math.round(right * 10) / 10, after: Math.round(after * 10) / 10, edge, lines };
+          // Every hyphen inside a word whose next character sits on a lower line: the chip breaks
+          // right after it. Characters without a box (U+2060, collapsed spaces) are skipped.
+          const chars = [];
+          const walker = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+          for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+            for (let i = 0; i < n.length; i++) {
+              const r = document.createRange();
+              r.setStart(n, i);
+              r.setEnd(n, i + 1);
+              const box = r.getClientRects()[0];
+              chars.push({ ch: n.data[i], top: box ? Math.round(box.top) : null });
+            }
+          }
+          const hyphenBreaks = [];
+          chars.forEach((c, i) => {
+            if (c.ch !== "-" || c.top === null) return;
+            let j = i + 1;
+            while (j < chars.length && chars[j].top === null && chars[j].ch === "\u2060") j++;
+            const next = chars[j];
+            if (next && next.top !== null && !/\s/.test(next.ch) && next.top > c.top + 2) {
+              hyphenBreaks.push(chars.slice(Math.max(0, i - 8), j + 8).map((q) => q.ch).join("").replace(/\u2060/g, ""));
+            }
+          });
+          return { hyphenBreaks, text: e.textContent, right: Math.round(right * 10) / 10, after: Math.round(after * 10) / 10, edge, lines };
         });
     },
     width,
   );
 }
 
-for (const width of [320, 360, 375, 390]) {
-  for (const fontPx of [16, 17, 24, 32]) {
-    const shortStay = fontPx === 16 && width >= 375;
-    test(`inline code stays inside the page gutter at ${width}px wide with ${fontPx}px default text${shortStay ? ", and short chips stay on one line" : ""}`, async () => {
+for (const width of [320, 360, 375, 390, 414, 430]) {
+  for (const fontPx of [16, 24, 32]) {
+    const shortStay = fontPx === 16 && width >= 360;
+    test(`inline code stays inside the page gutter at ${width}px wide with ${fontPx}px default text${shortStay ? ", short chips stay whole and no chip breaks after a hyphen" : ""}`, async () => {
       const browser = await chromium.launch({ args: [`--blink-settings=defaultFontSize=${fontPx},defaultFixedFontSize=${fontPx}`] });
       const ctx = await browser.newContext({ viewport: { width, height: 800 } });
       const past = [];
       const split = [];
+      const hyphen = [];
       let chips = 0;
       for (const file of pages) {
         const page = await ctx.newPage();
@@ -80,6 +105,7 @@ for (const width of [320, 360, 375, 390]) {
         for (const c of found) {
           if (c.right > c.edge + 0.5) past.push(`${file}: "${c.text.slice(0, 50)}" ends at ${c.right}px, edge ${c.edge}px`);
           else if (c.after > c.edge + 0.5) past.push(`${file}: text after "${c.text.slice(0, 50)}" ends at ${c.after}px, edge ${c.edge}px`);
+          if (shortStay) for (const h of c.hyphenBreaks) hyphen.push(`${file}: "${c.text.slice(0, 50)}" breaks after a hyphen in "${h}"`);
           if (shortStay && c.text.length <= 30 && c.lines > 1) split.push(`${file}: "${c.text}" spans ${c.lines} lines`);
         }
         await page.close();
@@ -87,6 +113,7 @@ for (const width of [320, 360, 375, 390]) {
       await browser.close();
       assert.ok(chips > 20, `found the inline code chips (got ${chips})`);
       assert.deepEqual(past, [], "inline code past the content edge");
+      assert.deepEqual(hyphen, [], "inline code broken right after a hyphen at default text");
       assert.deepEqual(split, [], "short inline code split over lines at default text");
     });
   }
