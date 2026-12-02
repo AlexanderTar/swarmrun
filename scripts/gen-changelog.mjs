@@ -22,7 +22,7 @@ function inline(s) {
   let last = 0;
   for (const m of s.matchAll(INLINE)) {
     out += esc(s.slice(last, m.index));
-    if (m[1] !== undefined) out += `<code${m[1].length > 40 ? ' class="cmd-wrap"' : ""}>${m[1].length > 30 ? esc(m[1]).replaceAll("/", "/<wbr>") : esc(m[1])}</code>`; // over 40 characters wraps at spaces; over 30 may also break after a slash (<wbr> works inside nowrap, so never at a hyphen); shorter ones stay whole
+    if (m[1] !== undefined) out += `<code${m[1].length > 40 ? ' class="cmd-wrap"' : ""}>${m[1].length > 30 && !m[1].includes(" ") ? esc(m[1]).replaceAll("/", "/<wbr>") : esc(m[1])}</code>`; // over 40 characters wraps at spaces; a path over 30 characters may also break after a slash (<wbr> works inside nowrap, so never at a hyphen); shorter ones stay whole
     else if (m[2] !== undefined) out += `<strong>${inline(m[2])}</strong>`;
     else if (m[3] !== undefined) out += external(m[4], inline(m[3]));
     else out += external(m[5], esc(m[5]));

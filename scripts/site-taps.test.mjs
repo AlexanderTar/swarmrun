@@ -71,7 +71,14 @@ for (const name of ["faq.html", "changelog.html"]) {
         .map((e) => {
           const range = document.createRange();
           range.selectNodeContents(e);
-          const text = [...range.getClientRects()];
+          // One box per line: a <wbr> splits the chip's text into several boxes on the same line.
+          const byLine = new Map();
+          for (const r of range.getClientRects()) {
+            const key = Math.round(r.top);
+            const line = byLine.get(key);
+            byLine.set(key, line ? { left: Math.min(line.left, r.left), right: Math.max(line.right, r.right) } : { left: r.left, right: r.right });
+          }
+          const text = [...byLine.values()];
           return {
             text: e.textContent.slice(0, 30),
             lines: [...e.getClientRects()].map((box, i) => ({ left: text[i].left - box.left, right: box.right - text[i].right })),
