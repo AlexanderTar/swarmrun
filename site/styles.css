@@ -133,8 +133,12 @@ section + section { border-top: 1px solid var(--border); }
 /* Install */
 .narrow { max-width: 44rem; }
 #install .code { margin-top: var(--space-4); }
-/* Inline code wraps (at spaces, and anywhere inside a long path or name) so a chip never runs past the screen at 200% text; box-decoration-break keeps the chip's padding on every line. */
-:not(pre) > code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen). */
+:not(pre) > code { white-space: nowrap; }
+/* A command longer than the screen (the changelog's, the FAQ's curl line) wraps at spaces and keeps its chip padding on every line. Not .wrap: that is the page container. */
+code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* At large text the whole chip no longer fits a line: below 22em (352px at the default 16px; em in a media query follows the reader's default text size, so a 375px phone at 150% text counts as 15.6em) inline code wraps, at spaces and anywhere inside a long path or name, and keeps its chip padding on every line. At the default size short chips stay whole. */
+@media (max-width: 22em) { :not(pre) > code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; } }
 .code { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--neutral-900); overflow: hidden; }
 .code pre { margin: 0; padding: var(--space-4); overflow-x: auto; font-size: var(--text-code); line-height: var(--leading-code); color: var(--foreground); tab-size: 2; }
 .code pre .p { color: var(--violet-300); user-select: none; }

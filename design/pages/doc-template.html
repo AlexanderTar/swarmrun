@@ -174,8 +174,11 @@ html { scroll-padding-top: calc(64px + var(--space-6)); }
 .prose li + li { margin-top: var(--space-2); }
 .prose li::marker { color: var(--muted-foreground); }
 .prose :not(pre) > code { font-size: 0.9em; color: var(--foreground); background: var(--neutral-800); padding: 1px 5px; border-radius: var(--radius-sm); overflow-wrap: anywhere; }
-/* Inline code wraps (at spaces, and anywhere inside a long path or name) so a chip never runs past the screen at 200% text; box-decoration-break keeps the chip's padding on every line. Mirrors site/styles.css. */
-:not(pre) > code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Inline commands never break (browsers split hyphenated names like request-changes at the hyphen); a command longer than the screen takes code.cmd-wrap, wraps at spaces and keeps its chip padding on every line. Mirrors site/styles.css. */
+:not(pre) > code { white-space: nowrap; }
+code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* At large text the whole chip no longer fits a line: below 22em (352px at the default 16px; em in a media query follows the reader's default text size, so a 375px phone at 150% text counts as 15.6em) inline code wraps, at spaces and anywhere inside a long path or name, and keeps its chip padding on every line. At the default size short chips stay whole. Mirrors site/styles.css. */
+@media (max-width: 22em) { :not(pre) > code { white-space: normal; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; } }
 /* The pager keeps its own, larger gap even straight after a code block. */
 .prose .code, .prose .code + :not(h2, h3, .pager) { margin-top: var(--space-6); }
 /* Code wrapping is the site's: under 480px lines wrap anywhere (Part A), so a

@@ -1,6 +1,12 @@
-// Rendered check on the built site: at a 375px phone, with the browser's default
-// text at 16, 24 and 32px (100%, 150%, 200%), no inline code text runs past the
-// page gutter (1rem, so 16/24/32px). Playwright comes from web/node_modules (see site-taps.test.mjs).
+// Rendered checks on the built site, at a 375px-wide window with the browser's default
+// text at 16, 24 and 32px (100%, 150%, 200%):
+//  - no inline code text runs past the page gutter (1rem, so 16/24/32px);
+//  - at 16px a short chip (up to 40 characters) stays on one line, so names like
+//    xdg-terminal-exec don't split at their hyphen.
+// The default size is set as Chromium's own default font size, not an html rule: the site's
+// em media queries follow the browser default, which a page style can't change. Not isMobile:
+// mobile emulation pins em in media queries to 16px. Playwright comes from web/node_modules
+// (see site-taps.test.mjs).
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +21,6 @@ const { chromium } = createRequire(`${ROOT}web/package.json`)("@playwright/test"
 const DIST = mkdtempSync(`${tmpdir()}/swarm-site-code-overflow-`);
 const WIDTH = 375;
 
-let browser;
 let server;
 let origin;
 let pages = [];
@@ -38,54 +43,60 @@ before(async () => {
   }).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   origin = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch();
 });
 
 after(async () => {
-  await browser?.close();
   server?.close();
   rmSync(DIST, { recursive: true, force: true });
 });
 
+// Every inline code chip (outside a pre or a .table)
+// with the right edge of its text and how many lines it spans.
+async function measure(page) {
+  return page.$$eval(
+    "code",
+    (els, width) => {
+      // The content edge: the viewport minus the page container's own gutter (1rem).
+      const edge = width - parseFloat(getComputedStyle(document.querySelector(".wrap")).paddingRight);
+      // Code in a pre or a .table scrolls sideways on its own: reachable, not clipped.
+      return els
+        .filter((e) => !e.closest("pre, .table"))
+        .map((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          const rects = [...range.getClientRects()];
+          const right = Math.max(...rects.map((r) => r.right));
+          const lines = new Set(rects.map((r) => Math.round(r.top))).size;
+          return { text: e.textContent, right: Math.round(right * 10) / 10, edge, lines };
+        });
+    },
+    WIDTH,
+  );
+}
+
 for (const fontPx of [16, 24, 32]) {
-  test(`no inline code runs past the page gutter at ${WIDTH}px wide with ${fontPx}px default text`, async () => {
-    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: 800 }, hasTouch: true, isMobile: true });
-    const failures = [];
+  test(`inline code stays inside the page gutter at ${WIDTH}px wide with ${fontPx}px default text${fontPx === 16 ? ", and short chips stay on one line" : ""}`, async () => {
+    const browser = await chromium.launch({ args: [`--blink-settings=defaultFontSize=${fontPx},defaultFixedFontSize=${fontPx}`] });
+    const ctx = await browser.newContext({ viewport: { width: WIDTH, height: 800 } });
+    const past = [];
+    const split = [];
     let chips = 0;
     for (const file of pages) {
       const page = await ctx.newPage();
       await page.goto(`${origin}/${file}`);
-      // The reader's default text size: rem-based type scales with the root size.
-      await page.addStyleTag({ content: `html { font-size: ${fontPx}px !important; }` });
-      const over = await page.$$eval(
-        "code",
-        (els, width) => {
-          // The content edge: the viewport minus the page container's own gutter (1rem).
-          const edge = width - parseFloat(getComputedStyle(document.querySelector(".wrap")).paddingRight);
-          // Code in a box that scrolls sideways on its own (a pre, a .table) is reachable, not clipped.
-          const scrolls = (e) => {
-            for (let n = e.parentElement; n && n !== document.body; n = n.parentElement) {
-              if (["auto", "scroll"].includes(getComputedStyle(n).overflowX)) return true;
-            }
-            return false;
-          };
-          return els
-            .filter((e) => !scrolls(e))
-            .map((e) => {
-              const range = document.createRange();
-              range.selectNodeContents(e);
-              const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
-              return { text: e.textContent.slice(0, 50), right: Math.round(right * 10) / 10, edge, over: right > edge + 0.5 };
-            });
-        },
-        WIDTH,
-      );
-      chips += over.length;
-      for (const o of over.filter((x) => x.over)) failures.push(`${file}: "${o.text}" ends at ${o.right}px, edge ${o.edge}px`);
+      const rootPx = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      assert.equal(rootPx, fontPx, "the browser default text size took effect");
+      const found = await measure(page);
+      chips += found.length;
+      for (const c of found) {
+        if (c.right > c.edge + 0.5) past.push(`${file}: "${c.text.slice(0, 50)}" ends at ${c.right}px, edge ${c.edge}px`);
+        if (fontPx === 16 && c.text.length <= 40 && c.lines > 1) split.push(`${file}: "${c.text}" spans ${c.lines} lines`);
+      }
       await page.close();
     }
+    await browser.close();
     assert.ok(chips > 20, `found the inline code chips (got ${chips})`);
-    assert.deepEqual(failures, [], "inline code past the content edge");
-    await ctx.close();
+    assert.deepEqual(past, [], "inline code past the content edge");
+    assert.deepEqual(split, [], "short inline code split over lines at default text");
   });
 }
