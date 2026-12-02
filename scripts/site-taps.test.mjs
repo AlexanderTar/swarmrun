@@ -1,47 +1,27 @@
 // Rendered tap checks on the built site, in headless Chromium with touch at a
 // phone width. Playwright comes from web/node_modules (CI installs it in the
 // site job). Parses the built site, never the source, so the before() hook builds it.
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import { buildAndServe } from "./site-test-server.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const { chromium } = createRequire(`${ROOT}web/package.json`)("@playwright/test");
 
-// Built into its own directory: site-seo.test.mjs builds too, in a parallel
-// process, and a shared site/dist would be deleted under one of them.
-const DIST = mkdtempSync(`${tmpdir()}/swarm-site-taps-`);
-
 let browser;
-let server;
+let site;
 let origin;
 
 before(async () => {
-  execFileSync("sh", [`${ROOT}site/build.sh`], { stdio: "pipe", env: { ...process.env, DIST } });
-  const { createServer } = await import("node:http");
-  const { readFile } = await import("node:fs/promises");
-  server = createServer(async (req, res) => {
-    const path = new URL(req.url, "http://x").pathname;
-    try {
-      res.setHeader("content-type", path.endsWith(".css") ? "text/css" : "text/html");
-      res.end(await readFile(`${DIST}${path === "/" ? "/index.html" : path}`));
-    } catch {
-      res.statusCode = 404;
-      res.end();
-    }
-  }).listen(0, "127.0.0.1");
-  await new Promise((r) => server.once("listening", r));
-  origin = `http://127.0.0.1:${server.address().port}`;
+  site = await buildAndServe("swarm-site-taps");
+  origin = site.origin;
   browser = await chromium.launch();
 });
 
 after(async () => {
   await browser?.close();
-  server?.close();
-  rmSync(DIST, { recursive: true, force: true });
+  site?.close();
 });
 
 // Which element a finger lands on at 50% and 75% down each link's glyph box

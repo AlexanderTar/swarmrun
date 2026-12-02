@@ -104,7 +104,7 @@
       </div>
 
       <h2 id="service">The systemd service</h2>
-      <p><code>swarm install</code> writes <code>~/.config/<wbr>systemd/<wbr>user/<wbr>dev.swarm.daemon.service</code>, or the same path under <code>$XDG_CONFIG_HOME</code>, then runs <code>systemctl --&#8288;user daemon-reload</code>, <code>enable</code> and <code>restart</code>. It also keeps Homebrew ahead of <code>/usr/bin</code> on the daemon's <code>PATH</code>, so the daemon uses Homebrew's tmux rather than an older distribution one.</p>
+      <p><code>swarm install</code> writes <code class="cmd-wrap">~/.config/<wbr>systemd/<wbr>user/<wbr>dev.swarm.daemon.service</code>, or the same path under <code>$XDG_CONFIG_HOME</code>, then runs <code class="cmd-wrap">systemctl --&#8288;user daemon-reload</code>, <code>enable</code> and <code>restart</code>. It also keeps Homebrew ahead of <code>/usr/bin</code> on the daemon's <code>PATH</code>, so the daemon uses Homebrew's tmux rather than an older distribution one.</p>
       <p>The unit restarts the daemon if it crashes. It leaves the agents' tmux server running when the daemon restarts or stops (<code>KillMode=process</code>), as launchd does on macOS. <code>swarm uninstall</code> disables and removes the unit. To see the daemon's state:</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
@@ -136,7 +136,7 @@
 
       <h2 id="fixes">If something is missing</h2>
       <ul>
-        <li><strong>The terminal button says there is no desktop session.</strong> The daemon opens windows on the session systemd knows about (<code>systemctl --user show-environment</code>). Log in to the desktop, or use <code>swarm attach NAME</code>.</li>
+        <li><strong>The terminal button says there is no desktop session.</strong> The daemon opens windows on the session systemd knows about (<code class="cmd-wrap">systemctl --user show-environment</code>). Log in to the desktop, or use <code>swarm attach NAME</code>.</li>
         <li><strong>Hooks fail with <code>node: command not found</code>.</strong> The daemon's <code>PATH</code> comes from the systemd unit. Rerun <code>swarm install</code> from a shell where <code>node</code> is on <code>PATH</code>.</li>
         <li><strong>No desktop notifications.</strong> Install <code>notify-send</code> (libnotify-bin on Debian and Ubuntu). The daemon logs why it skipped one in <code>~/.swarm/logs/daemon.err.log</code>.</li>
       </ul>
