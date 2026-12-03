@@ -26,6 +26,7 @@ var prefixes = map[string]bool{
 	"mrg": true, // item_merges (finish-with-pr)
 	"bug": true, // bug_reports
 	"gnt": true, // assistant_grants
+	"cli": true, // assistant_clients
 }
 
 // New returns "<prefix>_<ULID>". ulid.Make is monotonic and goroutine-safe.

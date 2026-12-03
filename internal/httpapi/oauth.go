@@ -1,7 +1,12 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"errors"
+	"math"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/AlexanderTar/swarmrun/internal/oauth"
@@ -17,6 +22,7 @@ func (s *Server) oauthRoutes() []route {
 		{"GET", "/.well-known/oauth-protected-resource", authOAuth, s.protectedResource},
 		{"GET", "/.well-known/oauth-protected-resource" + mcpPath, authOAuth, s.protectedResource},
 		{"GET", "/.well-known/oauth-authorization-server", authOAuth, s.authServerMetadata},
+		{"POST", "/oauth/register", authOAuth, s.registerClient},
 	}
 }
 
@@ -100,4 +106,60 @@ func (s *Server) unauthorizedBearer(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("WWW-Authenticate", challenge)
 	oauthErr(w, http.StatusUnauthorized, "invalid_token", "Missing or invalid access token.")
+}
+
+const maxRegisterBody = 32 << 10
+
+// registerClient is dynamic client registration (RFC 7591) for public clients.
+// Every call counts against the caller's IP, successful or not: registration
+// is open to the internet, so the limit bounds how fast it can be used.
+func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r, RequestOrigin(r))
+	if ok, wait := s.registerLimiter.Allow(ip); !ok {
+		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+		oauthErr(w, http.StatusTooManyRequests, "rate_limited", "Too many registrations. Try again later.")
+		return
+	}
+	s.registerLimiter.Fail(ip)
+	var body struct {
+		ClientName   string   `json:"client_name"`
+		RedirectURIs []string `json:"redirect_uris"`
+		AuthMethod   string   `json:"token_endpoint_auth_method"`
+		GrantTypes   []string `json:"grant_types"`
+		ResponseType []string `json:"response_types"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRegisterBody)).Decode(&body); err != nil {
+		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata", "The body must be a JSON object under 32 KB.")
+		return
+	}
+	grants := []string{"authorization_code", "refresh_token"}
+	if body.AuthMethod != "" && body.AuthMethod != "none" ||
+		slices.ContainsFunc(body.GrantTypes, func(g string) bool { return !slices.Contains(grants, g) }) ||
+		slices.ContainsFunc(body.ResponseType, func(t string) bool { return t != "code" }) {
+		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata",
+			"Only public clients using the authorization_code and refresh_token grants and the code response type are supported.")
+		return
+	}
+	c, err := s.Grants.RegisterClient(r.Context(), body.ClientName, body.RedirectURIs)
+	switch {
+	case errors.Is(err, oauth.ErrBadRedirect):
+		oauthErr(w, http.StatusBadRequest, "invalid_redirect_uri", "Send 1 to 20 absolute redirect_uris without fragments.")
+		return
+	case errors.Is(err, oauth.ErrTooManyClients):
+		oauthErr(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Too many clients are registered. Try again later.")
+		return
+	case err != nil:
+		s.writeErr(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"client_id":                  c.ID,
+		"client_id_issued_at":        c.CreatedAt.Unix(),
+		"client_name":                c.Name,
+		"redirect_uris":              c.RedirectURIs,
+		"token_endpoint_auth_method": "none",
+		"grant_types":                grants,
+		"response_types":             []string{"code"},
+	})
 }

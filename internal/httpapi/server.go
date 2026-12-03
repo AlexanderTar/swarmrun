@@ -65,10 +65,12 @@ type Deps struct {
 	// HasCredentials reports whether a web login exists. Until it does, lan and
 	// tunnel callers get the "run swarm auth set" 503. Nil counts as false.
 	HasCredentials func(context.Context) bool
-	WriteTimeout   time.Duration                    // per SSE write; 0 means 10 s
-	PingInterval   time.Duration                    // SSE keep-alive; 0 means 25 s
-	Log            func(format string, args ...any) // nil means log.Printf
-	Web            http.Handler                     // board for non-/api paths; nil means not built yet
+	// Now is the clock for the OAuth rate limits and the default grants store; nil means time.Now.
+	Now          func() time.Time
+	WriteTimeout time.Duration                    // per SSE write; 0 means 10 s
+	PingInterval time.Duration                    // SSE keep-alive; 0 means 25 s
+	Log          func(format string, args ...any) // nil means log.Printf
+	Web          http.Handler                     // board for non-/api paths; nil means not built yet
 
 	// Tunnel switches the relay tunnel for the local-only /api/tunnel routes;
 	// nil means this daemon has none.
@@ -113,12 +115,14 @@ type route struct {
 
 type Server struct {
 	Deps
-	limiter   *webauth.Limiter
-	mux       *http.ServeMux
-	routes    []route
-	idemMu    sync.Mutex
-	done      chan struct{} // closed by Close: ends the SSE streams
-	closeOnce sync.Once
+	limiter *webauth.Limiter
+	// registerLimiter counts /oauth/register calls per IP, apart from the password limiter.
+	registerLimiter *webauth.Limiter
+	mux             *http.ServeMux
+	routes          []route
+	idemMu          sync.Mutex
+	done            chan struct{} // closed by Close: ends the SSE streams
+	closeOnce       sync.Once
 
 	// termMu guards termWait (the pending Ghostty-fallback cancel channel per
 	// agent name) and termFallback (agents that already needed the fallback
@@ -156,16 +160,19 @@ func New(d Deps) *Server {
 	if d.Log == nil {
 		d.Log = log.Printf
 	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
 	if d.Auth == nil && d.DB != nil {
 		d.Auth = webauth.New(d.DB, time.Now)
 	}
 	if d.Grants == nil && d.DB != nil {
-		d.Grants = oauth.New(d.DB, time.Now)
+		d.Grants = oauth.New(d.DB, d.Now)
 	}
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
-	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now)}
+	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewLimiter(d.Now)}
 	if d.MCP != nil {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
