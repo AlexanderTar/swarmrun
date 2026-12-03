@@ -986,7 +986,8 @@ for (const width of [375, 390, 430]) {
       expect(box.x + box.width).toBeLessThanOrEqual(needsYou.x);
     }
     const search = header.getByRole("searchbox");
-    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(170);
+    // 170 px before the Account button also showed on this Mac; it now takes 44 px plus an 8 px gap from this row.
+    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(170 - 52);
     // the placeholder must fit the field whole, focused or not: a focused input drops the ellipsis and hard-cuts a glyph
     const overflow = () =>
       search.evaluate((el: HTMLInputElement) => {
