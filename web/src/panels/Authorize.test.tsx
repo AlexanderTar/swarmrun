@@ -250,3 +250,60 @@ describe("Authorize: the consent card", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Unknown permission.");
   });
 });
+
+describe("Authorize: signing in", () => {
+  const signIn = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.type(screen.getByLabelText("Email"), "me@example.com");
+    await user.type(screen.getByLabelText("Password"), "correct-horse-battery");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+  };
+
+  it("asks a signed-out user to sign in, naming the assistant, then shows the consent card", async () => {
+    const { server } = setup({ signedIn: false });
+    const user = userEvent.setup();
+    expect(await screen.findByLabelText("Password")).toBeVisible();
+    expect(screen.getByText("Claude")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: A.connectTitle("Claude") })).toBeNull();
+    await signIn(user);
+    expect(await screen.findByRole("heading", { name: A.connectTitle("Claude") })).toBeVisible();
+    expect(screen.getByText(A.signedInAs("me@example.com"))).toBeVisible();
+    expect(server.calls("POST", "/oauth/authorize/decision")).toHaveLength(0);
+  });
+
+  it("returns to sign-in with a notice when the session ran out, and keeps the picks", async () => {
+    const { server, navigate } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(tick(A.scopes.approve.name));
+    await user.click(tick(A.scopes.control.name));
+    server.expire();
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    expect(await screen.findByRole("status")).toHaveTextContent(A.ranOutTitle);
+    expect(screen.getByRole("status")).toHaveTextContent(A.ranOutBody("Claude"));
+    expect(navigate).not.toHaveBeenCalled();
+
+    await signIn(user);
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(tick(A.scopes.approve.name)).toBeChecked();
+    expect(tick(A.scopes.control.name)).not.toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+    expect(decision(server).scopes).toEqual(["read", "write", "approve"]);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(ALLOWED);
+  });
+
+  it("keeps the picks when Deny is pressed after the session ran out", async () => {
+    const { server } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(tick(A.scopes.admin.name));
+    server.expire();
+    await user.click(screen.getByRole("button", { name: A.deny }));
+    await screen.findByRole("status");
+    await signIn(user);
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    expect(tick(A.scopes.admin.name)).toBeChecked();
+  });
+});

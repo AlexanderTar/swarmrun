@@ -2,6 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api";
+import { A, C } from "../copy";
 import { Login } from "./Login";
 
 function setup(login: (email: string, password: string) => Promise<void>) {
@@ -91,5 +92,32 @@ describe("Login", () => {
     expect(screen.getByRole("button", { name: "Signing in…" })).toBeDisabled();
     done();
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
+  });
+});
+
+describe("Login for an assistant's request", () => {
+  const renderFor = (props: { client?: string; notice?: { title: string; body: string } }) =>
+    render(<Login login={vi.fn(async () => {})} onSignedIn={vi.fn()} {...props} />);
+
+  it("says which assistant is asking instead of the board hint", () => {
+    renderFor({ client: "Muse" });
+    expect(screen.getByText("Muse").parentElement).toHaveTextContent(`Muse${A.signInTail}`);
+    expect(screen.queryByText(C.signInHint)).toBeNull();
+  });
+
+  it("keeps the board hint when no assistant is asking", () => {
+    renderFor({});
+    expect(screen.getByText(C.signInHint)).toBeVisible();
+  });
+
+  it("shows a notice as a status message, not an error", () => {
+    renderFor({
+      client: "Muse",
+      notice: { title: A.ranOutTitle, body: A.ranOutBody("Muse") },
+    });
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent(A.ranOutTitle);
+    expect(notice).toHaveTextContent(A.ranOutBody("Muse"));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

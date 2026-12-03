@@ -6,12 +6,14 @@ import { defaultPicks, type Picks, pickedScopes } from "../components/Permission
 import { A } from "../copy";
 import { EndCard, Page } from "./authorizeParts";
 import { Consent } from "./Consent";
+import { Login } from "./Login";
 
 type Api = ReturnType<typeof createApi>;
 
 type Screen =
   | { kind: "loading" }
   | { kind: "unusable"; reason: "redirect" | "client" }
+  | { kind: "signin"; info: AuthorizeInfo; ranOut: boolean }
   | { kind: "consent"; info: AuthorizeInfo; email?: string }
   | { kind: "done"; client: string; allowed: boolean; redirect: string };
 
@@ -49,7 +51,11 @@ export function Authorize({
       ([info, me]) => {
         if (!live) return;
         setPicks(defaultPicks(info.scopes));
-        setScreen({ kind: "consent", info, email: me?.email });
+        setScreen(
+          me && !me.authenticated
+            ? { kind: "signin", info, ranOut: false }
+            : { kind: "consent", info, email: me?.email },
+        );
       },
       (e: unknown) =>
         live &&
@@ -75,7 +81,10 @@ export function Authorize({
       setScreen({ kind: "done", client: info.client_name, allowed: allow, redirect });
       navigate(redirect);
     } catch (e) {
-      setError(decisionError(e));
+      // The picks stay in state, so they are there when the user comes back from signing in.
+      if (e instanceof OAuthError && (e.status === 401 || e.code === "login_required"))
+        setScreen({ kind: "signin", info, ranOut: true });
+      else setError(decisionError(e));
     } finally {
       setPending(false);
     }
@@ -98,6 +107,23 @@ export function Authorize({
           actions={<OpenBoard />}
         />
       );
+    case "signin": {
+      const { info, ranOut } = screen;
+      const name = info.client_name;
+      return (
+        <Login
+          login={api.login}
+          client={name}
+          notice={ranOut ? { title: A.ranOutTitle, body: A.ranOutBody(name) } : undefined}
+          onSignedIn={() =>
+            void api.session().then(
+              (me) => setScreen({ kind: "consent", info, email: me.email }),
+              () => setScreen({ kind: "consent", info }),
+            )
+          }
+        />
+      );
+    }
     case "consent": {
       const { info, email } = screen;
       return (

@@ -1,5 +1,6 @@
+import { Clock } from "lucide-react";
 import { type FormEvent, useState } from "react";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -12,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, errorText } from "../api";
-import { C } from "../copy";
+import { A, C } from "../copy";
 
 function loginError(e: unknown): string {
   if (e instanceof ApiError && e.code === "rate_limited") return C.tooManyAttempts(e.retryAfter);
@@ -23,9 +24,15 @@ function loginError(e: unknown): string {
 export function Login({
   login,
   onSignedIn,
+  client,
+  notice,
 }: {
   login: (email: string, password: string) => Promise<void>;
   onSignedIn: () => void;
+  /** The assistant that sent the user here (/oauth/authorize); names it in the description. */
+  client?: string;
+  /** A status message under the fields, e.g. "Your sign-in ran out". */
+  notice?: { title: string; body: string };
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -54,7 +61,16 @@ export function Login({
             <CardTitle>
               <h1>{C.appTitle}</h1>
             </CardTitle>
-            <CardDescription>{C.signInHint}</CardDescription>
+            <CardDescription>
+              {client ? (
+                <>
+                  <strong className="font-medium text-foreground">{client}</strong>
+                  {A.signInTail}
+                </>
+              ) : (
+                C.signInHint
+              )}
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <div className="flex flex-col gap-1.5">
@@ -79,6 +95,13 @@ export function Login({
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
+            {notice && (
+              <Alert role="status">
+                <Clock />
+                <AlertTitle>{notice.title}</AlertTitle>
+                <AlertDescription>{notice.body}</AlertDescription>
+              </Alert>
+            )}
             {error && (
               <Alert variant="destructive">
                 <AlertDescription>{error}</AlertDescription>
