@@ -5,8 +5,8 @@ import { ConnectedAssistants } from "./components/ConnectedAssistants";
 import { Header } from "./components/Header";
 import { Sheet } from "./components/Sheet";
 import { ToastProvider } from "./components/Toast";
-import { DataProvider, useConnection } from "./data/hooks";
-import { useAgents, useBoardItems, useRequests } from "./data/queries";
+import { DataProvider, useConnection, useQuery } from "./data/hooks";
+import { qk, useAgents, useBoardItems, useRequests } from "./data/queries";
 import { needsYou } from "./logic/inbox";
 import { isFilterActive, outsideView } from "./logic/tree";
 import { Authorize } from "./panels/Authorize";
@@ -38,6 +38,7 @@ export function App() {
   const agents = useAgents();
   const requests = useRequests();
   const conn = useConnection();
+  const grants = useQuery(qk.grants, (a) => a.grants());
   const [focus, setFocus] = useState<"agents" | undefined>();
   const [sheet, setSheet] = useState<SheetState>(null);
   const all = board.loaded ? board.items : EMPTY_ITEMS;
@@ -133,6 +134,7 @@ export function App() {
         onNewSpike={() => setSheet({ kind: "spike" })}
         onNewItem={(t) => newItem(t, url.item || undefined)}
         onConnectedAssistants={() => setSheet({ kind: "assistants" })}
+        assistants={grants.data?.filter((g) => g.kind === "oauth").length}
       />
       <main className="flex min-h-0 flex-1">
         <section data-testid="view" data-board-scroll className="min-w-0 flex-1 overflow-auto">

@@ -198,6 +198,30 @@ describe("Header account menu", () => {
     expect(onConnectedAssistants).toHaveBeenCalledTimes(1);
   });
 
+  it("shows how many assistants are connected beside the entry, and nothing when there are none", async () => {
+    const user = userEvent.setup();
+    const props = {
+      url: DEFAULT_URL,
+      setUrl: () => {},
+      matches: null,
+      needsYou: 0,
+      onNewSpike: () => {},
+      onNewItem: () => {},
+      onConnectedAssistants: () => {},
+    };
+    const { rerender } = render(<Header {...props} assistants={3} />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(
+      await screen.findByRole("menuitem", { name: /^Connected assistants/ }),
+    ).toHaveTextContent("3");
+    await user.keyboard("{Escape}");
+    rerender(<Header {...props} assistants={0} />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Connected assistants" }),
+    ).not.toHaveTextContent(/\d/);
+  });
+
   it("offers Connected assistants above Sign out in a remote session", async () => {
     const user = userEvent.setup();
     const onConnectedAssistants = vi.fn();

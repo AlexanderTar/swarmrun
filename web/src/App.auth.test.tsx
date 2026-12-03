@@ -114,7 +114,7 @@ describe("Root auth", () => {
     await screen.findByTestId("view");
     await user.click(screen.getByRole("button", { name: "Account" }));
     expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
-    await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Connected assistants/ }));
     const sheet = await screen.findByRole("dialog", { name: "Connected assistants" });
     expect(await within(sheet).findByText("Claude")).toBeInTheDocument();
   });
@@ -125,10 +125,21 @@ describe("Root auth", () => {
     const user = userEvent.setup();
     await screen.findByTestId("view");
     await user.click(screen.getByRole("button", { name: "Account" }));
-    await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
+    await user.click(await screen.findByRole("menuitem", { name: /^Connected assistants/ }));
     const sheet = await screen.findByRole("dialog", { name: "Connected assistants" });
     expect(await within(sheet).findByText("Muse")).toBeInTheDocument();
     expect(calls).toContain("GET /api/auth/grants");
+  });
+
+  it("counts the connected assistants in the Account menu, leaving out access tokens", async () => {
+    remoteDaemon({ authenticated: true });
+    render(<Root />);
+    const user = userEvent.setup();
+    await screen.findByTestId("view");
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(
+      await screen.findByRole("menuitem", { name: /^Connected assistants\W*3$/ }),
+    ).toBeInTheDocument();
   });
 
   it("stays in local mode without Login", async () => {
