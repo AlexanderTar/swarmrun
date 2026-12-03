@@ -245,6 +245,13 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			s.writeErr(w, apiErr(http.StatusNotFound, "not_found", "Unknown API route."))
 			return
 		}
+		if origin == OriginAssistant {
+			if p, _ := assistant.PrincipalFrom(r.Context()); !assistantHolds(rt, p) {
+				sc, _ := routeScope(rt)
+				s.writeErr(w, apiErr(http.StatusForbidden, "forbidden", (&assistant.ScopeError{Scope: sc}).Error()))
+				return
+			}
+		}
 		if rt.auth == authOAuth || rt.auth == authAssistant {
 			if s.oauthGate(w, r, origin) {
 				return

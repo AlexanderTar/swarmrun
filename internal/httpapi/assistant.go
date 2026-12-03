@@ -82,7 +82,7 @@ func (s *Server) answerScope(ctx context.Context, id string) assistant.Scope {
 
 // patchableFields are the only keys PATCH /api/items/{key} takes from an assistant.
 var patchableFields = map[string]bool{
-	"revision": true, "title": true, "brief": true, "acceptance": true, "priority": true, "repos": true,
+	"revision": true, "title": true, "brief": true, "acceptance": true, "priority": true,
 	"status": true, "resolved_by": true, "abandon_unmerged": true,
 }
 
@@ -155,9 +155,6 @@ func (s *Server) statusScope(ctx context.Context, key string, to items.Status) (
 		return assistant.Control, nil
 	case items.Blocked:
 		return assistant.Write, nil
-	case items.Ready, items.InProgress:
-	default:
-		return "", refused("An assistant can't move an item to " + string(to) + ".")
 	}
 	it, err := s.Items.Get(ctx, key)
 	if err != nil {
@@ -166,10 +163,38 @@ func (s *Server) statusScope(ctx context.Context, key string, to items.Status) (
 	switch {
 	case it.Status == to:
 		return "", nil
-	case to == items.Ready && it.Status == items.Draft, it.Status == items.Blocked: // promote, or unblock
+	case it.Status == items.Blocked: // unblocking restores whatever status it was blocked from
+		return assistant.Write, nil
+	case to == items.Ready && it.Status == items.Draft: // promote
 		return assistant.Write, nil
 	case to == items.Ready && (it.Status == items.Done || it.Status == items.Cancelled): // reopen
 		return assistant.Control, nil
 	}
-	return "", refused("An assistant can't move an item from " + string(it.Status) + " to " + string(to) + ". Starting work is its own call.")
+	msg := "An assistant can't move an item from " + string(it.Status) + " to " + string(to) + "."
+	if to == items.InProgress {
+		msg += " Starting work is its own call."
+	}
+	return "", refused(msg)
+}
+
+// bodyScopes are the routes whose scope depends on the body or the request they
+// act on. The dispatcher prices each call exactly; the handler can't see the
+// body in time, so it only requires the grant to hold one of the scopes the call
+// could need.
+var bodyScopes = map[string][]assistant.Scope{
+	"PATCH /api/items/{key}":         {write, control, approve},
+	"POST /api/requests/{id}/answer": {control, approve},
+}
+
+// assistantHolds is whether p holds what rt needs, for the handler's own check
+// behind the dispatcher. A route no assistant may call is held by no one.
+func assistantHolds(rt route, p assistant.Principal) bool {
+	sc, ok := routeScope(rt)
+	if !ok || sc == assistant.Never {
+		return false
+	}
+	if alts, ok := bodyScopes[rt.method+" "+rt.pattern]; ok {
+		return slices.ContainsFunc(alts, p.Has)
+	}
+	return p.Has(sc)
 }
