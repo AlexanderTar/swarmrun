@@ -115,6 +115,9 @@ func (s *Store) CreateGrant(ctx context.Context, clientID, name string, scopes [
 	if err != nil {
 		return Grant{}, err
 	}
+	if err := s.sweepAbandoned(ctx); err != nil {
+		return Grant{}, err
+	}
 	g := Grant{ID: ids.New("gnt"), ClientID: clientID, Name: name, Kind: "oauth", Scopes: scopes, CreatedAt: s.now()}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO assistant_grants(id, client_id, kind, name, scopes, created_at) VALUES (?, ?, 'oauth', ?, ?, ?)`,
 		g.ID, clientID, name, strings.Join(scopes, " "), db.Millis(g.CreatedAt))
@@ -207,6 +210,9 @@ func (s *Store) Authenticate(ctx context.Context, token string) (Principal, bool
 
 // ListGrants returns the live grants, oldest first: not revoked, and for a PAT not expired.
 func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
+	if err := s.sweepAbandoned(ctx); err != nil {
+		return nil, err
+	}
 	rows, err := s.db.QueryContext(ctx, `SELECT g.id, COALESCE(g.client_id, ''), COALESCE(c.name, ''), g.name, g.kind, g.scopes,
 			g.created_at, g.last_used_at, g.expires_at, g.last_redirect_host
 		FROM assistant_grants g LEFT JOIN assistant_clients c ON c.id = g.client_id
@@ -229,6 +235,18 @@ func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
 		out = append(out, g)
 	}
 	return out, rows.Err()
+}
+
+// sweepAbandoned deletes OAuth grants that never got a token: a sign-in that was
+// allowed but whose code expired unexchanged. A grant younger than CodeTTL is
+// left alone, since its code may not exist yet.
+func (s *Store) sweepAbandoned(ctx context.Context) error {
+	now := s.now()
+	_, err := s.db.ExecContext(ctx, `DELETE FROM assistant_grants WHERE kind = 'oauth' AND created_at <= ?
+		AND NOT EXISTS (SELECT 1 FROM assistant_tokens t WHERE t.grant_id = assistant_grants.id)
+		AND NOT EXISTS (SELECT 1 FROM oauth_codes c WHERE c.grant_id = assistant_grants.id AND c.used_at IS NULL AND c.expires_at > ?)`,
+		db.Millis(now.Add(-CodeTTL)), db.Millis(now))
+	return err
 }
 
 // UpdateScopes replaces a live grant's scopes; tokens already issued see them on their next use.

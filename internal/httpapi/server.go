@@ -120,7 +120,7 @@ type route struct {
 type Server struct {
 	Deps
 	limiter *webauth.Limiter
-	// registerLimiter counts refused /oauth/register calls per IP, apart from the password limiter, with no global lock.
+	// registerLimiter counts every /oauth/register call per IP, apart from the password limiter, with no global lock.
 	registerLimiter *webauth.Limiter
 	// tokenLimiter counts failed /oauth/token calls per IP, with no global lock.
 	tokenLimiter *webauth.Limiter

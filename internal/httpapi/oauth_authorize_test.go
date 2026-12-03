@@ -337,6 +337,12 @@ func TestAnAllowWhoseCodeIsNeverExchangedLeavesNoGrantBehind(t *testing.T) {
 	if !e.authenticates(exchanged.AccessToken) {
 		t.Fatal("setup: the exchanged token doesn't work")
 	}
+	// a sign-in whose code is still good is not swept, however often the list is read
+	pending := e.code(t, claudeCB, "read")
+	if _, err := e.s.Grants.ListGrants(bg); err != nil {
+		t.Fatal(err)
+	}
+	wantTokens(t, e.exchange(pending))
 	*e.now = e.now.Add(oauth.CodeTTL + time.Second)
 	gs, err := e.s.Grants.ListGrants(bg)
 	if err != nil {
@@ -346,8 +352,8 @@ func TestAnAllowWhoseCodeIsNeverExchangedLeavesNoGrantBehind(t *testing.T) {
 	for _, g := range gs {
 		kinds = append(kinds, g.Kind+":"+g.Name)
 	}
-	if len(gs) != 2 {
-		t.Errorf("grants after the code TTL = %v, want the PAT and the exchanged sign-in only", kinds)
+	if len(gs) != 3 {
+		t.Errorf("grants after the code TTL = %v, want the PAT and the two exchanged sign-ins only", kinds)
 	}
 	if gs, _ := e.s.Grants.ListGrants(bg); !slices.ContainsFunc(gs, func(g oauth.Grant) bool { return g.ID == pat.ID }) {
 		t.Errorf("the PAT was swept: %v", kinds)
