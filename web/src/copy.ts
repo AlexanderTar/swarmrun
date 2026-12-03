@@ -444,11 +444,15 @@ export const G = {
   createdBy: (client: string) => `Created by ${client}`,
   createdByLong: (client: string, age: string) => `Created by ${client} (assistant) · ${age}`,
   activity: "Activity",
-  you: "You",
   assistantChip: "Assistant",
   showMore: "Show more",
   didItemChanged: "changed it",
   didAgent: (agent: string) => (agent ? `controlled ${agent}` : "controlled an agent"),
+  // Rows with no named actor (the user, an agent or Swarm itself): the payload doesn't say who, so no subject.
+  itemChanged: "Changed",
+  agentChanged: (agent: string) => (agent ? `Agent ${agent} controlled` : "Agent controlled"),
+  requestResolved: (state: string) =>
+    state === "changes_requested" ? "Request sent back" : state === "answered" ? "Question answered" : "Request resolved",
   didRequest: (kind: string, state: string) => {
     if (state === "changes_requested") return "sent it back";
     if (state === "answered") return "answered a question";

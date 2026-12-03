@@ -1040,7 +1040,8 @@ describe("Details attribution", () => {
     expect(rows[0]).toHaveTextContent("Muse");
     expect(within(rows[0]!).getByText("Assistant")).toBeInTheDocument();
     expect(within(rows[0]!).getByText(/approved/)).toBeInTheDocument();
-    expect(rows[1]).toHaveTextContent("You");
+    expect(rows[1]).not.toHaveTextContent("You");
+    expect(rows[1]).toHaveTextContent("Changed");
     expect(within(rows[1]!).queryByText("Assistant")).not.toBeInTheDocument();
     expect(rows[2]).toHaveTextContent("Claude");
   });

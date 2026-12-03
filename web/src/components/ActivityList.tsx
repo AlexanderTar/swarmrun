@@ -6,12 +6,20 @@ import { Button } from "./ui/button";
 
 const PAGE = 20;
 
-const action = (r: ActivityRow) =>
+const actedBy = (r: ActivityRow) =>
   r.kind === "request.resolved"
     ? G.didRequest(r.request_kind ?? "", r.state ?? "")
     : r.kind === "agent.changed"
       ? G.didAgent(r.agent ?? "")
       : G.didItemChanged;
+
+// Only an assistant is named; every other row reads without a subject, never as "You".
+const neutral = (r: ActivityRow) =>
+  r.kind === "request.resolved"
+    ? G.requestResolved(r.state ?? "")
+    : r.kind === "agent.changed"
+      ? G.agentChanged(r.agent ?? "")
+      : G.itemChanged;
 
 /** What happened on an item, newest first. An assistant's rows carry its name and an Assistant chip. */
 export function ActivityList({ rows }: { rows: ActivityRow[] }) {
@@ -27,11 +35,15 @@ export function ActivityList({ rows }: { rows: ActivityRow[] }) {
             className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 rounded border border-border px-2 py-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-0.5"
           >
             <span className="text-muted-foreground">{formatTime(r.at)}</span>
-            <span>{r.via === "assistant" ? (r.client_name ?? G.assistantChip) : G.you}</span>
-            {r.via === "assistant" && (
-              <span className="rounded bg-muted px-1 text-[12px]">{G.assistantChip}</span>
+            {r.via === "assistant" ? (
+              <>
+                <span>{r.client_name ?? G.assistantChip}</span>
+                <span className="rounded bg-muted px-1 text-[12px]">{G.assistantChip}</span>
+                <span>{actedBy(r)}</span>
+              </>
+            ) : (
+              <span>{neutral(r)}</span>
             )}
-            <span>{action(r)}</span>
           </li>
         ))}
       </ul>
