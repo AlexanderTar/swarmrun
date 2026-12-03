@@ -74,7 +74,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     toast.success(G.saved(g.name));
   };
 
-  const section = (title: string, list: Grant[]) => (
+  const section = (title: string, list: Grant[], after?: React.ReactNode) => (
     <section className="space-y-2">
       <h3 className="font-semibold">{title}</h3>
       <ul className="space-y-2">
@@ -90,6 +90,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
           />
         ))}
       </ul>
+      {after}
     </section>
   );
 
@@ -107,7 +108,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     body = <p className="text-muted-foreground">{G.loading}</p>;
   } else if (ordered.length === 0) {
     body = (
-      <div className="flex flex-col items-center gap-1.5 rounded-lg border border-dashed border-border p-6 text-center">
+      <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-6 text-center">
         <Bot className="size-5 text-muted-foreground" aria-hidden />
         <p className="text-sm font-medium">{G.emptyTitle}</p>
         <p className="text-muted-foreground">{G.emptyBody}</p>
@@ -117,14 +118,14 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     body = (
       <>
         {assistants.length > 0 && section(G.assistants, assistants)}
-        {tokens.length > 0 && (
-          <>
-            {section(G.tokens, tokens)}
+        {tokens.length > 0 &&
+          section(
+            G.tokens,
+            tokens,
             <p className="text-muted-foreground">
               {G.tokensHint} <span className="key text-foreground">{G.tokensCommand}</span>.
-            </p>
-          </>
-        )}
+            </p>,
+          )}
       </>
     );
   }

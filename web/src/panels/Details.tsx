@@ -242,17 +242,19 @@ export function Details(p: DetailsProps) {
           )}
         </ul>
       )}
-      <Editable
-        label={C.title}
-        value={item.title}
-        maxLength={200}
-        disabled={!p.connected || patch.pending}
-        onSave={(title) => save({ title })}
-        className="text-base font-semibold"
-      />
-      {item.created_by_assistant && (
-        <ByAssistant client={item.created_by_assistant.client_name} at={item.created_at} long />
-      )}
+      <div className="space-y-1.5">
+        <Editable
+          label={C.title}
+          value={item.title}
+          maxLength={200}
+          disabled={!p.connected || patch.pending}
+          onSave={(title) => save({ title })}
+          className="text-base font-semibold"
+        />
+        {item.created_by_assistant && (
+          <ByAssistant client={item.created_by_assistant.client_name} at={item.created_at} long />
+        )}
+      </div>
       <div className="flex items-center justify-between gap-2">
         <label className="flex items-center gap-1">
           {C.priority}

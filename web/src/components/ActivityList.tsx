@@ -18,13 +18,13 @@ export function ActivityList({ rows }: { rows: ActivityRow[] }) {
   const [shown, setShown] = useState(PAGE);
   if (rows.length === 0) return null;
   return (
-    <section className="space-y-2 border-t border-border pt-3">
+    <section className="space-y-1 border-t border-border pt-3">
       <h3 className="font-semibold">{G.activity}</h3>
-      <ul aria-label={G.activity} className="space-y-2">
+      <ul aria-label={G.activity} className="space-y-1">
         {rows.slice(0, shown).map((r) => (
           <li
             key={r.seq}
-            className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 rounded border border-border p-2 max-sm:flex-col max-sm:items-start max-sm:gap-0.5"
+            className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 rounded border border-border px-2 py-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-0.5"
           >
             <span className="text-muted-foreground">{formatTime(r.at)}</span>
             <span>{r.via === "assistant" ? (r.client_name ?? G.assistantChip) : G.you}</span>
