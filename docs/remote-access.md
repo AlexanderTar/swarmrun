@@ -97,7 +97,8 @@ agents Swarm starts and answers 404 off the Mac.
    good for 60 seconds.
 3. The assistant now holds an access token (1 hour) and a refresh token (30
    days). It refreshes by itself; each refresh issues a new refresh token
-   and spends the old one.
+   and replaces the old one, which stays valid for 60 seconds in case the
+   reply was lost.
 
 Permissions are scopes. `read`, `write` and `control` are ticked by default;
 `approve` and `admin` are not.
@@ -105,16 +106,16 @@ Permissions are scopes. `read`, `write` and `control` are ticked by default;
 | Scope | Lets the assistant |
 |---|---|
 | `read` | see items, agents, requests, artifacts, notifications, usage and settings |
-| `write` | create, edit and move items |
-| `control` | start orchestrators and spikes, pause, resume, cancel and retry agents, answer plain questions |
-| `approve` | approve or send back specs, plans and reports, answer finish questions, close spikes |
+| `write` | create items, edit their text and priority, promote, block and unblock them, edit dependencies, mark notifications read, refresh the catalog and usage |
+| `control` | start orchestrators and spikes, pause, resume, cancel, retry, hand off and acknowledge agents, turn low-token mode on or off, answer plain questions, confirm repos, cancel or reopen items |
+| `approve` | approve or send back specs, plans and reports, answer finish questions, close spikes, finish an item as done (including `resolved_by`), abandon unmerged work |
 | `admin` | change settings, register repos, read agent terminal panes |
 
 The assistant gets typed tools for everyday work (`swarm_items_list`,
 `swarm_item_create` and others) and `swarm_api` for any other board route its
-scopes allow. Routes that only work on this Mac, `/api/events`, `/api/auth/*`,
-`/oauth/*`, `/.well-known/*` and `/assistant/*` are never open to an
-assistant. Items and their activity record which assistant acted.
+scopes allow. Local-only routes, and `/api/events`, `/api/auth/*`, `/oauth/*`,
+`/.well-known/*` and `/assistant/*`, are never open to an assistant through
+`swarm_api`. Items and their activity record which assistant acted.
 
 ### Personal access tokens
 
