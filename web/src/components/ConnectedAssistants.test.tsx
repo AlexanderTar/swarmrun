@@ -186,9 +186,7 @@ describe("Revoking", () => {
       );
     };
     await confirm("Claude");
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Revoke Muse" })).toHaveFocus(),
-    );
+    await waitFor(() => expect(screen.getByRole("button", { name: "Revoke Muse" })).toHaveFocus());
     await confirm("Muse");
     await waitFor(() =>
       expect(document.querySelector('[data-slot="sheet-content"]')).toHaveFocus(),

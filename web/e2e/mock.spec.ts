@@ -1833,3 +1833,88 @@ test("the Connected assistants sheet is a bottom sheet on a phone and a top-righ
     expect(box.height, "not full height").toBeLessThan(viewport.height - 100);
   }
 });
+
+// Renders for review: `SWARM_SHOTS=<dir> pnpm exec playwright test mock --project=mock -g "assistant renders"`.
+// Every Connected assistants state at phone (390) and desktop (1280) width, 2x like the design renders.
+const SHOTS = process.env.SWARM_SHOTS;
+const DAYMS = 86_400_000;
+const never = () => new Promise<void>(() => {});
+
+const ASSISTANT_STATES: Record<string, (page: Page, sheet: Locator) => Promise<void>> = {
+  assistants: async () => {},
+  "assistants-edit": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Change permissions for Claude" }).click();
+    await page.getByRole("group", { name: "What Claude can do" }).waitFor();
+  },
+  "assistants-edited-toast": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Change permissions for Claude" }).click();
+    await page.getByRole("checkbox", { name: /Approve/ }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Claude's permissions changed").waitFor();
+  },
+  "assistants-expired": async () => {},
+  "revoke-confirm": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page.getByRole("alertdialog", { name: "Revoke Claude?" }).waitFor();
+  },
+  "revoke-pat": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke ci-readonly" }).click();
+    await page.getByRole("alertdialog", { name: "Revoke ci-readonly?" }).waitFor();
+  },
+  "revoke-pending": async (page, sheet) => {
+    await page.route("**/api/auth/grants/grt_claude", (r) =>
+      r.request().method() === "DELETE" ? never() : r.fallback(),
+    );
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Revoke Claude?" })
+      .getByRole("button", { name: "Revoke", exact: true })
+      .click();
+    await page.getByText("Revoking…").first().waitFor();
+  },
+  "revoked-toast": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Revoke Claude?" })
+      .getByRole("button", { name: "Revoke", exact: true })
+      .click();
+    await page.getByText("Claude revoked").waitFor();
+  },
+};
+
+test.describe("assistant renders", () => {
+  test.skip(!SHOTS, "set SWARM_SHOTS=<dir> to capture renders");
+  for (const [name, steps] of Object.entries(ASSISTANT_STATES)) {
+    test(`capture ${name}`, async ({ browser, baseURL, request }) => {
+      for (const [label, width, height] of [
+        ["phone", 390, 1100],
+        ["desktop", 1280, 1000],
+      ] as const) {
+        await request.get("/__mock/reset");
+        const ctx = await browser.newContext({
+          baseURL,
+          viewport: { width, height },
+          deviceScaleFactor: 2,
+        });
+        const page = await ctx.newPage();
+        if (name === "assistants-expired")
+          await page.route("**/api/auth/grants", async (r) => {
+            const res = await r.fetch();
+            const body = (await res.json()) as {
+              grants: { id: string; expires_at: number | null }[];
+            };
+            for (const g of body.grants)
+              if (g.id === "grt_pat") g.expires_at = Date.now() - 35 * DAYMS;
+            await r.fulfill({ response: res, json: body });
+          });
+        const sheet = await openAssistants(page);
+        await steps(page, sheet);
+        await page.screenshot({
+          path: `${SHOTS}/${name}-${label}.png`,
+          animations: "disabled",
+        });
+        await ctx.close();
+      }
+    });
+  }
+});

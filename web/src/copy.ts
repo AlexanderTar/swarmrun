@@ -452,7 +452,11 @@ export const G = {
   itemChanged: "Changed",
   agentChanged: (agent: string) => (agent ? `Agent ${agent} controlled` : "Agent controlled"),
   requestResolved: (state: string) =>
-    state === "changes_requested" ? "Request sent back" : state === "answered" ? "Question answered" : "Request resolved",
+    state === "changes_requested"
+      ? "Request sent back"
+      : state === "answered"
+        ? "Question answered"
+        : "Request resolved",
   didRequest: (kind: string, state: string) => {
     if (state === "changes_requested") return "sent it back";
     if (state === "answered") return "answered a question";
