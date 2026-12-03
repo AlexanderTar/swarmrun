@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/advisor"
+	"github.com/AlexanderTar/swarmrun/internal/assistant"
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
@@ -122,6 +123,7 @@ type Server struct {
 	tokenLimiter *webauth.Limiter
 	mux          *http.ServeMux
 	routes       []route
+	routeIndex   map[string]route // "METHOD pattern" as registered on the mux
 	idemMu       sync.Mutex
 	done         chan struct{} // closed by Close: ends the SSE streams
 	closeOnce    sync.Once
@@ -180,7 +182,9 @@ func New(d Deps) *Server {
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
 		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+	s.routeIndex = make(map[string]route, len(s.routes))
 	for _, rt := range s.routes {
+		s.routeIndex[rt.method+" "+rt.pattern] = rt
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
 	}
 	// every other path under these prefixes is a JSON 404, never the board page
@@ -226,8 +230,9 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 	localOnly := localOnlyRoute(rt)
 	return func(w http.ResponseWriter, r *http.Request) {
 		origin := RequestOrigin(r)
-		if localOnly && origin != OriginLocal {
-			// indistinguishable from a route that does not exist
+		// a route a caller must not learn exists is indistinguishable from one that does not;
+		// an assistant call is held to the scope table here too, so the handler is safe without the dispatcher
+		if localOnly && origin != OriginLocal || origin == OriginAssistant && !assistantMay(rt) {
 			s.writeErr(w, apiErr(http.StatusNotFound, "not_found", "Unknown API route."))
 			return
 		}
@@ -263,6 +268,11 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 // leaves this Mac, so it is honoured only from local; lan and tunnel callers
 // present the login cookie instead.
 func (s *Server) daemonAuthorized(r *http.Request, origin Origin) bool {
+	if origin == OriginAssistant {
+		// only assistant.Dispatcher builds such a request, after it checked the
+		// grant's scopes; no credential is involved, so none can be confused
+		return true
+	}
 	if origin != OriginLocal {
 		_, ok := s.cookieSession(r)
 		return ok
@@ -384,13 +394,28 @@ func readJSONLimit(r *http.Request, v any, limit int64) error {
 	return nil
 }
 
-// via is the UI surface making a change (X-Swarm-Via), defaulting to board.
-func via(r *http.Request) string {
-	switch v := r.Header.Get("X-Swarm-Via"); v {
+// via is the UI surface making a change (X-Swarm-Via), defaulting to board. Request bodies
+// carry their own via, which handlers pass through viaOf too (W7).
+func via(r *http.Request) string { return viaOf(r.Context(), r.Header.Get("X-Swarm-Via")) }
+
+// viaOf clamps a caller's claimed surface. assistant is not a surface a client
+// may claim: it is the answer exactly when the request carries an assistant
+// principal, whatever the caller wrote, and board for everyone else.
+func viaOf(ctx context.Context, claimed string) string {
+	if _, ok := assistant.PrincipalFrom(ctx); ok {
+		return assistant.ViaAssistant
+	}
+	switch claimed {
 	case "menubar", "cli", "board":
-		return v
+		return claimed
 	}
 	return "board"
+}
+
+// assistantMay is whether an in-process assistant call may run rt at all.
+func assistantMay(rt route) bool {
+	sc, ok := routeScope(rt)
+	return ok && sc != assistant.Never
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {

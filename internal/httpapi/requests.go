@@ -30,16 +30,6 @@ func (s *Server) requestRoutes() []route {
 	}
 }
 
-// viaFromBody is W7 for /api/requests/*: via lives in the body, and a missing
-// or unknown value means board.
-func viaFromBody(v string) string {
-	switch v {
-	case "menubar", "cli", "board":
-		return v
-	}
-	return "board"
-}
-
 // wrapBadRequest maps a plain error (RequestChanges' own "Add a comment…"
 // validation isn't an *items.Error) to the wire's 400 bad_request.
 func wrapBadRequest(err error) error {
@@ -73,7 +63,7 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("id")
-	req, err := s.RT.Answer(ctx, id, body.Text, viaFromBody(body.Via))
+	req, err := s.RT.Answer(ctx, id, body.Text, viaOf(ctx, body.Via))
 	if err != nil {
 		s.writeErr(w, err)
 		return
@@ -98,7 +88,7 @@ func (s *Server) approveRequest(w http.ResponseWriter, r *http.Request) {
 		binding, _ = json.Marshal(body.Binding)
 	}
 	req, err := s.RT.Approve(ctx, id, runtime.ApproveInput{SectionSHA256: body.SectionSHA256,
-		ArtifactRevision: body.ArtifactRevision, Binding: binding, Via: viaFromBody(body.Via), Merge: body.Merge,
+		ArtifactRevision: body.ArtifactRevision, Binding: binding, Via: viaOf(ctx, body.Via), Merge: body.Merge,
 		Choice: body.Choice, Comment: body.Comment})
 	if err != nil {
 		s.writeErr(w, err)
@@ -119,7 +109,7 @@ func (s *Server) requestChanges(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("id")
-	req, err := s.RT.RequestChanges(ctx, id, body.Comment, viaFromBody(body.Via))
+	req, err := s.RT.RequestChanges(ctx, id, body.Comment, viaOf(ctx, body.Via))
 	if err != nil {
 		s.writeErr(w, wrapBadRequest(err))
 		return
@@ -139,7 +129,7 @@ func (s *Server) confirmRepos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("id")
-	req, err := s.RT.ConfirmRepos(ctx, id, body.Repos, body.Comment, body.ReposVersion, viaFromBody(body.Via), "")
+	req, err := s.RT.ConfirmRepos(ctx, id, body.Repos, body.Comment, body.ReposVersion, viaOf(ctx, body.Via), "")
 	if err != nil {
 		s.writeErr(w, err)
 		return
@@ -161,7 +151,7 @@ func (s *Server) closeSpike(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, id := r.Context(), r.PathValue("id")
-	req, err := s.RT.CloseSpike(ctx, id, viaFromBody(body.Via))
+	req, err := s.RT.CloseSpike(ctx, id, viaOf(ctx, body.Via))
 	if err != nil {
 		s.writeErr(w, err)
 		return

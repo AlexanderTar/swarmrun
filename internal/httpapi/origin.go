@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/AlexanderTar/swarmrun/internal/assistant"
 )
 
 // Origin says where a request came from. It is decided from the connection,
@@ -16,6 +18,8 @@ const (
 	OriginLocal  Origin = "local"
 	OriginLAN    Origin = "lan"
 	OriginTunnel Origin = "tunnel"
+	// OriginAssistant is an in-process call made by assistant.Dispatcher for a grant.
+	OriginAssistant Origin = "assistant"
 )
 
 // ListenerKind is which listener accepted a connection.
@@ -55,6 +59,9 @@ var OwnIPs = func() []net.IP {
 // client that merely sends Host: swarm.local); everything else is lan. A
 // request without a ConnContext is treated as loopback-kind.
 func RequestOrigin(r *http.Request) Origin {
+	if _, ok := assistant.PrincipalFrom(r.Context()); ok {
+		return OriginAssistant // only the in-process dispatcher puts a principal in a context
+	}
 	kind, _ := r.Context().Value(listenerKey{}).(ListenerKind)
 	if kind == ListenerTunnel {
 		return OriginTunnel
@@ -120,7 +127,7 @@ const setupMessage = "Run `swarm auth set` on the computer running Swarm to turn
 // setupRequired answers 503 and reports true while a lan or tunnel caller has
 // no login to use yet: HTML for pages, the JSON error envelope under /api/.
 func (s *Server) setupRequired(w http.ResponseWriter, r *http.Request, origin Origin) bool {
-	if origin == OriginLocal || (s.HasCredentials != nil && s.HasCredentials(r.Context())) {
+	if origin == OriginLocal || origin == OriginAssistant || (s.HasCredentials != nil && s.HasCredentials(r.Context())) {
 		return false
 	}
 	if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
