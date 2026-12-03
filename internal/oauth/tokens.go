@@ -104,7 +104,7 @@ func (s *Store) Refresh(ctx context.Context, refreshToken, clientID string) (Tok
 	defer s.mu.Unlock()
 	now := s.now()
 	for h, e := range s.replay {
-		if !now.Before(e.until) {
+		if now.After(e.until) {
 			delete(s.replay, h)
 		}
 	}
