@@ -28,6 +28,14 @@ export function ageAgo(ms: number, now = Date.now()): string {
   return `${Math.floor(d / DAY)} d ago`;
 }
 
+/** How long until `ms`, in the units of `ageAgo`: "5 min", "3 h", "82 d". */
+export function ageUntil(ms: number, now = Date.now()): string {
+  const d = Math.max(0, ms - now);
+  if (d < HOUR) return `${Math.max(1, Math.floor(d / MIN))} min`;
+  if (d < DAY) return `${Math.floor(d / HOUR)} h`;
+  return `${Math.floor(d / DAY)} d`;
+}
+
 export function formatTime(ms: number): string {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

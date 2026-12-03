@@ -21,6 +21,8 @@ export function Sheet(p: {
   footer?: ReactNode;
   /** Size to the content: a bottom sheet below sm, a top-right auto-height panel above, capped at the window. */
   fit?: boolean;
+  /** Called on Escape before the sheet closes; preventDefault keeps it open. */
+  onEscape?(e: KeyboardEvent): void;
 }) {
   const narrow = useMediaQuery("(max-width: 639px)");
   const modal = p.modal ?? true;
@@ -55,6 +57,7 @@ export function Sheet(p: {
               ? "h-auto max-h-[calc(100dvh-max(0.5rem,env(safe-area-inset-top)))] rounded-t-lg border-t"
               : "inset-y-auto top-2 right-2 h-auto max-h-[calc(100dvh-1rem)] rounded-lg border"),
         )}
+        onEscapeKeyDown={p.onEscape}
         onInteractOutside={keepOpen}
         onPointerDownOutside={keepOpen}
         onCloseAutoFocus={(e) => {

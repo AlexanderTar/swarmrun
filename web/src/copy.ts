@@ -437,6 +437,43 @@ export const T = {
   advisorTotals: (tokens: string, cost: string) => joinParts(["Advisor", `${tokens} tokens`, cost]),
 };
 
+/** The Connected assistants sheet. */
+export const G = {
+  loading: "Loading…",
+  loadFailed: (reason: string) => `Couldn't load connected assistants: ${reason}`,
+  tryAgain: "Try again",
+  emptyTitle: "No assistants connected",
+  emptyBody: "Add Swarm as a connector in Claude, Grok or Muse, then sign in here when it asks.",
+  assistants: "Assistants",
+  tokens: "Access tokens",
+  tokensHint: "For tools that can't sign in. Make one on this Mac with",
+  tokensCommand: "swarm auth tokens create",
+  change: "Change",
+  revoke: "Revoke",
+  changeFor: (name: string) => `Change permissions for ${name}`,
+  revokeFor: (name: string) => `Revoke ${name}`,
+  revoking: "Revoking…",
+  connected: (age: string) => `Connected ${age}`,
+  created: (age: string) => `Created ${age}`,
+  lastUsed: (age: string) => `Last used ${age}`,
+  neverUsed: "Never used",
+  expiresIn: (span: string) => `Expires in ${span}`,
+  expiredAgo: (age: string) => `Expired ${age}`,
+  changesApply: (name: string) =>
+    `Changes apply from ${name}'s next request. Anything it already did stays as it is.`,
+  cancel: "Cancel",
+  save: "Save",
+  saving: "Saving…",
+  saveFailed: (reason: string) => `Couldn't save: ${reason}`,
+  saved: (name: string) => `${name}'s permissions changed`,
+  revokeTitle: (name: string) => `Revoke ${name}?`,
+  revokeAssistantBody: (name: string) =>
+    `${name} loses access to Swarm right away. What it already did stays on the board. To use it again, connect it again from ${name}.`,
+  revokeTokenBody:
+    "Anything using this token stops working right away. What it already did stays on the board.",
+  revoked: (name: string) => `${name} revoked`,
+};
+
 /** The assistant sign-in and consent screens (/oauth/authorize). */
 export const A = {
   loading: "Loading…",

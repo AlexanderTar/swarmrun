@@ -1,0 +1,163 @@
+import { Bot, KeyRound, Loader2 } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { errorText } from "../api";
+import { G } from "../copy";
+import { ageAgo, ageUntil } from "../logic/format";
+import type { Grant } from "../types";
+import { defaultPicks, PermissionList, type Picks, pickedScopes, SCOPES } from "./PermissionList";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible";
+
+const RISKY = new Set(["approve", "admin"]);
+
+const sameScopes = (grant: Grant, picks: Picks) =>
+  SCOPES.filter((s) => grant.scopes.includes(s)).join() === pickedScopes(picks).join();
+
+function Meta({ grant, now }: { grant: Grant; now: number }) {
+  const parts = [
+    grant.kind === "pat"
+      ? G.created(ageAgo(grant.created_at, now))
+      : G.connected(ageAgo(grant.created_at, now)),
+    grant.last_used_at ? G.lastUsed(ageAgo(grant.last_used_at, now)) : G.neverUsed,
+  ];
+  const expired = grant.expires_at !== null && grant.expires_at <= now;
+  return (
+    <p className="col-span-2 text-muted-foreground">
+      {parts.join(" · ")}
+      {grant.expires_at !== null && (
+        <>
+          {" · "}
+          {expired ? (
+            <span className="text-destructive">{G.expiredAgo(ageAgo(grant.expires_at, now))}</span>
+          ) : (
+            G.expiresIn(ageUntil(grant.expires_at, now))
+          )}
+        </>
+      )}
+    </p>
+  );
+}
+
+/** One connected assistant or access token, with Change (inline permission panel) and Revoke. */
+export function GrantRow(p: {
+  grant: Grant;
+  pending: boolean;
+  editing: boolean;
+  onEdit(open: boolean): void;
+  onSave(scopes: string[]): Promise<void>;
+  onRevoke(): void;
+}) {
+  const { grant } = p;
+  const now = Date.now();
+  const panelId = useId();
+  const [picks, setPicks] = useState<Picks>(() => defaultPicks(grant.scopes));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const wasEditing = useRef(false);
+  useEffect(() => {
+    if (p.editing) {
+      setPicks(defaultPicks(grant.scopes));
+      setError("");
+    } else if (wasEditing.current) changeRef.current?.focus();
+    wasEditing.current = p.editing;
+  }, [p.editing, grant.scopes]);
+
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      await p.onSave(pickedScopes(picks));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const Icon = grant.kind === "pat" ? KeyRound : Bot;
+  return (
+    <Collapsible asChild open={p.editing} onOpenChange={p.onEdit}>
+      <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 rounded border border-border p-3">
+        <div className="col-start-1 flex min-w-0 items-center gap-2">
+          <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="truncate text-sm font-medium">{grant.name}</span>
+          {grant.kind === "oauth" && grant.last_redirect_host && (
+            <span className="key truncate text-muted-foreground">{grant.last_redirect_host}</span>
+          )}
+        </div>
+        {p.editing ? (
+          <CollapsibleContent
+            id={panelId}
+            className="col-span-2 flex flex-col gap-3 border-t border-border pt-3"
+          >
+            <PermissionList
+              client={grant.name}
+              value={picks}
+              onChange={setPicks}
+              disabled={saving}
+            />
+            <p className="text-muted-foreground">{G.changesApply(grant.name)}</p>
+            {error && <p className="text-destructive">{G.saveFailed(error)}</p>}
+            <div className="flex justify-end gap-2 max-sm:flex-col-reverse max-sm:[&>*]:w-full">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => p.onEdit(false)}
+              >
+                {G.cancel}
+              </Button>
+              <Button
+                type="button"
+                disabled={saving || sameScopes(grant, picks)}
+                onClick={() => void save()}
+              >
+                {saving && <Loader2 className="animate-spin" aria-hidden />}
+                {saving ? G.saving : G.save}
+              </Button>
+            </div>
+          </CollapsibleContent>
+        ) : (
+          <>
+            <div className="col-span-2 flex flex-wrap gap-1.5">
+              {SCOPES.filter((s) => grant.scopes.includes(s)).map((s) => (
+                <Badge key={s} variant={RISKY.has(s) ? "warning" : "secondary"}>
+                  {s[0]?.toUpperCase()}
+                  {s.slice(1)}
+                </Badge>
+              ))}
+            </div>
+            <Meta grant={grant} now={now} />
+            <div className="flex gap-2 max-sm:col-span-2 max-sm:[&>*]:flex-1 sm:col-start-2 sm:row-start-1">
+              <CollapsibleTrigger asChild>
+                <Button
+                  ref={changeRef}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={p.pending}
+                  aria-label={G.changeFor(grant.name)}
+                  aria-controls={panelId}
+                >
+                  {G.change}
+                </Button>
+              </CollapsibleTrigger>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                data-revoke-id={grant.id}
+                disabled={p.pending}
+                aria-label={G.revokeFor(grant.name)}
+                onClick={p.onRevoke}
+              >
+                {p.pending ? G.revoking : G.revoke}
+              </Button>
+            </div>
+          </>
+        )}
+      </li>
+    </Collapsible>
+  );
+}
