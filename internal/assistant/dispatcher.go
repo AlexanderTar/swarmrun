@@ -61,6 +61,8 @@ type Result struct {
 type Dispatcher struct {
 	Routes  Resolver
 	Handler http.Handler
+	// Version is what the MCP server reports as its own.
+	Version string
 }
 
 // ViaAssistant is the via value every dispatched call carries.

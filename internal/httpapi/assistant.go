@@ -32,7 +32,7 @@ func (s *Server) Resolve(ctx context.Context, method, p string, body []byte) (as
 	req.URL = &url.URL{Path: p}
 	_, pattern := s.mux.Handler(req)
 	rt, ok := s.routeIndex[pattern]
-	if !ok || localOnlyRoute(rt) || rt.auth == authOAuth {
+	if !ok || localOnlyRoute(rt) || rt.auth == authOAuth || rt.auth == authAssistant {
 		return assistant.Resolution{}, assistant.ErrUnknownRoute
 	}
 	sc, tagged := routeScope(rt)

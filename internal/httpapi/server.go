@@ -106,6 +106,9 @@ const (
 	// authOAuth is a public OAuth endpoint: no credential, but lan callers get
 	// 404 and tunnel callers wait for a login to exist (oauthGate).
 	authOAuth
+	// authAssistant is /assistant/mcp: gated like authOAuth, then it checks the
+	// bearer token itself. It reads no cookie, so the cookie CSRF check is skipped.
+	authAssistant
 )
 
 type route struct {
@@ -121,12 +124,14 @@ type Server struct {
 	registerLimiter *webauth.Limiter
 	// tokenLimiter counts failed /oauth/token calls per IP, with no global lock.
 	tokenLimiter *webauth.Limiter
-	mux          *http.ServeMux
-	routes       []route
-	routeIndex   map[string]route // "METHOD pattern" as registered on the mux
-	idemMu       sync.Mutex
-	done         chan struct{} // closed by Close: ends the SSE streams
-	closeOnce    sync.Once
+	// bearerLimiter counts failed bearer checks on /assistant/mcp per IP, with no global lock.
+	bearerLimiter *webauth.Limiter
+	mux           *http.ServeMux
+	routes        []route
+	routeIndex    map[string]route // "METHOD pattern" as registered on the mux
+	idemMu        sync.Mutex
+	done          chan struct{} // closed by Close: ends the SSE streams
+	closeOnce     sync.Once
 
 	// termMu guards termWait (the pending Ghostty-fallback cancel channel per
 	// agent name) and termFallback (agents that already needed the fallback
@@ -138,6 +143,9 @@ type Server struct {
 	// mcpHandler is built once in New from Deps.MCP (P2 T34): /mcp resolves the
 	// caller itself (session token or daemon token) and delegates to it.
 	mcpHandler http.Handler
+
+	// assistantMCPHandler serves /assistant/mcp once the token is checked (initAssistantMCP).
+	assistantMCPHandler http.Handler
 }
 
 // Close ends every open SSE stream. They never go idle on their own, so
@@ -176,17 +184,18 @@ func New(d Deps) *Server {
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
-	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewPerIPLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now)}
+	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewPerIPLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now), bearerLimiter: webauth.NewPerIPLimiter(d.Now)}
 	if d.MCP != nil {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
-		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.assistantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
 	s.routeIndex = make(map[string]route, len(s.routes))
 	for _, rt := range s.routes {
 		s.routeIndex[rt.method+" "+rt.pattern] = rt
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
 	}
+	s.initAssistantMCP()
 	// every other path under these prefixes is a JSON 404, never the board page
 	for _, prefix := range []string{"/oauth/", "/.well-known/"} {
 		s.mux.HandleFunc(prefix, s.wrap(route{pattern: prefix, auth: authOAuth, h: s.oauthNotFound}))
@@ -236,14 +245,14 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			s.writeErr(w, apiErr(http.StatusNotFound, "not_found", "Unknown API route."))
 			return
 		}
-		if rt.auth == authOAuth {
+		if rt.auth == authOAuth || rt.auth == authAssistant {
 			if s.oauthGate(w, r, origin) {
 				return
 			}
 		} else if s.setupRequired(w, r, origin) {
 			return
 		}
-		if _, err := r.Cookie(sessionCookie); err == nil && origin != OriginLocal &&
+		if _, err := r.Cookie(sessionCookie); err == nil && origin != OriginLocal && rt.auth != authAssistant &&
 			r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 			s.writeErr(w, errCrossOrigin) // a cookie write needs a matching Origin (CSRF)
 			return

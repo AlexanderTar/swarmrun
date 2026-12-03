@@ -109,6 +109,9 @@ var routeScopes = map[string]assistant.Scope{
 	"GET /oauth/authorize/info":                               never,
 	"POST /oauth/authorize/decision":                          never,
 	"POST /oauth/token":                                       never,
+	"POST /assistant/mcp":                                     never,
+	"GET /assistant/mcp":                                      never,
+	"DELETE /assistant/mcp":                                   never,
 }
 
 // routeScope is the tag of rt; ok is false for a route nobody tagged.
