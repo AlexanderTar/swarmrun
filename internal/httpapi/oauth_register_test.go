@@ -88,17 +88,18 @@ func TestRegisterStopsAtFiftyClients(t *testing.T) {
 	wantOAuthErr(t, rec, 503, "temporarily_unavailable")
 }
 
-func TestRegisterCountsOnlyRefusalsAgainstTheCallerIP(t *testing.T) {
+func TestRegisterCountsEveryCallAgainstTheCallerIP(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	e := oauthEnv(t, true, func(d *Deps) { d.Now = func() time.Time { return now } })
 	good := map[string]any{"redirect_uris": []string{"https://a.example/cb"}}
 	bad := map[string]any{"redirect_uris": []string{"javascript:alert(1)"}}
-	for i := range 5 {
-		wantOAuthErr(t, register(e, "203.0.113.7", bad), 400, "invalid_redirect_uri")
-		if t.Failed() {
-			t.Fatalf("refusal %d", i+1)
+	// four registrations and one refusal fill the window: what counts is the call, not how it ended
+	for i := range 4 {
+		if rec := register(e, "203.0.113.7", good); rec.Code != 201 {
+			t.Fatalf("registration %d = %d %s", i+1, rec.Code, rec.Body)
 		}
 	}
+	wantOAuthErr(t, register(e, "203.0.113.7", bad), 400, "invalid_redirect_uri")
 	rec := register(e, "203.0.113.7", good)
 	wantOAuthErr(t, rec, 429, "rate_limited")
 	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs <= 0 {
@@ -120,14 +121,9 @@ func TestRegisterNeverLocksOutEveryone(t *testing.T) {
 	for i := range 40 { // one refusal each from 40 IPs
 		register(e, "198.51.100."+strconv.Itoa(i), bad)
 	}
-	for i := range 10 { // registrations that work are never throttled, from one IP or many
-		if rec := register(e, "203.0.113.7", good); rec.Code != 201 {
-			t.Fatalf("success %d from one IP = %d %s", i+1, rec.Code, rec.Body)
-		}
-	}
-	for i := range 20 {
+	for i := range 20 { // no global lock: other IPs still register
 		if rec := register(e, "192.0.2."+strconv.Itoa(i), good); rec.Code != 201 {
-			t.Fatalf("success from IP %d = %d %s", i, rec.Code, rec.Body)
+			t.Fatalf("registration from IP %d = %d %s", i, rec.Code, rec.Body)
 		}
 	}
 }
