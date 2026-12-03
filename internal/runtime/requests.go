@@ -1579,6 +1579,16 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 	return out, err
 }
 
+// requireUsersWords refuses a hosted assistant's approval that carries none of the user's own words:
+// the comment is what the user later reads in "Approved by X". Board, CLI and agent callers have no
+// assistant in ctx and may approve without a comment.
+func requireUsersWords(ctx context.Context, comment string) error {
+	if _, ok := attribution.From(ctx); ok && strings.TrimSpace(comment) == "" {
+		return &items.Error{Code: items.CodeBadRequest, Message: "Quote the user's own words in comment."}
+	}
+	return nil
+}
+
 // notifyAssistantResolved tells the user that a hosted assistant, not they, resolved req, naming the
 // assistant and quoting the comment it recorded. A board, terminal or agent caller has no assistant
 // in ctx and raises nothing.
@@ -1668,6 +1678,9 @@ func approveCheck(in ApproveInput) func(Request) error {
 // An accept row also needs a finish choice (in.Merge), checked against the
 // binding's repos and stored in $.merge in the same tx.
 func (s *Store) Approve(ctx context.Context, id string, in ApproveInput, after ...func(*sql.Tx, Request) error) (Request, error) {
+	if err := requireUsersWords(ctx, in.Comment); err != nil {
+		return Request{}, err
+	}
 	if utf8.RuneCountInString(in.Comment) > 2000 {
 		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: "Comment must be at most 2000 characters."}
 	}
