@@ -26,8 +26,8 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   projects: [
-    { name: "mock", testMatch: /(mock|login)\.spec\.ts/, use: { baseURL: mockURL } },
-    { name: "mobile", testMatch: /(mock|login)\.spec\.ts/, use: emulate("iPhone 13") },
+    { name: "mock", testMatch: /(mock|login|authorize)\.spec\.ts/, use: { baseURL: mockURL } },
+    { name: "mobile", testMatch: /(mock|login|authorize)\.spec\.ts/, use: emulate("iPhone 13") },
     { name: "tablet", testMatch: /mock\.spec\.ts/, use: emulate("iPad Mini") },
     {
       name: "live",
