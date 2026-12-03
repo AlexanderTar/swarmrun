@@ -174,6 +174,10 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 		s.listBoard(w, r)
 		return
 	}
+	if q.Get("view") == "compact" {
+		s.listCompact(w, r)
+		return
+	}
 	list, n, err := s.Items.List(r.Context(), items.ListFilter{View: q.Get("view"), Type: items.Type(q.Get("type")),
 		Status: items.Status(q.Get("status")), Q: q.Get("q"), Root: q.Get("root"), Match: q.Get("match")})
 	if err != nil {
@@ -226,6 +230,44 @@ func (s *Server) listBoard(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out, "matches": page.Matches,
 		"roots_total": page.RootsTotal, "next_cursor": page.NextCursor})
+}
+
+// compactRowWire is one row of the paged compact listing the assistant's
+// swarm_items_list reads: no text, so a page stays small however long the briefs are.
+type compactRowWire struct {
+	Key          string       `json:"key"`
+	Type         items.Type   `json:"type"`
+	Title        string       `json:"title"`
+	Status       items.Status `json:"status"`
+	Priority     int          `json:"priority"`
+	UpdatedAt    int64        `json:"updated_at"`
+	OpenRequests int          `json:"open_requests"`
+}
+
+// listCompact serves view=compact: open top-level items by default, at most
+// limit rows (default 50, capped at 200) and an opaque cursor for the next page.
+func (s *Server) listCompact(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 0
+	if ls := q.Get("limit"); ls != "" {
+		n, err := strconv.Atoi(ls)
+		if err != nil || n < 1 {
+			s.writeErr(w, apiErr(http.StatusBadRequest, "bad_request", "limit must be a positive number."))
+			return
+		}
+		limit = n
+	}
+	page, err := s.Items.ListCompact(r.Context(), items.CompactFilter{Status: items.Status(q.Get("status")),
+		Type: items.Type(q.Get("type")), Root: q.Get("root"), Q: q.Get("q"), Cursor: q.Get("cursor"), Limit: limit})
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	rows := make([]compactRowWire, len(page.Rows))
+	for i, c := range page.Rows {
+		rows[i] = compactRowWire(c)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "next_cursor": page.NextCursor})
 }
 
 func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {

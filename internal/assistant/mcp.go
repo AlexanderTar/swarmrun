@@ -32,6 +32,7 @@ func (d *Dispatcher) MCPServer(p Principal) *mcp.Server {
 		Description: "List the board API routes this assistant may call with swarm_api, each with the scope it needs. " +
 			"A few routes need more depending on the body, such as PATCH /api/items/{key} and answering a request.",
 	}, d.swarmAPIRoutes(p))
+	d.addTypedTools(srv, p)
 	return srv
 }
 
