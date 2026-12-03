@@ -86,3 +86,27 @@ func TestLimiterUnknownClientCountsOnlyAgainstTheGlobalCap(t *testing.T) {
 		t.Fatal("the global lock applies to everyone")
 	}
 }
+
+func TestPerIPLimiterLocksOnlyTheIPThatFailed(t *testing.T) {
+	c := &clock{t: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
+	l := NewPerIPLimiter(c.now)
+	for i := range 40 { // far past the login limiter's global cap of 20
+		l.Fail(fmt.Sprintf("10.0.0.%d", i))
+	}
+	if ok, _ := l.Allow("9.9.9.9"); !ok {
+		t.Fatal("failures from other IPs must not block a new IP")
+	}
+	for range 5 {
+		l.Fail("1.1.1.1")
+	}
+	if ok, retry := l.Allow("1.1.1.1"); ok || retry <= 0 {
+		t.Fatalf("Allow after 5 failures = %v, %v; want blocked", ok, retry)
+	}
+	if ok, _ := l.Allow("9.9.9.9"); !ok {
+		t.Fatal("one IP's lock must not block another")
+	}
+	c.t = c.t.Add(16 * time.Minute)
+	if ok, _ := l.Allow("1.1.1.1"); !ok {
+		t.Fatal("the lock must lift after the window")
+	}
+}

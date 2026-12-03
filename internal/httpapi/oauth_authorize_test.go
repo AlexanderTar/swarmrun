@@ -36,7 +36,7 @@ func newClient(t *testing.T, e *env, name string, uris ...string) oauth.Client {
 // authzParams is a valid authorization request of client c; kv pairs override or (with "") drop a parameter.
 func authzParams(c oauth.Client, redirect string, kv ...string) url.Values {
 	v := url.Values{"response_type": {"code"}, "client_id": {c.ID}, "redirect_uri": {redirect}, "state": {"st-1"},
-		"code_challenge": {s256("a-verifier-of-reasonable-length-0123456789")}, "code_challenge_method": {"S256"}, "resource": {mcpResource}}
+		"code_challenge": {s256(testVerifier)}, "code_challenge_method": {"S256"}, "resource": {mcpResource}}
 	for i := 0; i+1 < len(kv); i += 2 {
 		if kv[i+1] == "" {
 			v.Del(kv[i])
@@ -264,7 +264,7 @@ func TestDecisionAllowRecordsTheGrantAndRedirectsWithAOneTimeCode(t *testing.T) 
 	}
 	code, err := e.s.Grants.ConsumeCode(bg, q.Get("code"))
 	if err != nil || code.GrantID != gs[0].ID || code.ClientID != c.ID || code.RedirectURI != claudeCB+"?via=claude" ||
-		code.CodeChallenge != s256("a-verifier-of-reasonable-length-0123456789") || code.Resource != mcpResource {
+		code.CodeChallenge != s256(testVerifier) || code.Resource != mcpResource {
 		t.Fatalf("code = %+v, %v", code, err)
 	}
 

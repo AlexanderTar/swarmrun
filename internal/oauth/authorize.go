@@ -22,6 +22,8 @@ var (
 	ErrRedirectMismatch = errors.New("redirect_uri does not match a registered one")
 	ErrInvalidRequest   = errors.New("invalid authorization request")
 	ErrBadCode          = errors.New("invalid or expired authorization code")
+	// ErrCodeReused is a code presented a second time. It is an ErrBadCode too.
+	ErrCodeReused = fmt.Errorf("%w: already used", ErrBadCode)
 )
 
 // AuthorizeRequest is what a client sends to /oauth/authorize.
@@ -111,8 +113,10 @@ func (s *Store) CreateCode(ctx context.Context, c Code) (string, error) {
 	return code, err
 }
 
-// ConsumeCode redeems a code once. An unknown, used or expired code, or one of
-// a revoked grant, is ErrBadCode.
+// ConsumeCode redeems a code once. An unknown or expired code, or one of a
+// revoked grant, is ErrBadCode. A code that was already used is ErrCodeReused,
+// with its grant id in the returned Code, so the caller can revoke what the
+// first use issued.
 func (s *Store) ConsumeCode(ctx context.Context, code string) (Code, error) {
 	var c Code
 	hash, now := hashToken(code), db.Millis(s.now())
@@ -122,12 +126,24 @@ func (s *Store) ConsumeCode(ctx context.Context, code string) (Code, error) {
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		var used sql.NullInt64
+		err = tx.QueryRowContext(ctx, `SELECT grant_id, client_id, redirect_uri, code_challenge, resource, used_at FROM oauth_codes WHERE code_hash = ?`, hash).
+			Scan(&c.GrantID, &c.ClientID, &c.RedirectURI, &c.CodeChallenge, &c.Resource, &used)
+		switch n, _ := res.RowsAffected(); {
+		case errors.Is(err, sql.ErrNoRows):
+			return ErrBadCode
+		case err != nil:
+			return err
+		case n == 0 && used.Valid:
+			return ErrCodeReused
+		case n == 0:
 			return ErrBadCode
 		}
-		return tx.QueryRowContext(ctx, `SELECT grant_id, client_id, redirect_uri, code_challenge, resource FROM oauth_codes WHERE code_hash = ?`, hash).
-			Scan(&c.GrantID, &c.ClientID, &c.RedirectURI, &c.CodeChallenge, &c.Resource)
+		return nil
 	})
+	if errors.Is(err, ErrCodeReused) {
+		return c, err
+	}
 	if err != nil {
 		return Code{}, err
 	}

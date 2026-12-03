@@ -118,11 +118,13 @@ type Server struct {
 	limiter *webauth.Limiter
 	// registerLimiter counts /oauth/register calls per IP, apart from the password limiter.
 	registerLimiter *webauth.Limiter
-	mux             *http.ServeMux
-	routes          []route
-	idemMu          sync.Mutex
-	done            chan struct{} // closed by Close: ends the SSE streams
-	closeOnce       sync.Once
+	// tokenLimiter counts failed /oauth/token calls per IP, with no global lock.
+	tokenLimiter *webauth.Limiter
+	mux          *http.ServeMux
+	routes       []route
+	idemMu       sync.Mutex
+	done         chan struct{} // closed by Close: ends the SSE streams
+	closeOnce    sync.Once
 
 	// termMu guards termWait (the pending Ghostty-fallback cancel channel per
 	// agent name) and termFallback (agents that already needed the fallback
@@ -172,7 +174,7 @@ func New(d Deps) *Server {
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
-	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewLimiter(d.Now)}
+	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now)}
 	if d.MCP != nil {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}

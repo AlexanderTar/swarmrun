@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
@@ -65,9 +66,14 @@ type Principal struct {
 type Store struct {
 	db  *db.DB
 	now func() time.Time
+	// mu serialises refresh rotations and guards replay.
+	mu     sync.Mutex
+	replay map[string]replayEntry
 }
 
-func New(d *db.DB, now func() time.Time) *Store { return &Store{db: d, now: now} }
+func New(d *db.DB, now func() time.Time) *Store {
+	return &Store{db: d, now: now, replay: map[string]replayEntry{}}
+}
 
 // Scopes lists every scope in the order they are shown.
 func Scopes() []string { return slices.Clone(scopeOrder) }

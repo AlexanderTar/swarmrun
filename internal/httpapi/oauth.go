@@ -26,6 +26,7 @@ func (s *Server) oauthRoutes() []route {
 		{"GET", "/oauth/authorize", authOAuth, s.authorizePage},
 		{"GET", "/oauth/authorize/info", authOAuth, s.authorizeInfo},
 		{"POST", "/oauth/authorize/decision", authOAuth, s.authorizeDecision},
+		{"POST", "/oauth/token", authOAuth, s.token},
 	}
 }
 
