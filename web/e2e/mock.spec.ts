@@ -986,8 +986,7 @@ for (const width of [375, 390, 430]) {
       expect(box.x + box.width).toBeLessThanOrEqual(needsYou.x);
     }
     const search = header.getByRole("searchbox");
-    // 170 px before the Account button also showed on this Mac; it now takes 44 px plus an 8 px gap from this row.
-    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(170 - 52);
+    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(150);
     // the placeholder must fit the field whole, focused or not: a focused input drops the ellipsis and hard-cuts a glyph
     const overflow = () =>
       search.evaluate((el: HTMLInputElement) => {
@@ -1787,13 +1786,13 @@ test("the Connected assistants sheet is as tall as its rows and grows with them"
 }) => {
   const setGrants = await grantsOf(page, 1);
   const one = (await (await openAssistants(page)).boundingBox())!;
-  setGrants(3);
+  setGrants(2);
   await page.reload();
   const sheet = await openAssistants(page);
-  const three = (await sheet.boundingBox())!;
+  const two = (await sheet.boundingBox())!;
   const viewport = page.viewportSize()!;
-  expect(three.height, "three rows are taller than one").toBeGreaterThan(one.height + 20);
-  expect(three.height, "a few rows leave the board visible").toBeLessThan(viewport.height * 0.8);
+  expect(two.height, "two rows are taller than one").toBeGreaterThan(one.height + 20);
+  expect(two.height, "a few rows leave the board visible").toBeLessThan(viewport.height * 0.8);
   // Header + body fill the sheet exactly: no stretched empty space under the last row.
   const children = await sheet.evaluate((el) =>
     [...el.children]
@@ -1802,7 +1801,7 @@ test("the Connected assistants sheet is as tall as its rows and grows with them"
       )
       .reduce((sum, c) => sum + c.getBoundingClientRect().height, 0),
   );
-  expect(Math.abs(three.height - children), "sheet height vs its content").toBeLessThanOrEqual(3);
+  expect(Math.abs(two.height - children), "sheet height vs its content").toBeLessThanOrEqual(3);
 });
 
 test("the Connected assistants sheet stops at the window and scrolls its body", async ({

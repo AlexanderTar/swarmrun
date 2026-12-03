@@ -132,6 +132,8 @@ export const C = {
   newOrchestrator: "New orchestrator",
   newChore: "New chore",
   newItem: "New item",
+  /** The New button reads just "New" on a phone, where the row is tight; its accessible name stays the full label. */
+  newItemShort: "New",
   search: "Search name or key…",
   searchShort: "Search",
   type: "Type",

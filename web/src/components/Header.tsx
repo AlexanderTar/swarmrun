@@ -233,8 +233,9 @@ function NewItemMenu(
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button">
-          {C.newItem}
+        <Button type="button" aria-label={C.newItem}>
+          <span className="sm:hidden">{C.newItemShort}</span>
+          <span className="max-sm:hidden">{C.newItem}</span>
           <ChevronDown className="size-4" />
         </Button>
       </DropdownMenuTrigger>
