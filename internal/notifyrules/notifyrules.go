@@ -60,6 +60,12 @@ var Rules = map[string]Rule{
 	// Added by CHORE-171 (orchestrator final note): the first daemon nudge
 	// to an idle orchestrator on a Done root raises this once.
 	"agent.final_note": {"attention", "Final note needed", "{name} finished {KEY} but hasn't written its final completed note.", "swarm.agent"},
+	// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it and
+	// the words it quoted as theirs. {subject} is "the plan", "the report", "the section" and so on.
+	"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},
+	"request.assistant_changes_requested": {"attention", "Sent back by {client}", "{KEY}: {client} sent back {subject}: “{comment}”", "swarm.approval"},
+	"request.assistant_answered":          {"attention", "Answered by {client}", "{KEY}: {client} answered: “{comment}”", "swarm.question"},
+	"request.assistant_closed":            {"attention", "Closed by {client}", "{KEY}: {client} closed the spike.", "swarm.approval"},
 }
 
 // placeholderRe finds every {name} in a template.

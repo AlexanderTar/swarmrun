@@ -67,6 +67,12 @@ func TestRulesCoverSection175(t *testing.T) {
 		"pr.checks_failed": {"attention", "PR checks failed", "{KEY}: {repo} #{N} — {checks}", "swarm.agent"},
 		// CHORE-64: the orchestrator's finishing summary, not a fixed "all PRs merged".
 		"item.merged": {"info", "{KEY} done", "{summary}", "swarm.info"},
+		// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it
+		// and the words it quoted as theirs.
+		"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},
+		"request.assistant_changes_requested": {"attention", "Sent back by {client}", "{KEY}: {client} sent back {subject}: “{comment}”", "swarm.approval"},
+		"request.assistant_answered":          {"attention", "Answered by {client}", "{KEY}: {client} answered: “{comment}”", "swarm.question"},
+		"request.assistant_closed":            {"attention", "Closed by {client}", "{KEY}: {client} closed the spike.", "swarm.approval"},
 	}
 	for kind, w := range want {
 		r, ok := Rules[kind]

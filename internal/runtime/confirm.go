@@ -440,6 +440,9 @@ func (s *Store) ConfirmRepos(ctx context.Context, id string, repoIDs []string, c
 		if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
 			return err
 		}
+		if err := s.notifyAssistantResolved(ctx, tx, req, "approved", comment, rootKey); err != nil {
+			return err
+		}
 		if err := s.Items.ReconcileTx(ctx, tx, rootKey); err != nil {
 			return err
 		}

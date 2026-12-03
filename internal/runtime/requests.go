@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
@@ -1566,6 +1567,9 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 		if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
 			return err
 		}
+		if err := s.notifyAssistantResolved(ctx, tx, req, state, responseText, key); err != nil {
+			return err
+		}
 		if err := s.Items.ReconcileTx(ctx, tx, key); err != nil {
 			return err
 		}
@@ -1573,6 +1577,32 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 		return err
 	})
 	return out, err
+}
+
+// notifyAssistantResolved tells the user that a hosted assistant, not they, resolved req, naming the
+// assistant and quoting the comment it recorded. A board, terminal or agent caller has no assistant
+// in ctx and raises nothing.
+func (s *Store) notifyAssistantResolved(ctx context.Context, tx *sql.Tx, req Request, state, comment, itemKey string) error {
+	who, ok := attribution.From(ctx)
+	if !ok {
+		return nil
+	}
+	kind := "request.assistant_approved"
+	switch {
+	case req.Kind == KindCloseSpike:
+		kind = "request.assistant_closed"
+	case state == "answered":
+		kind = "request.assistant_answered"
+	case state == "changes_requested":
+		kind = "request.assistant_changes_requested"
+	}
+	subject := map[RequestKind]string{KindApprovePlan: "the plan", KindApproveReport: "the report", KindApproveSection: "the section",
+		KindConfirmRepos: "the repositories", KindAcceptEpic: "the finish", KindAcceptFix: "the finish"}[req.Kind]
+	if subject == "" {
+		subject = "the request"
+	}
+	return s.notify(ctx, tx, NotifyInput{Kind: kind, ItemKey: itemKey, RequestID: req.ID,
+		Args: map[string]string{"client": who.ClientName, "KEY": itemKey, "subject": subject, "comment": comment}})
 }
 
 func (s *Store) rootItemID(ctx context.Context, tx *sql.Tx, itemID string) (string, error) {
