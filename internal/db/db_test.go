@@ -238,6 +238,12 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0038_assistant_grants.sql likewise uses plain CREATE TABLE.
+	for _, tbl := range []string{"oauth_codes", "assistant_tokens", "assistant_grants", "assistant_clients"} {
+		if _, err := raw.Exec(`DROP TABLE ` + tbl); err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw.Close()
 
 	d, err = db.Open(ctx, path)
