@@ -39,8 +39,8 @@ export function PermissionList({
             className="cursor-pointer items-start gap-3 border-t border-border py-2 text-[13px] leading-normal font-normal first-of-type:border-t-0 max-md:min-h-11 max-md:py-3"
           >
             <Checkbox
-              // Read is locked on, not unavailable: it keeps the full-strength tick the design shows.
-              className={s === "read" ? "mt-px disabled:opacity-100" : "mt-px"}
+              // The design never dims the ticks: Read is locked on and a pending decision is shown on the buttons.
+              className="mt-px disabled:opacity-100"
               checked={value[s]}
               disabled={disabled || s === "read"}
               onCheckedChange={(on) => onChange({ ...value, [s]: on === true })}
