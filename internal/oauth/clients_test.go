@@ -64,7 +64,7 @@ func TestRegisterClientRedirectRules(t *testing.T) {
 func TestRegisterClientCleansTheName(t *testing.T) {
 	s, _, _ := newStore(t)
 	uri := []string{"https://example.com/cb"}
-	c, _ := s.RegisterClient(bg, "  Muse\x00\n Code‮  ", uri)
+	c, _ := s.RegisterClient(bg, "  Muse\x00\n Code\u202e  ", uri)
 	if c.Name != "Muse Code" {
 		t.Errorf("name = %q, want control characters dropped and spaces trimmed", c.Name)
 	}
