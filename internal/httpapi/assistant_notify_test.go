@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
 type noticeRow struct {
@@ -69,4 +71,71 @@ func TestRequestsResolvedOnTheBoardRaiseNoAssistantNotification(t *testing.T) {
 			t.Errorf("a board action raised %q / %q", n.Title, n.Body)
 		}
 	}
+}
+
+// Approving the repositories raises "Approved by" with the user's quoted words, so an assistant has
+// to bring those words, as approve does; without them nothing is confirmed and no notice goes out.
+func TestAssistantConfirmingReposNeedsTheUsersWordsAndQuotesThem(t *testing.T) {
+	withOwnIPs(t, "192.168.1.20")
+	e, seed := newConfirmServerWith(t, behindTheTunnel)
+	_, tok := grantWith(t, e.env, "read", "control")
+	args := map[string]any{"op": "confirm_repos", "id": seed.RequestID, "repos": []string{seed.RepoA}, "repos_version": 0}
+
+	if out := callTool(t, e.env, tok, "swarm_requests", args); !out.IsError {
+		t.Fatalf("confirm_repos without the user's words = %+v, want an error", out)
+	}
+	if rows := noticesOf(t, e); len(rows) != 0 {
+		t.Fatalf("a refused confirm raised %+v", rows)
+	}
+
+	args["comment"] = "The user said: web only."
+	if out := callTool(t, e.env, tok, "swarm_requests", args); out.IsError {
+		t.Fatalf("confirm_repos with the user's words = %+v", out)
+	}
+	want := fmt.Sprintf("%s: muse approved the repositories: “The user said: web only.”", itemKeyOf(t, e, seed.RequestID))
+	if got := noticesOf(t, e); !hasNotice(got, "Approved by muse", want) {
+		t.Errorf("no notification %q among %+v", want, got)
+	}
+}
+
+// Closing a spike raises "Closed by" naming the assistant.
+func TestAssistantClosingASpikeRaisesAClosedByNotification(t *testing.T) {
+	withOwnIPs(t, "192.168.1.20")
+	e, _ := newRuntimeServerWith(t, behindTheTunnel)
+	_, a, _, err := e.RT.StartSpike(bg, runtime.SpikeInput{Name: "Nothing", Intent: "feature", Kind: runtime.Fake, Model: "fake-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ses, err := e.RT.LatestSession(bg, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range []runtime.CheckpointInput{{Kind: runtime.Accepted, Summary: "starting"},
+		{Kind: runtime.CompletedCkp, Summary: "nothing to build", Resolution: "no_change"}} {
+		if _, err := e.RT.WriteCheckpoint(bg, ses.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var reqID string
+	if err := e.s.DB.QueryRowContext(bg, `SELECT id FROM requests WHERE kind = 'close_spike' AND state = 'open'`).Scan(&reqID); err != nil {
+		t.Fatal(err)
+	}
+	_, tok := grantWith(t, e.env, "read", "approve")
+	if out := callTool(t, e.env, tok, "swarm_requests", map[string]any{"op": "close_spike", "id": reqID}); out.IsError {
+		t.Fatalf("close_spike = %+v", out)
+	}
+	want := fmt.Sprintf("%s: muse closed the spike.", itemKeyOf(t, e, reqID))
+	if got := noticesOf(t, e); !hasNotice(got, "Closed by muse", want) {
+		t.Errorf("no notification %q among %+v", want, got)
+	}
+}
+
+// itemKeyOf is the key of the item a request belongs to.
+func itemKeyOf(t *testing.T, e *runtimeEnv, requestID string) string {
+	t.Helper()
+	var key string
+	if err := e.s.DB.QueryRowContext(bg, `SELECT i.key FROM requests r JOIN items i ON i.id = r.item_id WHERE r.id = ?`, requestID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	return key
 }

@@ -2,11 +2,9 @@
 package items
 
 import (
-	"context"
 	"fmt"
 	"time"
 
-	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
 )
 
@@ -61,14 +59,6 @@ type Actor struct {
 
 func User(via string) Actor { return Actor{Kind: ActorUser, Via: via} }
 
-// UserFrom is User(via), or the assistant when ctx carries one: work the daemon
-// does for an assistant's call (a spike, a promote before a start) is the assistant's, not the board's.
-func UserFrom(ctx context.Context, via string) Actor {
-	if _, ok := attribution.From(ctx); ok {
-		return User(attribution.Via)
-	}
-	return User(via)
-}
 func Daemon() Actor { return Actor{Kind: ActorDaemon} }
 func Orchestrator(agentID, rootID string) Actor {
 	return Actor{Kind: ActorAgent, AgentID: agentID, Role: "orchestrator", RootID: rootID}

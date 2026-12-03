@@ -260,8 +260,8 @@ func TestItemGetStaysUnderTheCapAndSaysWhenItCutAnything(t *testing.T) {
 	if len(out.Text) > 64<<10+1024 { // the cap plus its own note
 		t.Errorf("item detail is %d bytes, want about 64 KB at most", len(out.Text))
 	}
-	if out.Meta["truncated"] != true || !strings.Contains(out.Text, "Cut short") {
-		t.Errorf("a 400-child item came back with truncated=%v and no note", out.Meta["truncated"])
+	if note, _ := out.Meta["note"].(string); out.Meta["truncated"] != true || note == "" {
+		t.Errorf("a 400-child item came back with truncated=%v and note %q, want truncated and a note", out.Meta["truncated"], note)
 	}
 	if !strings.Contains(out.Text, "Child 000") {
 		t.Errorf("the cut kept none of the children")

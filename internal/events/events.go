@@ -134,8 +134,8 @@ func (s *Store) After(ctx context.Context, after int64, limit int) ([]Event, err
 	return out, rows.Err()
 }
 
-// ForItem is the newest events that concern one item, newest first: its changes,
-// its resolved requests, and agent controls an assistant made on its root.
+// ForItem is the newest events that concern one item, newest first: its changes and
+// resolved-by closes, its resolved requests, and agent controls an assistant made on its root.
 // Agent events without an assistant are skipped, since they fire constantly.
 // ponytail: scans the retained events (7 days) with json_extract; add an item_key column if this gets slow.
 func (s *Store) ForItem(ctx context.Context, key string, limit int) ([]Event, error) {
@@ -143,7 +143,8 @@ func (s *Store) ForItem(ctx context.Context, key string, limit int) ([]Event, er
 		(type = ?1 AND json_extract(payload_json, '$.key') = ?4)
 		OR (type = ?2 AND json_extract(payload_json, '$.item_key') = ?4)
 		OR (type = ?3 AND json_extract(payload_json, '$.root_key') = ?4 AND json_extract(payload_json, '$.via') IS NOT NULL)
-		ORDER BY seq DESC LIMIT ?5`, ItemChanged, RequestResolved, AgentChanged, key, limit)
+		OR (type = ?6 AND json_extract(payload_json, '$.key') = ?4)
+		ORDER BY seq DESC LIMIT ?5`, ItemChanged, RequestResolved, AgentChanged, key, limit, ItemResolved)
 	if err != nil {
 		return nil, err
 	}

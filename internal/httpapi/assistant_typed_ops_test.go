@@ -58,7 +58,7 @@ func TestRequestsToolOpsAreRefusedWithoutTheirOwnScope(t *testing.T) {
 		{"approve needs approve", controlOnly, map[string]any{"op": "approve", "id": seed.ApprovalID, "comment": "The user said: go ahead.", "section_sha256": seed.SectionHash}, "approve", seed.ApprovalID},
 		{"request changes needs approve", controlOnly, map[string]any{"op": "request_changes", "id": seed.ApprovalID, "comment": "The user said: no."}, "approve", seed.ApprovalID},
 		{"close spike needs approve", controlOnly, map[string]any{"op": "close_spike", "id": seed.ApprovalID}, "approve", seed.ApprovalID},
-		{"confirm repos needs control", writeOnly, map[string]any{"op": "confirm_repos", "id": seed.ApprovalID, "repos": []string{}}, "control", seed.ApprovalID},
+		{"confirm repos needs control", writeOnly, map[string]any{"op": "confirm_repos", "id": seed.ApprovalID, "repos": []string{}, "comment": "The user said: those repos."}, "control", seed.ApprovalID},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

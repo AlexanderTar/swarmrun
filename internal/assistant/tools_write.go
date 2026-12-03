@@ -114,12 +114,15 @@ type ItemUpdateIn struct {
 
 func (d *Dispatcher) itemUpdate(p Principal) mcp.ToolHandlerFor[ItemUpdateIn, ItemOut] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in ItemUpdateIn) (*mcp.CallToolResult, ItemOut, error) {
-		patch := map[string]any{"revision": in.Revision}
-		for k, v := range map[string]any{"title": in.Title, "brief": in.Brief, "acceptance": in.Acceptance, "status": in.Status, "priority": in.Priority} {
-			if !isNilPtr(v) {
-				patch[k] = v
-			}
-		}
+		// only the fields the assistant set are sent; a pointer to "" or 0 still counts as set
+		patch := struct {
+			Revision   int       `json:"revision"`
+			Title      *string   `json:"title,omitempty"`
+			Brief      *string   `json:"brief,omitempty"`
+			Acceptance *[]string `json:"acceptance,omitempty"`
+			Status     *string   `json:"status,omitempty"`
+			Priority   *int      `json:"priority,omitempty"`
+		}{in.Revision, in.Title, in.Brief, in.Acceptance, in.Status, in.Priority}
 		body, err := d.send(ctx, p, http.MethodPatch, "/api/items/"+url.PathEscape(in.Key), patch)
 		if err != nil {
 			return nil, ItemOut{}, err
@@ -127,18 +130,6 @@ func (d *Dispatcher) itemUpdate(p Principal) mcp.ToolHandlerFor[ItemUpdateIn, It
 		out, err := itemOut(body)
 		return nil, out, err
 	}
-}
-
-func isNilPtr(v any) bool {
-	switch v := v.(type) {
-	case *string:
-		return v == nil
-	case *[]string:
-		return v == nil
-	case *int:
-		return v == nil
-	}
-	return v == nil
 }
 
 // ItemStartIn is swarm_item_start's arguments.

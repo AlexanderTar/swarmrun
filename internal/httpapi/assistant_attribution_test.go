@@ -224,3 +224,26 @@ func TestSpikeCreationAndOrchestratorStartsByAnAssistantAreAttributed(t *testing
 	}
 	wantAttributed(t, "promote item.changed", lastEvent(t, e, "item.changed", "key", key), gid, "muse")
 }
+
+// Closing an item as resolved by another is an assistant action too, and it shows in the item's activity.
+func TestItemDetailActivityShowsAnAssistantsResolvedByClose(t *testing.T) {
+	e := assistantRuntimeEnv(t)
+	_, tok := grantWith(t, e.env, "read", "write", "approve")
+	bug := callTool(t, e.env, tok, "swarm_item_create", map[string]any{"type": "bug", "title": "Broken"}).Meta["key"].(string)
+	fix := callTool(t, e.env, tok, "swarm_item_create", map[string]any{"type": "chore", "title": "Fix"}).Meta["key"].(string)
+	if _, err := e.s.DB.ExecContext(bg, `UPDATE items SET status = 'done' WHERE key = ?`, fix); err != nil {
+		t.Fatal(err)
+	}
+	out, status, body := apiCall(t, e.env, tok, "PATCH", "/api/items/"+bug, map[string]any{
+		"body": map[string]any{"status": "done", "resolved_by": fix, "revision": itemByKey(t, e, bug).Revision}})
+	if out.IsError || status != 200 {
+		t.Fatalf("resolve = %d %s (%+v)", status, body, out)
+	}
+	_, detailBody := e.api("GET", "/api/items/"+bug, nil)
+	for _, r := range decode[struct{ Activity []activityRow }](t, detailBody).Activity {
+		if r.Kind == "item.resolved" && r.Via == "assistant" && r.ClientName == "muse" {
+			return
+		}
+	}
+	t.Errorf("activity lacks the assistant's item.resolved row: %s", detailBody)
+}
