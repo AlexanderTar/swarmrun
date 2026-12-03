@@ -84,13 +84,16 @@ func NormalizeScopes(in []string) ([]string, error) {
 	}), nil
 }
 
-func newToken(kind TokenKind) (token, hash string, err error) {
+func newToken(kind TokenKind) (token, hash string, err error) { return newSecret(tokenPrefix[kind]) }
+
+// newSecret is prefix plus 32 random bytes, and the hash that is stored of it.
+func newSecret(prefix string) (secret, hash string, err error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", "", err
 	}
-	token = tokenPrefix[kind] + base64.RawURLEncoding.EncodeToString(buf)
-	return token, hashToken(token), nil
+	secret = prefix + base64.RawURLEncoding.EncodeToString(buf)
+	return secret, hashToken(secret), nil
 }
 
 func hashToken(token string) string {

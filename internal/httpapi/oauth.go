@@ -23,6 +23,9 @@ func (s *Server) oauthRoutes() []route {
 		{"GET", "/.well-known/oauth-protected-resource" + mcpPath, authOAuth, s.protectedResource},
 		{"GET", "/.well-known/oauth-authorization-server", authOAuth, s.authServerMetadata},
 		{"POST", "/oauth/register", authOAuth, s.registerClient},
+		{"GET", "/oauth/authorize", authOAuth, s.authorizePage},
+		{"GET", "/oauth/authorize/info", authOAuth, s.authorizeInfo},
+		{"POST", "/oauth/authorize/decision", authOAuth, s.authorizeDecision},
 	}
 }
 
