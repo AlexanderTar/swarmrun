@@ -189,12 +189,12 @@ func TestRevokeGrantKillsEveryTokenOfIt(t *testing.T) {
 }
 
 func TestRevokeAllRevokesEveryGrant(t *testing.T) {
-	s, _, _ := newStore(t)
+	s, clk, d := newStore(t)
 	ctx := context.Background()
 	g := mustGrant(t, s)
 	a, _, _ := s.IssueToken(ctx, g.ID, KindAccess, time.Hour)
 	_, pat, _ := s.CreatePAT(ctx, "ci", nil, 0)
-	if err := s.RevokeAll(ctx); err != nil {
+	if err := RevokeAll(ctx, d, clk.now()); err != nil {
 		t.Fatal(err)
 	}
 	for _, tok := range []string{a, pat} {

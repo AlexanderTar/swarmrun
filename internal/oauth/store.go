@@ -257,11 +257,6 @@ func (s *Store) RevokeGrant(ctx context.Context, id string) (bool, error) {
 	return n > 0, nil
 }
 
-// RevokeAll ends every grant (password change, logout-all).
-func (s *Store) RevokeAll(ctx context.Context) error {
-	return RevokeAll(ctx, s.db, s.now())
-}
-
 // RevokeAll revokes every live grant through any executor, so a caller can do it inside its own transaction.
 func RevokeAll(ctx context.Context, x interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)

@@ -65,7 +65,9 @@ func TestMigration0038AllowsAssistantRespondedViaAndKeepsRequests(t *testing.T) 
 			t.Fatalf("existing responded_via %q refused after 0038: %v", v, err)
 		}
 	}
-	if _, err := raw.Exec(insertVia, "bogus"); err == nil {
+	// a fresh id, so only the CHECK on responded_via can refuse this row
+	if _, err := raw.Exec(`INSERT INTO requests (id, kind, item_id, prompt, state, responded_via, created_at)
+		VALUES ('req_bogus', 'approve_plan', 'itm_1', 'p', 'approved', 'bogus', 0)`); err == nil {
 		t.Fatal("an unrelated responded_via value must still be refused")
 	}
 	var open int

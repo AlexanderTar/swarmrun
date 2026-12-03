@@ -121,11 +121,15 @@ func TestAuthTokensListShowsEachGrant(t *testing.T) {
 }
 
 func TestAuthTokensRevoke(t *testing.T) {
-	srv, got, home := stubDaemon(t, map[string]string{"DELETE /api/auth/grants/gnt_1": ``})
+	srv, got, home := stubDaemon(t, map[string]string{"DELETE /api/auth/grants/gnt_1": ``, "DELETE /api/auth/grants/a/b": ``})
 	defer srv.Close()
 	code, out, errOut := runTokens(t, srv.URL, home, "revoke", "gnt_1")
 	if code != 0 || (*got)[0].method != "DELETE" || (*got)[0].path != "/api/auth/grants/gnt_1" || !strings.Contains(out, "gnt_1") {
 		t.Fatalf("exit %d out %q err %q req %+v", code, out, errOut, *got)
+	}
+	// an id is one path segment: a "/" in it must not reach another route
+	if code, _, errOut = runTokens(t, srv.URL, home, "revoke", "a/b"); code != 0 || (*got)[1].path != "/api/auth/grants/a%2Fb" {
+		t.Fatalf("id with a slash: exit %d err %q, requested %q", code, errOut, (*got)[1].path)
 	}
 	code, _, errOut = runTokens(t, srv.URL, home, "revoke", "gnt_9")
 	if code != 1 || !strings.Contains(errOut, "Unknown API route.") {

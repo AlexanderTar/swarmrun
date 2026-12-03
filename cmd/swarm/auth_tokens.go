@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -138,7 +139,7 @@ func tokensRevoke(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, "usage: swarm auth tokens revoke <id>\n")
 		return 2
 	}
-	if err := c.do("DELETE", "/api/auth/grants/"+rest[0], nil, nil); err != nil {
+	if err := c.do("DELETE", "/api/auth/grants/"+url.PathEscape(rest[0]), nil, nil); err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintf(stdout, "Revoked %s.\n", rest[0])
