@@ -13,7 +13,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/webauth"
 )
 
-const authUsage = "usage: swarm auth set|status|logout-all\n"
+const authUsage = "usage: swarm auth set|status|logout-all|tokens\n"
 
 // cmdAuth manages the web login for lan and tunnel callers. It talks to the
 // daemon, which owns the database.
@@ -29,6 +29,8 @@ func cmdAuth(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return authStatus(args[1:], stdout, stderr)
 	case "logout-all":
 		return authLogoutAll(args[1:], stdout, stderr)
+	case "tokens":
+		return authTokens(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, authUsage)
 	return 2

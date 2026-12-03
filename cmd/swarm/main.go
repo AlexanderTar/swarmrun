@@ -46,6 +46,7 @@ Commands:
   confirm-repos REQ PATH... [--comment TEXT]
   request-changes REQ COMMENT
   auth set|status|logout-all       the email and password for remote (lan, tunnel) access
+  auth tokens create|list|revoke   personal access tokens and connected assistants
   tunnel enable [--url wss://RELAY] | disable | status   reach the board through the relay (needs swarm auth set)
   lan enable | disable | status   serve the board on the local network as swarm.local (needs swarm auth set)
   usage [--refresh]

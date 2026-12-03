@@ -26,6 +26,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/kb"
 	"github.com/AlexanderTar/swarmrun/internal/mcpserver"
 	"github.com/AlexanderTar/swarmrun/internal/notify"
+	"github.com/AlexanderTar/swarmrun/internal/oauth"
 	"github.com/AlexanderTar/swarmrun/internal/repos"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
@@ -59,6 +60,8 @@ type Deps struct {
 	// Auth is the web login and its cookie sessions; nil means a store over DB.
 	// HasCredentials defaults to Auth.HasCredentials.
 	Auth *webauth.Store
+	// Grants holds the assistant grants and tokens; nil means a store over DB.
+	Grants *oauth.Store
 	// HasCredentials reports whether a web login exists. Until it does, lan and
 	// tunnel callers get the "run swarm auth set" 503. Nil counts as false.
 	HasCredentials func(context.Context) bool
@@ -153,6 +156,9 @@ func New(d Deps) *Server {
 	if d.Auth == nil && d.DB != nil {
 		d.Auth = webauth.New(d.DB, time.Now)
 	}
+	if d.Grants == nil && d.DB != nil {
+		d.Grants = oauth.New(d.DB, time.Now)
+	}
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
@@ -161,7 +167,7 @@ func New(d Deps) *Server {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
-		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
 	for _, rt := range s.routes {
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
 	}
