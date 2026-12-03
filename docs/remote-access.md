@@ -1,7 +1,9 @@
 # Remote access to Swarm
 
 Reach the Swarm board from a phone anywhere through a personal Railway
-relay, from the LAN through `swarm.local`, or locally as today.
+relay, from the LAN through `swarm.local`, or locally as today. Hosted
+assistants and other MCP clients can use the board
+through the same relay; see "Connect an assistant".
 
 ## Deployment record (TASK-873)
 
@@ -75,7 +77,51 @@ login answers 429 with `Retry-After`.
 LAN: open `http://swarm.local:7777` (plain HTTP) from a device on the
 same network while `swarm lan enable` is on.
 
-Personal access tokens for assistants and scripts that can't sign in (run on this Mac; the token is printed once, expires in 90 days unless `--expires` says otherwise, at most 1 year):
+## Connect an assistant
+
+With the tunnel on and a login set (`swarm auth set`), the daemon serves a
+remote MCP endpoint at `https://<domain>/assistant/mcp`. It is a different
+endpoint from `/mcp`, which is the stdio shim's local-only route for the
+agents Swarm starts and answers 404 off the Mac.
+
+1. In the assistant's connector settings, add a remote MCP server with the
+   URL `https://<domain>/assistant/mcp`. No client ID or secret is needed:
+   the assistant finds the authorization server itself
+   (`/.well-known/oauth-protected-resource/assistant/mcp`,
+   `/.well-known/oauth-authorization-server`) and registers itself
+   (`/oauth/register`, dynamic client registration).
+2. The assistant sends you to `https://<domain>/oauth/authorize`. Sign in
+   with the Swarm email and password if you aren't already, check the
+   assistant's name and where it returns to, tick the permissions and
+   choose Allow. Sign-in uses PKCE (S256 only) and the single-use code is
+   good for 60 seconds.
+3. The assistant now holds an access token (1 hour) and a refresh token (30
+   days). It refreshes by itself; each refresh issues a new refresh token
+   and spends the old one.
+
+Permissions are scopes. `read`, `write` and `control` are ticked by default;
+`approve` and `admin` are not.
+
+| Scope | Lets the assistant |
+|---|---|
+| `read` | see items, agents, requests, artifacts, notifications, usage and settings |
+| `write` | create, edit and move items |
+| `control` | start orchestrators and spikes, pause, resume, cancel and retry agents, answer plain questions |
+| `approve` | approve or send back specs, plans and reports, answer finish questions, close spikes |
+| `admin` | change settings, register repos, read agent terminal panes |
+
+The assistant gets typed tools for everyday work (`swarm_items_list`,
+`swarm_item_create` and others) and `swarm_api` for any other board route its
+scopes allow. Routes that only work on this Mac, `/api/events`, `/api/auth/*`,
+`/oauth/*`, `/.well-known/*` and `/assistant/*` are never open to an
+assistant. Items and their activity record which assistant acted.
+
+### Personal access tokens
+
+For a script or an assistant that can't sign in, make a personal access
+token on this Mac. It is printed once, expires in 90 days unless `--expires`
+says otherwise (at most 1 year), and goes in the `Authorization: Bearer`
+header of `https://<domain>/assistant/mcp`:
 
 ```sh
 swarm auth tokens create --name ci --scopes read,write,control --expires 90d
@@ -83,7 +129,29 @@ swarm auth tokens list      # connected assistants and tokens, last use, expiry
 swarm auth tokens revoke <id>
 ```
 
-`swarm auth set` (a password change) and `swarm auth logout-all` revoke every grant.
+Tokens can only be created on this Mac, not from the phone.
+
+### Revoke an assistant
+
+- On the board: Account menu, Connected assistants. Revoke one assistant, or
+  change what it may do (a narrower scope applies on its very next call).
+- On this Mac: `swarm auth tokens revoke <id>` (ids come from `swarm auth
+  tokens list`).
+- Everything at once: `swarm auth logout-all`, or changing the password with
+  `swarm auth set`, ends every web session and revokes every assistant and
+  token.
+
+A revoked assistant's next call gets 401 and its refresh token stops working.
+It has to be connected again from its own settings.
+
+### When Swarm is offline
+
+If the Mac is asleep or the daemon isn't connected, the relay answers
+`/assistant/*`, `/oauth/*` and `/.well-known/*` with `503`, a
+`Retry-After: 30` header and the body
+`{"error":"offline","message":"Swarm is offline"}`. Every other path gets
+the HTML "Swarm is offline" page. Assistants should retry after the pause;
+their grants are kept.
 
 Teardown:
 
@@ -104,8 +172,9 @@ file a task for a coder, since relay header handling is Go code.
 
 ## Troubleshooting
 
-- `Swarm is offline` page on `/`: the Mac daemon is not connected.
-  Check `swarm tunnel status` on the Mac and reconnect.
+- `Swarm is offline` page on `/` (or the JSON 503 on `/assistant/mcp`): the
+  Mac daemon is not connected. Check `swarm tunnel status` on the Mac and
+  reconnect.
 - `401` on `/_tunnel`: the daemon's `~/.swarm/run/tunnel.secret`
   differs from the service's `RELAY_SECRET`. Re-run the bootstrap
   (it re-syncs the variable) and `swarm tunnel disable && swarm
@@ -115,7 +184,12 @@ file a task for a coder, since relay header handling is Go code.
   settings (Dockerfile `relay/Dockerfile`, `/healthz` check, as the
   bootstrap applies from `relay/railway.json`).
 - Local-only routes (`/api/bootstrap`, `/mcp`, `/hook/*`, `/api/tunnel`,
-  `/api/lan`, …) answer 404 off the Mac by design, as does the daemon
-  Bearer [REDACTED] presented remotely (401).
+  `/api/lan`, …) answer 404 off the Mac by design, and the daemon token is
+  refused when presented remotely. Assistants use `/assistant/mcp` with
+  their own tokens instead.
+- An assistant gets `401` on `/assistant/mcp`: its grant was revoked, its
+  access token expired and it didn't refresh, or the token is not one Swarm
+  issued (the daemon token, an agent token and the board cookie don't work
+  there). Connect it again, or check `swarm auth tokens list`.
 - Until credentials exist (`swarm auth set`), remote callers get 503
   telling them to run `swarm auth set` on the Mac.
