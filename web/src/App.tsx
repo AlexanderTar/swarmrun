@@ -8,6 +8,7 @@ import { DataProvider, useConnection } from "./data/hooks";
 import { useAgents, useBoardItems, useRequests } from "./data/queries";
 import { needsYou } from "./logic/inbox";
 import { isFilterActive, outsideView } from "./logic/tree";
+import { Authorize } from "./panels/Authorize";
 import { Details } from "./panels/Details";
 import { Login } from "./panels/Login";
 import { NeedsYou } from "./panels/NeedsYou";
@@ -181,7 +182,7 @@ export function App() {
   );
 }
 
-export default function Root() {
+function BoardRoot() {
   const [auth, setAuth] = useState<"loading" | "login" | "ready">("loading");
   const [who, setWho] = useState<{ remote: boolean; email?: string }>({ remote: false });
   const api = useMemo(() => createApi({ onUnauthenticated: () => setAuth("login") }), []);
@@ -211,5 +212,22 @@ export default function Root() {
         </ToastProvider>
       </DataProvider>
     </SessionProvider>
+  );
+}
+
+export default function Root() {
+  if (window.location.pathname === "/oauth/authorize") return <AuthorizePage />;
+  return <BoardRoot />;
+}
+
+// The assistant sign-in screen has its own session handling: it never loads the board.
+function AuthorizePage() {
+  const api = useMemo(() => createApi(), []);
+  return (
+    <Authorize
+      api={api}
+      search={window.location.search}
+      navigate={(url) => window.location.assign(url)}
+    />
   );
 }

@@ -433,3 +433,69 @@ export const T = {
     joinParts(["Advice", advisor, duration, tokens, cost]),
   advisorTotals: (tokens: string, cost: string) => joinParts(["Advisor", `${tokens} tokens`, cost]),
 };
+
+/** The assistant sign-in and consent screens (/oauth/authorize). */
+export const A = {
+  loading: "Loading…",
+  signInTail: " wants to connect to Swarm. Sign in to continue.",
+  ranOutTitle: "Your sign-in ran out",
+  ranOutBody: (client: string) =>
+    `Sign in again to finish connecting ${client}. The permissions you picked are kept.`,
+  connectTitle: (client: string) => `Connect ${client} to Swarm`,
+  connectBody: (client: string) =>
+    `${client} will work on your board as an assistant. Everything it does is labelled with its name.`,
+  returnTo: "After you choose, you go back to",
+  hostThisComputer: "(an app on this computer)",
+  hostYourDevice: "(an app on your device)",
+  canDo: (client: string) => `What ${client} can do`,
+  footnote: (client: string) =>
+    `With Write and Control, ${client} can create and start work from what it reads. Nothing is merged without your answer unless you tick Approve.`,
+  noneTicked: "Tick at least one permission to connect.",
+  signedInAs: (email: string) => `Signed in as ${email}`,
+  deny: "Deny",
+  allow: "Allow",
+  connecting: "Connecting…",
+  couldntConnect: (client: string) => `Couldn't connect ${client}`,
+  offline: "Swarm is offline. Try again when your Mac is back.",
+  unusableTitle: "This link can't be used",
+  badRedirectBody:
+    "It would send you to an address the assistant didn't register, so Swarm stopped it. Nothing was connected.",
+  badRedirectHint:
+    "Start connecting again from the assistant. If this keeps happening, remove Swarm from it and add it again.",
+  badClientBody:
+    "Swarm doesn't recognise the assistant that sent you here, or the link is out of date. Nothing was connected.",
+  badClientHint: "Start connecting again from the assistant.",
+  openBoard: "Open the board",
+  deniedTitle: (client: string) => `${client} wasn't connected`,
+  deniedBody: (client: string) => `${client} can't use your board. You can close this page.`,
+  connectedTitle: (client: string) => `${client} is connected`,
+  connectedBody: (client: string) => `You can return to ${client}.`,
+  connectedHint:
+    "To change what it can do or revoke it, open the board, then Account menu → Connected assistants.",
+  backTo: (client: string) => `Back to ${client}`,
+  scopes: {
+    read: {
+      name: "Read",
+      line: "See items, agents, requests, artifacts, notifications and settings.",
+    },
+    write: {
+      name: "Write",
+      line: "Create, edit and move items, and change their dependencies. It can't start work.",
+    },
+    control: {
+      name: "Control",
+      line: "Start work and spikes, pause, resume or cancel agents, and answer their questions.",
+    },
+    approve: {
+      name: "Approve",
+      line: "Approve or send back specs, plans and reports, choose how finished work is merged, and close spikes.",
+      warning:
+        "Leave this off unless you trust everything it reads. A misleading email could get work approved or merged.",
+    },
+    admin: {
+      name: "Admin",
+      line: "Change settings and agent instructions, add repos, and read what agents print in their terminals.",
+      warning: "Terminal output can include passwords and keys. Leave this off unless you need it.",
+    },
+  },
+} as const;
