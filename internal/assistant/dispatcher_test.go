@@ -21,6 +21,8 @@ func (f fakeRoutes) Resolve(_ context.Context, method, path string, _ []byte) (R
 	return Resolution{}, ErrUnknownRoute
 }
 
+func (fakeRoutes) List() []RouteInfo { return nil }
+
 // recorder is a handler that remembers the one request it served.
 type recorder struct {
 	calls int
@@ -148,6 +150,8 @@ type refusingRoutes struct{ err error }
 func (r refusingRoutes) Resolve(context.Context, string, string, []byte) (Resolution, error) {
 	return Resolution{}, r.err
 }
+
+func (refusingRoutes) List() []RouteInfo { return nil }
 
 func TestNeverIsHeldByNoOne(t *testing.T) {
 	p := Principal{Scopes: []Scope{Read, Never}}

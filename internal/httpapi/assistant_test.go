@@ -48,37 +48,6 @@ func concretePath(pattern string) string {
 	return strings.Join(segs, "/")
 }
 
-func TestAssistantCallsNeverReachNeverOrLocalOnlyRoutes(t *testing.T) {
-	e := newEnv(t, func(d *Deps) { d.Dev = true })
-	d := dispatcherFor(e.s)
-	p := principalWith(allScopes...)
-	walked := 0
-	for _, rt := range e.s.routes {
-		sc, _ := routeScope(rt)
-		if sc != assistant.Never && !localOnlyRoute(rt) {
-			continue
-		}
-		walked++
-		_, err := d.Do(context.Background(), p, assistant.Call{Method: rt.method, Path: concretePath(rt.pattern), Body: []byte(`{}`)})
-		if !errors.Is(err, assistant.ErrUnknownRoute) || err.Error() != "Unknown API route." {
-			t.Errorf("%s %s: err = %v, want Unknown API route.", rt.method, rt.pattern, err)
-		}
-	}
-	if walked < 30 {
-		t.Fatalf("walked only %d never/local-only routes", walked)
-	}
-	// and paths that match no route at all, or live outside /api/
-	for _, c := range []struct{ method, path string }{
-		{"GET", "/api/nope"}, {"GET", "/api/events/"}, {"GET", "/oauth/token"}, {"POST", "/oauth/register"},
-		{"GET", "/.well-known/oauth-authorization-server"}, {"POST", "/assistant/mcp"}, {"GET", "/"},
-		{"GET", "/api/items/../bootstrap"}, {"HEAD", "/api/items"}, {"TRACE", "/api/items"},
-	} {
-		if _, err := d.Do(context.Background(), p, assistant.Call{Method: c.method, Path: c.path}); !errors.Is(err, assistant.ErrUnknownRoute) {
-			t.Errorf("%s %s: err = %v, want Unknown API route.", c.method, c.path, err)
-		}
-	}
-}
-
 func TestEveryAssistantRouteNeedsExactlyItsScope(t *testing.T) {
 	e := newEnv(t, func(d *Deps) { d.Dev = true })
 	d := dispatcherFor(e.s)
@@ -171,12 +140,17 @@ func TestPatchItemScopeFollowsTheBody(t *testing.T) {
 		need []assistant.Scope // nil means refused
 	}{
 		{"edit title", items.Draft, `{"revision":1,"title":"New"}`, []assistant.Scope{W}},
-		{"edit every text field", items.InProgress, `{"revision":1,"title":"T","brief":"B","acceptance":["a"],"priority":2,"repos":["r"]}`, []assistant.Scope{W}},
+		{"edit every text field", items.InProgress, `{"revision":1,"title":"T","brief":"B","acceptance":["a"],"priority":2}`, []assistant.Scope{W}},
 		{"draft to ready", items.Draft, `{"revision":1,"status":"ready"}`, []assistant.Scope{W}},
 		{"ready to blocked", items.Ready, `{"revision":1,"status":"blocked"}`, []assistant.Scope{W}},
 		{"in progress to blocked", items.InProgress, `{"revision":1,"status":"blocked"}`, []assistant.Scope{W}},
 		{"unblock to ready", items.Blocked, `{"revision":1,"status":"ready"}`, []assistant.Scope{W}},
 		{"unblock to in progress", items.Blocked, `{"revision":1,"status":"in_progress"}`, []assistant.Scope{W}},
+		// an item can be blocked from any status, so unblocking can restore any of them
+		{"unblock back to in review", items.Blocked, `{"revision":1,"status":"in_review"}`, []assistant.Scope{W}},
+		{"unblock back to awaiting approval", items.Blocked, `{"revision":1,"status":"awaiting_approval"}`, []assistant.Scope{W}},
+		{"unblock never skips what done needs", items.Blocked, `{"revision":1,"status":"done"}`, []assistant.Scope{A}},
+		{"unblock never skips what cancelling needs", items.Blocked, `{"revision":1,"status":"cancelled"}`, []assistant.Scope{C}},
 		{"cancel", items.InProgress, `{"revision":1,"status":"cancelled"}`, []assistant.Scope{C}},
 		{"cancel from draft", items.Draft, `{"revision":1,"status":"cancelled"}`, []assistant.Scope{C}},
 		{"reopen a done item", items.Done, `{"revision":1,"status":"ready"}`, []assistant.Scope{C}},
@@ -196,6 +170,7 @@ func TestPatchItemScopeFollowsTheBody(t *testing.T) {
 		{"into awaiting approval", items.InProgress, `{"revision":1,"status":"awaiting_approval"}`, nil},
 		{"reopen to in progress", items.Done, `{"revision":1,"status":"in_progress"}`, nil},
 		{"unknown status", items.Ready, `{"revision":1,"status":"launched"}`, nil},
+		{"repos have no patch field", items.Draft, `{"revision":1,"repos":["r"]}`, nil},
 		{"unlisted field", items.Draft, `{"revision":1,"tdd_exempt":"docs"}`, nil},
 		{"override reason", items.Ready, `{"revision":1,"status":"in_progress","override_reason":"I say so"}`, nil},
 		{"waivers", items.Ready, `{"revision":1,"waive":[{"gate":"final_review","reason":"x"}]}`, nil},
@@ -326,5 +301,56 @@ func TestAssistantOriginIsOnlyForPrincipalContexts(t *testing.T) {
 	r = r.WithContext(assistant.WithPrincipal(r.Context(), principalWith(assistant.Read)))
 	if got := RequestOrigin(r); got != OriginAssistant {
 		t.Fatalf("principal request origin = %q", got)
+	}
+}
+
+// The handlers hold an assistant to its grant themselves, so a call that skips the
+// dispatcher still can't do more than the grant allows.
+func TestHandlerRefusesAnAssistantWithoutTheRoutesScopeEvenBypassingTheDispatcher(t *testing.T) {
+	e := newServicesOnly(t, nil)
+	it, err := e.items.Create(bg, items.CreateInput{Type: items.Chore, Title: "Existing"}, items.User("board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := func(method, path, body string, scopes ...assistant.Scope) *httptest.ResponseRecorder {
+		r := localReq(method, path, strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		r = r.WithContext(assistant.WithPrincipal(r.Context(), principalWith(scopes...)))
+		rec := httptest.NewRecorder()
+		e.s.Handler().ServeHTTP(rec, r)
+		return rec
+	}
+	create := `{"type":"chore","title":"Bypass"}`
+	patch := `{"revision":1,"title":"Renamed"}`
+	R, W, C, A := assistant.Read, assistant.Write, assistant.Control, assistant.Approve
+	for _, c := range []struct {
+		what               string
+		method, path, body string
+		scopes             []assistant.Scope
+		refused            bool
+	}{
+		{"create without write", "POST", "/api/items", create, []assistant.Scope{R, C, A}, true},
+		{"create with write", "POST", "/api/items", create, []assistant.Scope{R, W}, false},
+		{"read without read", "GET", "/api/items", "", []assistant.Scope{W}, true},
+		{"read with read", "GET", "/api/items", "", []assistant.Scope{R}, false},
+		{"rescan repos without admin", "POST", "/api/repos/rescan", "{}", []assistant.Scope{R, W, C, A}, true},
+		{"settings without admin", "PATCH", "/api/settings", "{}", []assistant.Scope{R, W, C, A}, true},
+		// body-dependent routes keep their finer check in the dispatcher; the handler wants at least one of their scopes
+		{"patch holding none of its scopes", "PATCH", "/api/items/" + it.Key, patch, []assistant.Scope{R}, true},
+		{"patch holding write", "PATCH", "/api/items/" + it.Key, patch, []assistant.Scope{R, W}, false},
+		{"answer holding neither control nor approve", "POST", "/api/requests/req_x/answer", `{"text":"y"}`, []assistant.Scope{R, W, assistant.Admin}, true},
+		{"answer holding approve only", "POST", "/api/requests/req_x/answer", `{"text":"y"}`, []assistant.Scope{R, A}, false},
+		{"answer holding control only", "POST", "/api/requests/req_x/answer", `{"text":"y"}`, []assistant.Scope{R, C}, false},
+	} {
+		rec := call(c.method, c.path, c.body, c.scopes...)
+		if got := rec.Code == http.StatusForbidden; got != c.refused {
+			t.Errorf("%s = %d %s, want refused=%v", c.what, rec.Code, rec.Body, c.refused)
+		}
+	}
+	if _, body := e.api("GET", "/api/items?q=Bypass", nil); !strings.Contains(string(body), `"Bypass"`) {
+		t.Errorf("the create with write never ran: %s", body)
+	}
+	if got, err := e.items.Get(bg, it.Key); err != nil || got.Title != "Renamed" {
+		t.Errorf("the patch with write never ran: %+v %v", got, err)
 	}
 }

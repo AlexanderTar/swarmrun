@@ -86,12 +86,11 @@ func (s *Store) ExchangeCode(ctx context.Context, code, clientID, redirectURI, v
 	if c.ClientID != clientID || c.RedirectURI != redirectURI || !verifierMatches(c.CodeChallenge, verifier) {
 		return TokenPair{}, ErrInvalidGrant
 	}
-	pair, err := s.issuePair(ctx, c.GrantID)
-	if err != nil {
-		return TokenPair{}, err
-	}
+	// the host is only shown in the connected list, so a failure to store it must
+	// never spend the code without returning the tokens
 	host, _ := RedirectHost(c.RedirectURI)
-	return pair, s.SetRedirectHost(ctx, c.GrantID, host)
+	_ = s.SetRedirectHost(ctx, c.GrantID, host)
+	return s.issuePair(ctx, c.GrantID)
 }
 
 // Refresh rotates a refresh token: the old one is spent and a new pair issued,

@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/oauth"
 )
@@ -321,5 +323,43 @@ func TestDecisionRefusesWhatAuthorizeRefuses(t *testing.T) {
 		if t.Failed() {
 			t.Fatalf("case %q", tc.name)
 		}
+	}
+}
+
+func TestAnAllowWhoseCodeIsNeverExchangedLeavesNoGrantBehind(t *testing.T) {
+	e := tokenSetup(t)
+	pat, _, err := e.s.Grants.CreatePAT(bg, "script", []string{"read"}, 24*time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abandoned := e.code(t, claudeCB, "read") // the sign-in was allowed, but the client never came back with the code
+	exchanged := wantTokens(t, e.exchange(e.code(t, claudeCB, "read", "write")))
+	if !e.authenticates(exchanged.AccessToken) {
+		t.Fatal("setup: the exchanged token doesn't work")
+	}
+	// a sign-in whose code is still good is not swept, however often the list is read
+	pending := e.code(t, claudeCB, "read")
+	if _, err := e.s.Grants.ListGrants(bg); err != nil {
+		t.Fatal(err)
+	}
+	wantTokens(t, e.exchange(pending))
+	*e.now = e.now.Add(oauth.CodeTTL + time.Second)
+	gs, err := e.s.Grants.ListGrants(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []string
+	for _, g := range gs {
+		kinds = append(kinds, g.Kind+":"+g.Name)
+	}
+	if len(gs) != 3 {
+		t.Errorf("grants after the code TTL = %v, want the PAT and the two exchanged sign-ins only", kinds)
+	}
+	if gs, _ := e.s.Grants.ListGrants(bg); !slices.ContainsFunc(gs, func(g oauth.Grant) bool { return g.ID == pat.ID }) {
+		t.Errorf("the PAT was swept: %v", kinds)
+	}
+	// and the abandoned code opens nothing
+	if rec := e.exchange(abandoned); rec.Code != http.StatusBadRequest {
+		t.Errorf("exchanging the abandoned code = %d, want 400", rec.Code)
 	}
 }

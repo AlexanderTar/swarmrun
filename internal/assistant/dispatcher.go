@@ -40,6 +40,8 @@ type Resolution struct {
 // not allow.
 type Resolver interface {
 	Resolve(ctx context.Context, method, path string, body []byte) (Resolution, error)
+	// List is every route an assistant may call under some scope, sorted by path then method.
+	List() []RouteInfo
 }
 
 // Call is one API call: Path is the route path without a query string.
@@ -61,6 +63,8 @@ type Result struct {
 type Dispatcher struct {
 	Routes  Resolver
 	Handler http.Handler
+	// Version is what the MCP server reports as its own.
+	Version string
 }
 
 // ViaAssistant is the via value every dispatched call carries.
