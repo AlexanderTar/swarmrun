@@ -75,12 +75,22 @@ login answers 429 with `Retry-After`.
 LAN: open `http://swarm.local:7777` (plain HTTP) from a device on the
 same network while `swarm lan enable` is on.
 
+Personal access tokens for assistants and scripts that can't sign in (run on this Mac; the token is printed once, expires in 90 days unless `--expires` says otherwise, at most 1 year):
+
+```sh
+swarm auth tokens create --name ci --scopes read,write,control --expires 90d
+swarm auth tokens list      # connected assistants and tokens, last use, expiry
+swarm auth tokens revoke <id>
+```
+
+`swarm auth set` (a password change) and `swarm auth logout-all` revoke every grant.
+
 Teardown:
 
 ```sh
 swarm tunnel disable
 swarm lan disable
-swarm auth logout-all   # revoke every remote session
+swarm auth logout-all   # revoke every remote session and every assistant grant
 ```
 
 ## Which client-IP header Railway sets

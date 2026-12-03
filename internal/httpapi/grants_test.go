@@ -232,3 +232,77 @@ func TestAssistantTokensNeverReachTheAuthRoutes(t *testing.T) {
 		t.Fatal("an assistant token changed the grants")
 	}
 }
+
+// twoGrants makes a personal access token and an OAuth grant's access token, both live.
+func twoGrants(t *testing.T, e *env) (pat, access string) {
+	t.Helper()
+	_, pat = createPAT(t, e, map[string]any{"name": "ci"})
+	if _, err := e.s.DB.Exec(`INSERT INTO assistant_clients(id, name, redirect_uris_json, created_at) VALUES ('cli_1', 'Muse', '[]', 0)`); err != nil {
+		t.Fatal(err)
+	}
+	og, err := e.s.Grants.CreateGrant(bg, "cli_1", "Muse", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	access, _, err = e.s.Grants.IssueToken(bg, og.ID, oauth.KindAccess, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tok := range []string{pat, access} {
+		if _, ok := e.s.Grants.Authenticate(bg, tok); !ok {
+			t.Fatal("a fresh token does not authenticate")
+		}
+	}
+	return pat, access
+}
+
+func TestChangingThePasswordRevokesEveryGrant(t *testing.T) {
+	e, _ := authEnv(t)
+	pat, access := twoGrants(t, e)
+	code, out := e.api("PUT", "/api/auth/credentials", map[string]string{"email": testEmail, "password": "another long password"})
+	if code != 204 {
+		t.Fatalf("set credentials = %d %s", code, out)
+	}
+	for _, tok := range []string{pat, access} {
+		if _, ok := e.s.Grants.Authenticate(bg, tok); ok {
+			t.Fatal("a token survived a password change")
+		}
+	}
+	if n := len(listGrants(t, e)); n != 0 {
+		t.Fatalf("%d grants listed after a password change", n)
+	}
+}
+
+func TestAWeakPasswordRevokesNothing(t *testing.T) {
+	e, _ := authEnv(t)
+	pat, _ := twoGrants(t, e)
+	if code, _ := e.api("PUT", "/api/auth/credentials", map[string]string{"email": testEmail, "password": "short"}); code != 400 {
+		t.Fatalf("weak password = %d, want 400", code)
+	}
+	if _, ok := e.s.Grants.Authenticate(bg, pat); !ok {
+		t.Fatal("a refused password change revoked a grant")
+	}
+}
+
+func TestLogoutAllRevokesEveryGrantButASingleLogoutDoesNot(t *testing.T) {
+	e, _ := authEnv(t)
+	pat, access := twoGrants(t, e)
+
+	cookie := login(t, e, OriginTunnel)
+	rec := serve(e, withCookie(asRemote(OriginTunnel, "POST", "/api/auth/logout", ""), cookie))
+	if rec.Code != 204 {
+		t.Fatalf("logout = %d", rec.Code)
+	}
+	if _, ok := e.s.Grants.Authenticate(bg, pat); !ok {
+		t.Fatal("signing one browser out revoked an assistant")
+	}
+
+	if code, out := e.api("DELETE", "/api/auth/sessions", nil); code != 204 {
+		t.Fatalf("logout-all = %d %s", code, out)
+	}
+	for _, tok := range []string{pat, access} {
+		if _, ok := e.s.Grants.Authenticate(bg, tok); ok {
+			t.Fatal("a token survived logout-all")
+		}
+	}
+}

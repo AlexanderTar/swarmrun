@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
+	"github.com/AlexanderTar/swarmrun/internal/oauth"
 )
 
 const (
@@ -53,7 +55,7 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SetCredentials replaces the login and revokes every session.
+// SetCredentials replaces the login and revokes every session and every assistant grant.
 func (s *Store) SetCredentials(ctx context.Context, email, password string) error {
 	email = normEmail(email)
 	if email == "" {
@@ -77,6 +79,9 @@ func (s *Store) SetCredentials(ctx context.Context, email, password string) erro
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM web_sessions`); err != nil {
+		return err
+	}
+	if err := oauth.RevokeAll(ctx, tx, s.now()); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -156,9 +161,14 @@ func (s *Store) DeleteSession(ctx context.Context, token string) error {
 	return err
 }
 
+// DeleteAllSessions is logout-all: every cookie session ends and every assistant grant is revoked.
 func (s *Store) DeleteAllSessions(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, `DELETE FROM web_sessions`)
-	return err
+	return s.db.Tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM web_sessions`); err != nil {
+			return err
+		}
+		return oauth.RevokeAll(ctx, tx, s.now())
+	})
 }
 
 // SessionCount counts live (unexpired) sessions.
