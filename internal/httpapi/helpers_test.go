@@ -667,7 +667,13 @@ type requestSeed struct {
 // orchestrator (Task 33).
 func newRequestServer(t *testing.T) (*runtimeEnv, requestSeed) {
 	t.Helper()
-	e, base := newRuntimeServer(t)
+	return newRequestServerWith(t, nil)
+}
+
+// newRequestServerWith is newRequestServer with an extra Deps tweak.
+func newRequestServerWith(t *testing.T, extra func(d *Deps)) (*runtimeEnv, requestSeed) {
+	t.Helper()
+	e, base := newRuntimeServerWith(t, extra)
 	ctx := bg
 	agentID := agentIDByName(t, e, base.AgentName)
 	itemID := itemIDByKey(t, e, base.RootKey)

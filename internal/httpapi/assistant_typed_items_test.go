@@ -28,11 +28,14 @@ func mustJSON(t *testing.T, v any) []byte {
 func assistantRuntimeEnv(t *testing.T) *runtimeEnv {
 	t.Helper()
 	withOwnIPs(t, "192.168.1.20")
-	e, _ := newRuntimeServerWith(t, func(d *Deps) {
-		d.Tunnel = &fakeTunnel{st: TunnelStatus{Enabled: true, State: "connected", URL: "wss://r.example", PublicURL: tunnelPublic}}
-		d.HasCredentials = func(context.Context) bool { return true }
-	})
+	e, _ := newRuntimeServerWith(t, behindTheTunnel)
 	return e
+}
+
+// behindTheTunnel gives a server a tunnel and a login, so /assistant/mcp answers.
+func behindTheTunnel(d *Deps) {
+	d.Tunnel = &fakeTunnel{st: TunnelStatus{Enabled: true, State: "connected", URL: "wss://r.example", PublicURL: tunnelPublic}}
+	d.HasCredentials = func(context.Context) bool { return true }
 }
 
 type listedRow struct {

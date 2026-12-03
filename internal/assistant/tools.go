@@ -30,6 +30,7 @@ func (d *Dispatcher) addTypedTools(srv *mcp.Server, p Principal) {
 			"The answer is capped at about 64 KB; when something was left out, truncated is true and note says what." + draftRule,
 	}, d.itemGet(p))
 	d.addWriteTools(srv, p)
+	d.addOpTools(srv, p)
 }
 
 // get runs a GET through the dispatcher and returns the body of a 2xx answer.
