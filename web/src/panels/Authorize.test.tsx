@@ -1,9 +1,18 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import Root from "../App";
 import { createApi } from "../api";
 import { A } from "../copy";
-import { AUTHORIZE_QUERY, CLAUDE, type FakeInfo, fakeOAuth, oauthError } from "../test/oauthFake";
+import {
+  ALLOWED,
+  AUTHORIZE_QUERY,
+  CLAUDE,
+  DENIED,
+  type FakeInfo,
+  fakeOAuth,
+  oauthError,
+} from "../test/oauthFake";
 import { Authorize } from "./Authorize";
 
 function setup(o: Parameters<typeof fakeOAuth>[0] = {}, search = `?${AUTHORIZE_QUERY}`) {
@@ -74,5 +83,170 @@ describe("Root at /oauth/authorize", () => {
     expect(await screen.findByRole("heading", { name: A.connectTitle("Claude") })).toBeVisible();
     await waitFor(() => expect(server.calls("GET", "/oauth/authorize/info")).toHaveLength(1));
     expect(server.state.calls.some((c) => c.path.startsWith("/api/items"))).toBe(false);
+  });
+});
+
+const tick = (name: string) => screen.getByRole("checkbox", { name });
+const decision = (server: ReturnType<typeof fakeOAuth>) =>
+  server.calls("POST", "/oauth/authorize/decision").at(-1)?.body as Record<string, unknown>;
+const offline = () =>
+  new Response(JSON.stringify({ error: "offline", message: "Swarm is offline" }), {
+    status: 503,
+    headers: { "Content-Type": "application/json" },
+  });
+
+describe("Authorize: the consent card", () => {
+  it("starts with Read locked on, Write and Control on, Approve and Admin off, with the warnings showing", async () => {
+    setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    expect(tick(A.scopes.read.name)).toBeChecked();
+    expect(tick(A.scopes.read.name)).toBeDisabled();
+    expect(tick(A.scopes.write.name)).toBeChecked();
+    expect(tick(A.scopes.control.name)).toBeChecked();
+    expect(tick(A.scopes.approve.name)).not.toBeChecked();
+    expect(tick(A.scopes.admin.name)).not.toBeChecked();
+    expect(screen.getByText(A.scopes.approve.warning)).toBeVisible();
+    expect(screen.getByText(A.scopes.admin.warning)).toBeVisible();
+    expect(tick(A.scopes.approve.name)).toHaveAccessibleDescription(
+      expect.stringContaining(A.scopes.approve.warning),
+    );
+  });
+
+  it("says which account is granting, where the user goes back to, and what Write and Control imply", async () => {
+    setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    expect(screen.getByText(A.signedInAs("me@example.com"))).toBeVisible();
+    expect(screen.getByText("claude.ai")).toBeVisible();
+    expect(screen.getByText(A.footnote("Claude"))).toBeVisible();
+  });
+
+  it.each([
+    ["localhost", "this-computer", A.hostThisComputer],
+    ["cursor://", "your-device", A.hostYourDevice],
+  ] as const)("marks a %s return as %s", async (host, note, label) => {
+    setup({ info: { ...CLAUDE, redirect_host: host, redirect_host_note: note } });
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    expect(screen.getByText(host)).toBeVisible();
+    expect(screen.getByText(label)).toBeVisible();
+  });
+
+  it("Allow posts the request, the state and the ticked scopes, Read included", async () => {
+    const { server, navigate } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(tick(A.scopes.approve.name));
+    await user.click(tick(A.scopes.write.name));
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+    expect(decision(server)).toEqual({
+      client_id: "client-1",
+      redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+      response_type: "code",
+      code_challenge: "challenge-abc",
+      code_challenge_method: "S256",
+      resource: "https://board.example/assistant/mcp",
+      state: "state-xyz",
+      allow: true,
+      scopes: ["read", "control", "approve"],
+    });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(ALLOWED);
+  });
+
+  it("Allow with every extra permission off still grants Read", async () => {
+    const { server } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(tick(A.scopes.write.name));
+    await user.click(tick(A.scopes.control.name));
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+    expect(decision(server).scopes).toEqual(["read"]);
+  });
+
+  it("clicking a permission's text ticks it, but Read can't be unticked", async () => {
+    setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByText(A.scopes.admin.line));
+    expect(tick(A.scopes.admin.name)).toBeChecked();
+    await user.click(screen.getByText(A.scopes.read.line));
+    expect(tick(A.scopes.read.name)).toBeChecked();
+  });
+
+  it("Deny posts no scopes, follows the access_denied redirect and says so", async () => {
+    const { server, navigate } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByRole("button", { name: A.deny }));
+    expect(await screen.findByRole("heading", { name: A.deniedTitle("Claude") })).toBeVisible();
+    expect(decision(server)).toMatchObject({ allow: false, scopes: [] });
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(DENIED);
+    await user.click(screen.getByRole("link", { name: A.openBoard }));
+    await user.click(screen.getByRole("button", { name: A.backTo("Claude") }));
+    expect(navigate).toHaveBeenLastCalledWith(DENIED);
+  });
+
+  it("after Allow, 'Back to' repeats the same redirect and the board link stays", async () => {
+    const { navigate } = setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+    expect(screen.getByText(A.connectedBody("Claude"))).toBeVisible();
+    expect(screen.getByRole("link", { name: A.openBoard })).toHaveAttribute("href", "/");
+    await user.click(screen.getByRole("button", { name: A.backTo("Claude") }));
+    expect(navigate).toHaveBeenCalledTimes(2);
+    expect(navigate).toHaveBeenLastCalledWith(ALLOWED);
+  });
+
+  it("disables both buttons and goes nowhere until the daemon answers", async () => {
+    let answer: (r: Response) => void = () => {};
+    const { navigate } = setup({
+      decision: () => new Promise<Response>((r) => (answer = r)),
+    });
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    expect(await screen.findByRole("button", { name: A.connecting })).toBeDisabled();
+    expect(screen.getByRole("button", { name: A.deny })).toBeDisabled();
+    expect(navigate).not.toHaveBeenCalled();
+    answer(new Response(JSON.stringify({ redirect: ALLOWED }), { status: 200 }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+  });
+
+  it("keeps the card and the picks when the Mac is offline, and a retry works", async () => {
+    let up = false;
+    const { server, navigate } = setup({
+      decision: () =>
+        up ? new Response(JSON.stringify({ redirect: ALLOWED }), { status: 200 }) : offline(),
+    });
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(tick(A.scopes.admin.name));
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(A.couldntConnect("Claude"));
+    expect(alert).toHaveTextContent(A.offline);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(tick(A.scopes.admin.name)).toBeChecked();
+    expect(screen.getByRole("button", { name: A.allow })).toBeEnabled();
+    up = true;
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    await screen.findByRole("heading", { name: A.connectedTitle("Claude") });
+    expect(decision(server).scopes).toEqual(["read", "write", "control", "admin"]);
+  });
+
+  it("shows the daemon's own reason when the decision is refused", async () => {
+    setup({
+      decision: () =>
+        new Response(
+          JSON.stringify({ error: "invalid_scope", error_description: "Unknown permission." }),
+          { status: 400 },
+        ),
+    });
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByRole("button", { name: A.allow }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Unknown permission.");
   });
 });

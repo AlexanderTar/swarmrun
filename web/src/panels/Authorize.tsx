@@ -1,85 +1,56 @@
-import { TriangleAlert } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { type AuthorizeInfo, authorizeParams, type createApi, OAuthError } from "../api";
+import { type AuthorizeInfo, authorizeParams, type createApi, errorText, OAuthError } from "../api";
+import { defaultPicks, type Picks, pickedScopes } from "../components/PermissionList";
 import { A } from "../copy";
+import { EndCard, Page } from "./authorizeParts";
+import { Consent } from "./Consent";
 
 type Api = ReturnType<typeof createApi>;
 
 type Screen =
   | { kind: "loading" }
   | { kind: "unusable"; reason: "redirect" | "client" }
-  | { kind: "consent"; info: AuthorizeInfo };
+  | { kind: "consent"; info: AuthorizeInfo; email?: string }
+  | { kind: "done"; client: string; allowed: boolean; redirect: string };
 
-export const Page = ({ children }: { children: ReactNode }) => (
-  <main className="flex min-h-dvh items-center justify-center p-4">{children}</main>
-);
-
-/** A small card for the ends of the flow: link unusable, denied, connected. */
-export function EndCard({
-  icon,
-  title,
-  description,
-  hint,
-  actions,
-}: {
-  icon?: ReactNode;
-  title: string;
-  description: string;
-  hint?: string;
-  actions: ReactNode;
-}) {
-  return (
-    <Page>
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            {icon}
-            <h1>{title}</h1>
-          </CardTitle>
-          <CardDescription>{description}</CardDescription>
-        </CardHeader>
-        {hint && (
-          <CardContent>
-            <p className="text-muted-foreground">{hint}</p>
-          </CardContent>
-        )}
-        <CardFooter className="flex-col-reverse items-stretch gap-2 sm:flex-row sm:items-center sm:justify-end">
-          {actions}
-        </CardFooter>
-      </Card>
-    </Page>
-  );
-}
-
-export const OpenBoard = () => (
-  <Button asChild variant="secondary" className="sm:w-auto">
+const OpenBoard = () => (
+  <Button asChild variant="secondary">
     <a href="/">{A.openBoard}</a>
   </Button>
 );
+
+function decisionError(e: unknown): string {
+  if (e instanceof OAuthError && (e.code === "offline" || e.status === 503)) return A.offline;
+  return errorText(e);
+}
 
 /** /oauth/authorize: an assistant sent the user here to connect to their board. */
 export function Authorize({
   api,
   search,
+  navigate,
 }: {
   api: Api;
   search: string;
   navigate: (url: string) => void;
 }) {
   const [screen, setScreen] = useState<Screen>({ kind: "loading" });
+  const [picks, setPicks] = useState<Picks>(() => defaultPicks([]));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const params = authorizeParams(search);
+
   useEffect(() => {
     let live = true;
-    api.authorizeInfo(authorizeParams(search)).then(
-      (info) => live && setScreen({ kind: "consent", info }),
+    const p = authorizeParams(search);
+    Promise.all([api.authorizeInfo(p), api.session().catch(() => undefined)]).then(
+      ([info, me]) => {
+        if (!live) return;
+        setPicks(defaultPicks(info.scopes));
+        setScreen({ kind: "consent", info, email: me?.email });
+      },
       (e: unknown) =>
         live &&
         setScreen({
@@ -91,6 +62,24 @@ export function Authorize({
       live = false;
     };
   }, [api, search]);
+
+  async function decide(info: AuthorizeInfo, allow: boolean) {
+    setPending(true);
+    setError("");
+    try {
+      const { redirect } = await api.authorizeDecision(
+        params,
+        allow,
+        allow ? pickedScopes(picks) : [],
+      );
+      setScreen({ kind: "done", client: info.client_name, allowed: allow, redirect });
+      navigate(redirect);
+    } catch (e) {
+      setError(decisionError(e));
+    } finally {
+      setPending(false);
+    }
+  }
 
   switch (screen.kind) {
     case "loading":
@@ -109,17 +98,38 @@ export function Authorize({
           actions={<OpenBoard />}
         />
       );
-    case "consent":
+    case "consent": {
+      const { info, email } = screen;
       return (
-        <Page>
-          <Card className="w-full max-w-md">
-            <CardHeader>
-              <CardTitle>
-                <h1>{A.connectTitle(screen.info.client_name)}</h1>
-              </CardTitle>
-            </CardHeader>
-          </Card>
-        </Page>
+        <Consent
+          client={info.client_name}
+          host={info.redirect_host}
+          hostNote={info.redirect_host_note}
+          email={email}
+          picks={picks}
+          onPicks={setPicks}
+          pending={pending}
+          error={error}
+          onDecision={(allow) => void decide(info, allow)}
+        />
       );
+    }
+    case "done": {
+      const { client, allowed, redirect } = screen;
+      return (
+        <EndCard
+          icon={allowed ? <CircleCheck className="size-4 text-success" aria-hidden /> : undefined}
+          title={allowed ? A.connectedTitle(client) : A.deniedTitle(client)}
+          description={allowed ? A.connectedBody(client) : A.deniedBody(client)}
+          hint={allowed ? A.connectedHint : undefined}
+          actions={
+            <>
+              <OpenBoard />
+              <Button onClick={() => navigate(redirect)}>{A.backTo(client)}</Button>
+            </>
+          }
+        />
+      );
+    }
   }
 }

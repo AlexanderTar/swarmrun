@@ -245,6 +245,12 @@ export function createApi({
   return {
     authHeaders,
     session,
+    authorizeDecision: (p: AuthorizeParams, allow: boolean, scopes: string[]) =>
+      oauth<{ redirect: string }>("/oauth/authorize/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...p, allow, scopes }),
+      }),
     authorizeInfo: (p: AuthorizeParams) =>
       oauth<AuthorizeInfo>(
         `/oauth/authorize/info${query(Object.fromEntries(AUTHORIZE_PARAMS.map((k) => [k, p[k]])))}`,

@@ -25,6 +25,9 @@ export const AUTHORIZE_QUERY = new URLSearchParams({
   state: "state-xyz",
 }).toString();
 
+export const ALLOWED = "https://claude.ai/api/mcp/auth_callback?code=swc_1&state=state-xyz";
+export const DENIED = "https://claude.ai/api/mcp/auth_callback?error=access_denied&state=state-xyz";
+
 export interface Call {
   method: string;
   path: string;
@@ -40,7 +43,7 @@ export function fakeOAuth(
   o: {
     signedIn?: boolean;
     info?: FakeInfo | { status: number; body: unknown };
-    decision?: (body: Record<string, unknown>) => Response;
+    decision?: (body: Record<string, unknown>) => Response | Promise<Response>;
   } = {},
 ) {
   const s = { signedIn: o.signedIn ?? true, email: "me@example.com", calls: [] as Call[] };
@@ -73,7 +76,7 @@ export function fakeOAuth(
           );
         return (
           o.decision?.(body as Record<string, unknown>) ??
-          json({ redirect: "https://claude.ai/api/mcp/auth_callback?code=swc_1&state=state-xyz" })
+          json({ redirect: (body as { allow: boolean }).allow ? ALLOWED : DENIED })
         );
     }
     return json({ error: { code: "not_found", message: "no" } }, 404);
