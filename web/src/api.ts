@@ -72,6 +72,61 @@ async function toError(res: Response): Promise<ApiError> {
   }
 }
 
+/** The error body of /oauth/*: `{error, error_description}`, or the relay's `{error:"offline", message}`. */
+export class OAuthError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "OAuthError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function toOAuthError(res: Response): Promise<OAuthError> {
+  try {
+    const b = (await res.json()) as {
+      error?: string;
+      error_description?: string;
+      message?: string;
+    };
+    return new OAuthError(
+      res.status,
+      b.error ?? "internal",
+      b.error_description ?? b.message ?? res.statusText,
+    );
+  } catch {
+    return new OAuthError(res.status, "internal", res.statusText || `HTTP ${res.status}`);
+  }
+}
+
+/** What GET /oauth/authorize/info says about the asking assistant. */
+export interface AuthorizeInfo {
+  client_name: string;
+  redirect_host: string;
+  redirect_host_note: "" | "this-computer" | "your-device";
+  scopes: string[];
+}
+
+const AUTHORIZE_PARAMS = [
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "code_challenge",
+  "code_challenge_method",
+  "resource",
+] as const;
+export type AuthorizeParams = Record<(typeof AUTHORIZE_PARAMS)[number] | "state", string>;
+
+/** The OAuth parameters of an /oauth/authorize URL; anything missing is "" and the daemon refuses it. */
+export function authorizeParams(search: string): AuthorizeParams {
+  const q = new URLSearchParams(search);
+  return Object.fromEntries(
+    [...AUTHORIZE_PARAMS, "state"].map((k) => [k, q.get(k) ?? ""]),
+  ) as AuthorizeParams;
+}
+
 function query(params: Record<string, string | number | undefined>): string {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== "") s.set(k, String(v));
@@ -175,9 +230,31 @@ export function createApi({
     return (await res.json()) as T;
   }
 
+  // /oauth/authorize/* answers in OAuth's error shape and wants the session cookie, never the
+  // board's Bearer token. A dropped connection reads as the daemon being offline.
+  async function oauth<T>(path: string, init?: RequestInit): Promise<T> {
+    const res = await fetchFn(`${base}${path}`, { credentials: "same-origin", ...init }).catch(
+      () => {
+        throw new OAuthError(0, "offline", "Swarm is offline");
+      },
+    );
+    if (!res.ok) throw await toOAuthError(res);
+    return (await res.json()) as T;
+  }
+
   return {
     authHeaders,
     session,
+    authorizeDecision: (p: AuthorizeParams, allow: boolean, scopes: string[]) =>
+      oauth<{ redirect: string }>("/oauth/authorize/decision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...p, allow, scopes }),
+      }),
+    authorizeInfo: (p: AuthorizeParams) =>
+      oauth<AuthorizeInfo>(
+        `/oauth/authorize/info${query(Object.fromEntries(AUTHORIZE_PARAMS.map((k) => [k, p[k]])))}`,
+      ),
     unauthorized,
     login: (email: string, password: string) => post("/api/auth/login", { email, password }),
     logout: () => post("/api/auth/logout"),
