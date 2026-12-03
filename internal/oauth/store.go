@@ -69,6 +69,9 @@ type Store struct {
 
 func New(d *db.DB, now func() time.Time) *Store { return &Store{db: d, now: now} }
 
+// Scopes lists every scope in the order they are shown.
+func Scopes() []string { return slices.Clone(scopeOrder) }
+
 // NormalizeScopes validates scopes, adds read, drops duplicates and puts them in canonical order.
 func NormalizeScopes(in []string) ([]string, error) {
 	for _, s := range in {

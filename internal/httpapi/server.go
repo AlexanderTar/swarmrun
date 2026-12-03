@@ -100,6 +100,9 @@ const (
 	authDaemon
 	authLoopback
 	authSession
+	// authOAuth is a public OAuth endpoint: no credential, but lan callers get
+	// 404 and tunnel callers wait for a login to exist (oauthGate).
+	authOAuth
 )
 
 type route struct {
@@ -167,9 +170,13 @@ func New(d Deps) *Server {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
-		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
 	for _, rt := range s.routes {
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
+	}
+	// every other path under these prefixes is a JSON 404, never the board page
+	for _, prefix := range []string{"/oauth/", "/.well-known/"} {
+		s.mux.HandleFunc(prefix, s.wrap(route{pattern: prefix, auth: authOAuth, h: s.oauthNotFound}))
 	}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if s.setupRequired(w, r, RequestOrigin(r)) {
@@ -215,7 +222,11 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			s.writeErr(w, apiErr(http.StatusNotFound, "not_found", "Unknown API route."))
 			return
 		}
-		if s.setupRequired(w, r, origin) {
+		if rt.auth == authOAuth {
+			if s.oauthGate(w, r, origin) {
+				return
+			}
+		} else if s.setupRequired(w, r, origin) {
 			return
 		}
 		if _, err := r.Cookie(sessionCookie); err == nil && origin != OriginLocal &&
