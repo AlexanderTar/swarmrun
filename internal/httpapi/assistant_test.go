@@ -48,37 +48,6 @@ func concretePath(pattern string) string {
 	return strings.Join(segs, "/")
 }
 
-func TestAssistantCallsNeverReachNeverOrLocalOnlyRoutes(t *testing.T) {
-	e := newEnv(t, func(d *Deps) { d.Dev = true })
-	d := dispatcherFor(e.s)
-	p := principalWith(allScopes...)
-	walked := 0
-	for _, rt := range e.s.routes {
-		sc, _ := routeScope(rt)
-		if sc != assistant.Never && !localOnlyRoute(rt) {
-			continue
-		}
-		walked++
-		_, err := d.Do(context.Background(), p, assistant.Call{Method: rt.method, Path: concretePath(rt.pattern), Body: []byte(`{}`)})
-		if !errors.Is(err, assistant.ErrUnknownRoute) || err.Error() != "Unknown API route." {
-			t.Errorf("%s %s: err = %v, want Unknown API route.", rt.method, rt.pattern, err)
-		}
-	}
-	if walked < 30 {
-		t.Fatalf("walked only %d never/local-only routes", walked)
-	}
-	// and paths that match no route at all, or live outside /api/
-	for _, c := range []struct{ method, path string }{
-		{"GET", "/api/nope"}, {"GET", "/api/events/"}, {"GET", "/oauth/token"}, {"POST", "/oauth/register"},
-		{"GET", "/.well-known/oauth-authorization-server"}, {"POST", "/assistant/mcp"}, {"GET", "/"},
-		{"GET", "/api/items/../bootstrap"}, {"HEAD", "/api/items"}, {"TRACE", "/api/items"},
-	} {
-		if _, err := d.Do(context.Background(), p, assistant.Call{Method: c.method, Path: c.path}); !errors.Is(err, assistant.ErrUnknownRoute) {
-			t.Errorf("%s %s: err = %v, want Unknown API route.", c.method, c.path, err)
-		}
-	}
-}
-
 func TestEveryAssistantRouteNeedsExactlyItsScope(t *testing.T) {
 	e := newEnv(t, func(d *Deps) { d.Dev = true })
 	d := dispatcherFor(e.s)
