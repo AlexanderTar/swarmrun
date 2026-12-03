@@ -280,6 +280,10 @@ func TestListGrantsReturnsClientNameHostAndPATExpiry(t *testing.T) {
 	if err := s.SetRedirectHost(ctx, g.ID, "muse.example.com"); err != nil {
 		t.Fatal(err)
 	}
+	// a real sign-in has tokens; a grant without any is swept once its code is gone
+	if _, _, err := s.IssueToken(ctx, g.ID, KindRefresh, RefreshTTL); err != nil {
+		t.Fatal(err)
+	}
 	pg, _, _ := s.CreatePAT(ctx, "ci", nil, 0)
 	gs, err := s.ListGrants(ctx)
 	if err != nil || len(gs) != 2 {
