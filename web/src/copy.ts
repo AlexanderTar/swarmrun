@@ -439,6 +439,27 @@ export const T = {
 
 /** The Connected assistants sheet. */
 export const G = {
+  createdBy: (client: string) => `Created by ${client}`,
+  createdByLong: (client: string, age: string) => `Created by ${client} (assistant) · ${age}`,
+  activity: "Activity",
+  you: "You",
+  assistantChip: "Assistant",
+  showMore: "Show more",
+  didItemChanged: "changed it",
+  didAgent: (agent: string) => (agent ? `controlled ${agent}` : "controlled an agent"),
+  didRequest: (kind: string, state: string) => {
+    if (state === "changes_requested") return "sent it back";
+    if (state === "answered") return "answered a question";
+    if (state === "approved") {
+      if (kind === "approve_plan") return "approved the plan";
+      if (kind === "approve_section") return "approved the spec";
+      if (kind === "approve_report") return "approved the report";
+      if (kind === "close_spike") return "closed the spike";
+      if (kind === "confirm_repos") return "confirmed the repositories";
+      return "accepted it";
+    }
+    return "resolved a request";
+  },
   loading: "Loading…",
   loadFailed: (reason: string) => `Couldn't load connected assistants: ${reason}`,
   tryAgain: "Try again",

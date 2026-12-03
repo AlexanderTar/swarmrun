@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../api";
+import { ActivityList } from "../components/ActivityList";
 import { AddDependency } from "../components/AddDependency";
 import { AgentList } from "../components/AgentRow";
 import { ArtifactViewer } from "../components/ArtifactViewer";
+import { ByAssistant } from "../components/ByAssistant";
 import { CheckpointList } from "../components/CheckpointList";
 import { MergeList } from "../components/MergeList";
 import { MoveToMenu } from "../components/MoveToMenu";
@@ -248,6 +250,9 @@ export function Details(p: DetailsProps) {
         onSave={(title) => save({ title })}
         className="text-base font-semibold"
       />
+      {item.created_by_assistant && (
+        <ByAssistant client={item.created_by_assistant.client_name} at={item.created_at} long />
+      )}
       <div className="flex items-center justify-between gap-2">
         <label className="flex items-center gap-1">
           {C.priority}
@@ -345,6 +350,7 @@ export function Details(p: DetailsProps) {
                 ))}
             </ul>
           </section>
+          <ActivityList rows={d.activity ?? []} />
           {d.artifacts.length > 0 && (
             <div>
               <h4 className="text-muted-foreground">{C.artifacts}</h4>

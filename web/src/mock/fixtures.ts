@@ -1,6 +1,7 @@
 import { makeAgent } from "../logic/agentActions";
 import { makeItem } from "../logic/tree";
 import type {
+  ActivityRow,
   Advice,
   AgentCatalogEntry,
   AgentNode,
@@ -37,6 +38,8 @@ export interface MockDb {
   catalog: AgentCatalogEntry[];
   repos: ReposResponse;
   grants: Grant[];
+  /** Item detail's activity list, by item key (newest first). */
+  activity?: Record<string, ActivityRow[]>;
   // Test switches for POST /api/spikes and POST /api/items/{key}/orchestrator.
   failAttachments?: boolean;
   force413?: boolean;

@@ -176,6 +176,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       },
       agents: all.filter((a) => !a.parent_name || !names.has(a.parent_name)),
       requests: db.requests.filter((r) => r.state === "open" && r.item_key === key),
+      activity: db.activity?.[key] ?? [],
       artifacts: db.artifacts.filter((a) => a.artifact.item_key === key).map((a) => a.artifact),
     });
   }

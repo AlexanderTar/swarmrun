@@ -991,3 +991,79 @@ describe("Details panel (§16.9)", () => {
     );
   });
 });
+
+describe("Details attribution", () => {
+  const MIN = 60_000;
+  it("says which assistant created the item, under the title", async () => {
+    const d = createMockDaemon();
+    d.db.items.find((i) => i.key === "TASK-102")!.created_by_assistant = { client_name: "Muse" };
+    setup("TASK-102", {}, d);
+    expect(await screen.findByText(/Created by Muse \(assistant\)/)).toBeInTheDocument();
+  });
+
+  it("shows no assistant line on an item the board created", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByText(/Created by .*\(assistant\)/)).not.toBeInTheDocument();
+  });
+
+  it("lists activity newest first, with an Assistant chip only on what an assistant did", async () => {
+    const d = createMockDaemon();
+    const at = Date.now();
+    d.db.activity = {
+      "TASK-102": [
+        {
+          seq: 3,
+          kind: "request.resolved",
+          at: at - MIN,
+          via: "assistant",
+          client_name: "Muse",
+          grant_id: "g1",
+          request_kind: "approve_plan",
+          state: "approved",
+        },
+        { seq: 2, kind: "item.changed", at: at - 5 * MIN },
+        {
+          seq: 1,
+          kind: "item.changed",
+          at: at - 9 * MIN,
+          via: "assistant",
+          client_name: "Claude",
+          grant_id: "g2",
+        },
+      ],
+    };
+    setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("Muse");
+    expect(within(rows[0]!).getByText("Assistant")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText(/approved/)).toBeInTheDocument();
+    expect(rows[1]).toHaveTextContent("You");
+    expect(within(rows[1]!).queryByText("Assistant")).not.toBeInTheDocument();
+    expect(rows[2]).toHaveTextContent("Claude");
+  });
+
+  it("shows the first 20 activity rows and the rest after Show more", async () => {
+    const d = createMockDaemon();
+    d.db.activity = {
+      "TASK-102": Array.from({ length: 25 }, (_, i) => ({
+        seq: 100 - i,
+        kind: "item.changed" as const,
+        at: Date.now() - i * MIN,
+      })),
+    };
+    const { user } = setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(25);
+  });
+
+  it("has no Activity section when there is no activity", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByRole("heading", { name: "Activity" })).not.toBeInTheDocument();
+  });
+});
