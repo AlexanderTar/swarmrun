@@ -1,10 +1,12 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/AlexanderTar/swarmrun/internal/assistant"
@@ -48,6 +50,23 @@ func (s *Server) Resolve(ctx context.Context, method, p string, body []byte) (as
 		res.Need, err = s.patchItemScopes(ctx, parts[3], body)
 	}
 	return res, err
+}
+
+// List is the routes an assistant may call under some scope, by path then method.
+// A route's scope is its base one; the two body-dependent routes can need more.
+func (s *Server) List() []assistant.RouteInfo {
+	var out []assistant.RouteInfo
+	for _, rt := range s.routes {
+		sc, ok := routeScope(rt)
+		if !ok || sc == assistant.Never || localOnlyRoute(rt) || rt.auth == authOAuth || rt.auth == authAssistant {
+			continue
+		}
+		out = append(out, assistant.RouteInfo{Method: rt.method, Path: rt.pattern, Scope: sc})
+	}
+	slices.SortFunc(out, func(a, b assistant.RouteInfo) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Method, b.Method))
+	})
+	return out
 }
 
 // answerScope: a plain question needs control, every other kind needs approve,
