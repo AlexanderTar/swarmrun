@@ -99,7 +99,12 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     body = (
       <p className="text-destructive">
         {G.loadFailed(errorText(grants.error))}{" "}
-        <Button type="button" variant="link" className="h-auto p-0" onClick={grants.reload}>
+        <Button
+          type="button"
+          variant="link"
+          className="h-auto p-0 max-md:h-auto"
+          onClick={grants.reload}
+        >
           {G.tryAgain}
         </Button>
       </p>
