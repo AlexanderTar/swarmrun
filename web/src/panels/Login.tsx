@@ -26,6 +26,7 @@ export function Login({
   onSignedIn,
   client,
   notice,
+  email: knownEmail,
 }: {
   login: (email: string, password: string) => Promise<void>;
   onSignedIn: () => void;
@@ -33,8 +34,10 @@ export function Login({
   client?: string;
   /** A status message under the fields, e.g. "Your sign-in ran out". */
   notice?: { title: string; body: string };
+  /** The email to start with, when the screen knows who is signing in. */
+  email?: string;
 }) {
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(knownEmail ?? "");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");

@@ -42,6 +42,8 @@ export interface Call {
 export function fakeOAuth(
   o: {
     signedIn?: boolean;
+    /** "local" is this Mac: /api/auth/me then says authenticated without any cookie. */
+    origin?: string;
     info?: FakeInfo | { status: number; body: unknown };
     decision?: (body: Record<string, unknown>) => Response | Promise<Response>;
   } = {},
@@ -56,6 +58,7 @@ export function fakeOAuth(
     s.calls.push({ method, path: url.pathname, query: url.searchParams, body });
     switch (`${method} ${url.pathname}`) {
       case "GET /api/auth/me":
+        if (o.origin === "local") return json({ origin: "local", authenticated: true });
         return json({
           origin: "tunnel",
           authenticated: s.signedIn,

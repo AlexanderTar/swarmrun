@@ -59,18 +59,56 @@ describe("Authorize: loading the request", () => {
     },
   );
 
-  it("shows the same card when the daemon can't be reached", async () => {
+  it("says the Mac is offline, not that the assistant is unknown, when the daemon can't be reached", async () => {
     const api = createApi({
       fetchFn: (() => Promise.reject(new TypeError("Failed to fetch"))) as typeof fetch,
     });
     render(<Authorize api={api} search={`?${AUTHORIZE_QUERY}`} navigate={vi.fn()} />);
-    expect(await screen.findByRole("heading", { name: A.unusableTitle })).toBeVisible();
+    expect(await screen.findByText(A.offline)).toBeVisible();
+    expect(screen.queryByText(A.badClientBody)).toBeNull();
+  });
+
+  it.each([
+    ["offline relay", oauthError(503, "offline")],
+    ["server error", oauthError(500, "internal")],
+  ])("says the Mac is offline for a %s on the info request", async (_, info) => {
+    setup({ info });
+    expect(await screen.findByText(A.offline)).toBeVisible();
+    expect(screen.queryByText(A.badClientBody)).toBeNull();
+    expect(screen.queryByText(A.badRedirectBody)).toBeNull();
   });
 
   it("rejects a bad request before asking for a sign-in", async () => {
     setup({ signedIn: false, info: oauthError(400, "invalid_client") });
     expect(await screen.findByRole("heading", { name: A.unusableTitle })).toBeVisible();
     expect(screen.queryByLabelText("Password")).toBeNull();
+  });
+});
+
+describe("Authorize: focus and sessions", () => {
+  it("moves focus to the consent card's heading once it loads", async () => {
+    setup();
+    expect(await screen.findByRole("heading", { name: A.connectTitle("Claude") })).toHaveFocus();
+  });
+
+  it("moves focus to the heading of an end card, too", async () => {
+    setup({ info: oauthError(400, "invalid_client") });
+    const heading = await screen.findByRole("heading", { name: A.unusableTitle });
+    await waitFor(() => expect(heading).toHaveFocus()); // the effect runs after the unbatched state update commits
+  });
+
+  it("moves focus to the heading after Deny shows the closing card", async () => {
+    setup();
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: A.connectTitle("Claude") });
+    await user.click(screen.getByRole("button", { name: A.deny }));
+    expect(await screen.findByRole("heading", { name: A.deniedTitle("Claude") })).toHaveFocus();
+  });
+
+  it("asks for a sign-in on this Mac, where /api/auth/me says authenticated without a cookie", async () => {
+    setup({ origin: "local", signedIn: false });
+    expect(await screen.findByLabelText("Password")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: A.connectTitle("Claude") })).toBeNull();
   });
 });
 
@@ -253,6 +291,7 @@ describe("Authorize: the consent card", () => {
 
 describe("Authorize: signing in", () => {
   const signIn = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.clear(screen.getByLabelText("Email"));
     await user.type(screen.getByLabelText("Email"), "me@example.com");
     await user.type(screen.getByLabelText("Password"), "correct-horse-battery");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
@@ -280,6 +319,7 @@ describe("Authorize: signing in", () => {
     await user.click(screen.getByRole("button", { name: A.allow }));
     expect(await screen.findByRole("status")).toHaveTextContent(A.ranOutTitle);
     expect(screen.getByRole("status")).toHaveTextContent(A.ranOutBody("Claude"));
+    expect(screen.getByLabelText("Email")).toHaveValue("me@example.com");
     expect(navigate).not.toHaveBeenCalled();
 
     await signIn(user);

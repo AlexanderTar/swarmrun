@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/card";
 import { PermissionList, type Picks } from "../components/PermissionList";
 import { A } from "../copy";
-import { Page } from "./authorizeParts";
+import { Heading, Page } from "./authorizeParts";
 
 /** Where the user goes back to: the bare host, never a path, query or port. */
 export function ReturnHost({ host, note }: { host: string; note: string }) {
@@ -53,7 +53,7 @@ export function Consent({
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>
-            <h1>{A.connectTitle(client)}</h1>
+            <Heading>{A.connectTitle(client)}</Heading>
           </CardTitle>
           <CardDescription>{A.connectBody(client)}</CardDescription>
         </CardHeader>

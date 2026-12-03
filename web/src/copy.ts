@@ -511,7 +511,6 @@ export const A = {
   canDo: (client: string) => `What ${client} can do`,
   footnote: (client: string) =>
     `With Write and Control, ${client} can create and start work from what it reads. Nothing is merged without your answer unless you tick Approve.`,
-  noneTicked: "Tick at least one permission to connect.",
   signedInAs: (email: string) => `Signed in as ${email}`,
   deny: "Deny",
   allow: "Allow",
