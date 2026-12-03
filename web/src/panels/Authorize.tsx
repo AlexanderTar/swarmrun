@@ -108,7 +108,7 @@ export function Authorize({
       return (
         <EndCard
           icon={<TriangleAlert className="size-4 text-destructive" aria-hidden />}
-          title={A.unusableTitle}
+          title={screen.reason === "offline" ? A.offlineTitle : A.unusableTitle}
           description={
             screen.reason === "redirect"
               ? A.badRedirectBody
@@ -116,7 +116,13 @@ export function Authorize({
                 ? A.offline
                 : A.badClientBody
           }
-          hint={screen.reason === "redirect" ? A.badRedirectHint : A.badClientHint}
+          hint={
+            screen.reason === "redirect"
+              ? A.badRedirectHint
+              : screen.reason === "offline"
+                ? undefined
+                : A.badClientHint
+          }
           actions={<OpenBoard />}
         />
       );

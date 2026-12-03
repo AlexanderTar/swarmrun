@@ -523,6 +523,7 @@ export const A = {
   connecting: "Connecting…",
   couldntConnect: (client: string) => `Couldn't connect ${client}`,
   offline: "Swarm is offline. Try again when your Mac is back.",
+  offlineTitle: "Can't reach Swarm",
   unusableTitle: "This link can't be used",
   badRedirectBody:
     "It would send you to an address the assistant didn't register, so Swarm stopped it. Nothing was connected.",

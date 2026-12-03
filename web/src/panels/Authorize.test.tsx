@@ -76,6 +76,10 @@ describe("Authorize: loading the request", () => {
     expect(await screen.findByText(A.offline)).toBeVisible();
     expect(screen.queryByText(A.badClientBody)).toBeNull();
     expect(screen.queryByText(A.badRedirectBody)).toBeNull();
+    // The link is fine, so the card must not blame it.
+    expect(screen.queryByRole("heading", { name: A.unusableTitle })).toBeNull();
+    expect(screen.queryByText(A.badClientHint)).toBeNull();
+    expect(screen.getByRole("heading", { name: A.offlineTitle })).toBeVisible();
   });
 
   it("rejects a bad request before asking for a sign-in", async () => {
