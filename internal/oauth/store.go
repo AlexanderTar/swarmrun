@@ -95,14 +95,6 @@ func hashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// optMillis stores the zero time as NULL.
-func optMillis(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return db.Millis(t)
-}
-
 func fromNull(ms sql.NullInt64) time.Time { return db.FromMillis(ms.Int64) }
 
 // CreateGrant records an OAuth sign-in of a registered client.

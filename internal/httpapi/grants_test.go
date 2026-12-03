@@ -185,7 +185,7 @@ func TestListShowsLastUseAndRedirectHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := listGrants(t, e)[0]
-	if got.LastUsedAt == nil || time.UnixMilli(*got.LastUsedAt).Sub(time.Now()).Abs() > time.Minute || got.LastRedirectHost != "muse.example.com" {
+	if got.LastUsedAt == nil || time.Until(time.UnixMilli(*got.LastUsedAt)).Abs() > time.Minute || got.LastRedirectHost != "muse.example.com" {
 		t.Fatalf("list = %+v", got)
 	}
 }
