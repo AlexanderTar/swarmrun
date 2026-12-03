@@ -3,6 +3,8 @@ package assistant
 import (
 	"context"
 	"slices"
+
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 )
 
 // Principal is the grant behind an in-process call: who the assistant is and
@@ -22,6 +24,7 @@ type principalKey struct{}
 
 // WithPrincipal returns ctx carrying p.
 func WithPrincipal(ctx context.Context, p Principal) context.Context {
+	ctx = attribution.With(ctx, attribution.Who{GrantID: p.GrantID, ClientName: p.ClientName})
 	return context.WithValue(ctx, principalKey{}, p)
 }
 

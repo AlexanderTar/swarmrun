@@ -123,6 +123,7 @@ export interface Item {
   active_agents: number; // live sessions in the subtree
   open_requests: number; // open requests on this item
   context: boolean; // view=tree context ancestor; always false for view=flat
+  created_by_assistant?: { client_name: string } | null; // set when a hosted assistant created the item
 }
 
 export interface ItemsResponse {
@@ -167,8 +168,23 @@ export interface Todo {
   item_key?: string;
 }
 
+// One row of an item's activity list, newest first. via/client_name/grant_id are set
+// when a hosted assistant did it.
+export interface ActivityRow {
+  seq: number;
+  kind: "item.changed" | "request.resolved" | "agent.changed";
+  at: number;
+  via?: "assistant";
+  client_name?: string;
+  grant_id?: string;
+  request_kind?: string;
+  state?: string;
+  agent?: string;
+}
+
 export interface ItemDetail {
   item: Item;
+  activity?: ActivityRow[];
   ancestors: Item[]; // root first
   children: Item[];
   deps: { blocked_by: Item[]; blocks: Item[] };

@@ -333,7 +333,7 @@ func (s *Store) StartSpike(ctx context.Context, in SpikeInput) (string, Agent, b
 	if in.Intent == "chore" { // chore spec decision 2: a chore is not a spike
 		ci.Type, ci.SpikeIntent, ci.Status = items.Chore, "", items.Ready
 	}
-	it, err := s.Items.Create(ctx, ci, items.User("board"))
+	it, err := s.Items.Create(ctx, ci, items.UserFrom(ctx, "board"))
 	if err != nil {
 		return "", Agent{}, false, err
 	}
@@ -556,7 +556,7 @@ func (s *Store) promoteDraftRoot(ctx context.Context, it items.Item) (items.Item
 		(it.Type != items.Epic && it.Type != items.Bug && it.Type != items.Chore) {
 		return it, nil
 	}
-	return s.Items.Transition(ctx, it.Key, items.Ready, items.User("board"))
+	return s.Items.Transition(ctx, it.Key, items.Ready, items.UserFrom(ctx, "board"))
 }
 
 func (s *Store) StartOrchestrator(ctx context.Context, in OrchestratorInput) (Agent, bool, error) {

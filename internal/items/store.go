@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
@@ -145,7 +146,8 @@ const itemCols = `i.id, i.key, i.type, COALESCE(i.parent_id, ''), COALESCE(p.key
  i.repo_hints_json, i.suggested_repos_json, COALESCE(i.spike_intent, ''), COALESCE(i.origin_spike_id, ''),
  COALESCE(i.legacy_key, ''), i.sort_order, i.revision, i.archived_at, i.created_at, i.updated_at,
  i.workflow_json, COALESCE(i.steps_json, '[]'), COALESCE(i.units_json, '[]'), COALESCE(i.solo, ''), COALESCE(i.verify_json, '[]'),
- i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, ''), COALESCE(i.proof, ''), COALESCE(i.proof_reason, '')
+ i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, ''), COALESCE(i.proof, ''), COALESCE(i.proof_reason, ''),
+ COALESCE(i.created_by_grant_id, ''), COALESCE(i.created_by_client, '')
  FROM items i LEFT JOIN items p ON p.id = i.parent_id JOIN items r ON r.id = i.root_id
  LEFT JOIN items rb ON rb.id = i.resolved_by_id`
 
@@ -166,7 +168,7 @@ func scanItem(sc scanner) (Item, error) {
 		&hints, &suggested, &it.SpikeIntent, &it.OriginSpikeID,
 		&it.LegacyKey, &it.SortOrder, &it.Revision, &archived, &created, &updated,
 		&workflowJSON, &stepsRaw, &unitsRaw, &it.Solo, &verifyRaw, &titlePending, &waiversRaw, &overrideRaw, &it.ResolvedBy,
-		&it.Proof, &it.ProofReason)
+		&it.Proof, &it.ProofReason, &it.CreatedByGrantID, &it.CreatedByClient)
 	if err != nil {
 		return it, err
 	}
@@ -605,17 +607,19 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 		}
 	}
 	now := db.Millis(s.Now())
+	madeBy, _ := attribution.From(ctx) // set only for an item an assistant creates
 	_, err = tx.ExecContext(ctx, `INSERT INTO items (id, key, type, parent_id, root_id, title, brief, acceptance_json,
 		status, priority, role_hint, tdd_exempt, confirmed_repos_json, repos_version, repo_hints_json, spike_intent,
 		suggested_repos_json, origin_spike_id, legacy_key, sort_order, created_at, updated_at,
-		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized, proof, proof_reason)
+		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized, proof, proof_reason,
+		created_by_grant_id, created_by_client)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?,
-		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))`,
+		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
 		id, key, in.Type, parentID, rootID, in.Title, in.Brief, jsonList(in.Acceptance),
 		in.Status, prio, in.RoleHint, in.TddExempt, confirmed, reposVersion, hints, in.SpikeIntent,
 		jsonList(in.SuggestedRepos), in.OriginSpikeID, in.LegacyKey, in.SortOrder, now, now,
 		workflowJSONString(in.Workflow), jsonList(in.Steps), jsonUnits(in.Units), in.Solo, jsonList(in.Verify), in.TitlePending, in.Materialized,
-		in.Proof, in.ProofReason)
+		in.Proof, in.ProofReason, madeBy.GrantID, madeBy.ClientName)
 	if err != nil {
 		return Item{}, err
 	}

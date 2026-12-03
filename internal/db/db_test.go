@@ -244,6 +244,12 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0039_item_created_by_assistant.sql adds items.created_by_* with plain ALTER TABLE.
+	for _, col := range []string{"created_by_grant_id", "created_by_client"} {
+		if _, err := raw.Exec(`ALTER TABLE items DROP COLUMN ` + col); err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw.Close()
 
 	d, err = db.Open(ctx, path)

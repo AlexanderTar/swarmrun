@@ -2,9 +2,11 @@
 package items
 
 import (
+	"context"
 	"fmt"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
 )
 
@@ -58,7 +60,16 @@ type Actor struct {
 }
 
 func User(via string) Actor { return Actor{Kind: ActorUser, Via: via} }
-func Daemon() Actor         { return Actor{Kind: ActorDaemon} }
+
+// UserFrom is User(via), or the assistant when ctx carries one: work the daemon
+// does for an assistant's call (a spike, a promote before a start) is the assistant's, not the board's.
+func UserFrom(ctx context.Context, via string) Actor {
+	if _, ok := attribution.From(ctx); ok {
+		return User(attribution.Via)
+	}
+	return User(via)
+}
+func Daemon() Actor { return Actor{Kind: ActorDaemon} }
 func Orchestrator(agentID, rootID string) Actor {
 	return Actor{Kind: ActorAgent, AgentID: agentID, Role: "orchestrator", RootID: rootID}
 }
@@ -154,13 +165,17 @@ type Item struct {
 	Waivers      []Waiver  `json:"waivers,omitempty"`
 	Override     *Override `json:"override,omitempty"`
 	// ResolvedBy is the key of the Done root that closed this one (resolved-by close).
-	ResolvedBy string     `json:"resolved_by,omitempty"`
-	LegacyKey  string     `json:"legacy_key,omitempty"`
-	SortOrder  int        `json:"sort_order"`
-	Revision   int        `json:"revision"`
-	ArchivedAt *time.Time `json:"archived_at,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ResolvedBy string `json:"resolved_by,omitempty"`
+	// CreatedByGrantID and CreatedByClient name the assistant that made the item, empty for everyone
+	// else. The wire carries them as created_by_assistant (httpapi), not through this struct.
+	CreatedByGrantID string     `json:"-"`
+	CreatedByClient  string     `json:"-"`
+	LegacyKey        string     `json:"legacy_key,omitempty"`
+	SortOrder        int        `json:"sort_order"`
+	Revision         int        `json:"revision"`
+	ArchivedAt       *time.Time `json:"archived_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 	// computed, not stored
 	BlockedBy    []string  `json:"blocked_by"`
 	Progress     *Progress `json:"progress,omitempty"`

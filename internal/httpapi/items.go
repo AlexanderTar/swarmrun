@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
+	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/items"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
@@ -41,6 +42,12 @@ type itemWire struct {
 	CreatedAt      int64           `json:"created_at"`
 	UpdatedAt      int64           `json:"updated_at"`
 	Context        bool            `json:"context"`
+	// CreatedByAssistant is set on an item a hosted assistant created; the board's cards say "by <client>".
+	CreatedByAssistant *createdByAssistant `json:"created_by_assistant"`
+}
+
+type createdByAssistant struct {
+	ClientName string `json:"client_name"`
 }
 
 func orNull(s string) *string {
@@ -67,6 +74,9 @@ func (s *Server) itemOut(ctx context.Context, it items.Item) (itemWire, error) {
 		SpikeIntent: orNull(it.SpikeIntent), OriginSpikeID: orNull(it.OriginSpikeID),
 		LegacyKey: orNull(it.LegacyKey), Progress: it.Progress, Context: it.Context,
 		CreatedAt: db.Millis(it.CreatedAt), UpdatedAt: db.Millis(it.UpdatedAt)}
+	if it.CreatedByGrantID != "" {
+		w.CreatedByAssistant = &createdByAssistant{ClientName: it.CreatedByClient}
+	}
 	if it.ArchivedAt != nil {
 		ms := db.Millis(*it.ArchivedAt)
 		w.ArchivedAt = &ms
@@ -300,6 +310,54 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// activityRowWire is one row of an item's activity list, built from the stored
+// events (no events endpoint). Via, ClientName and GrantID are set when an
+// assistant caused it.
+type activityRowWire struct {
+	Seq         int64  `json:"seq"`
+	Kind        string `json:"kind"`
+	At          int64  `json:"at"`
+	Via         string `json:"via,omitempty"`
+	ClientName  string `json:"client_name,omitempty"`
+	GrantID     string `json:"grant_id,omitempty"`
+	RequestKind string `json:"request_kind,omitempty"`
+	State       string `json:"state,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+}
+
+const activityLimit = 50
+
+// activityOut is the item's recent activity, newest first.
+func (s *Server) activityOut(ctx context.Context, key string) ([]activityRowWire, error) {
+	evs, err := s.Events.ForItem(ctx, key, activityLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]activityRowWire, 0, len(evs))
+	for _, ev := range evs {
+		var p struct {
+			Via        string `json:"via"`
+			ClientName string `json:"client_name"`
+			GrantID    string `json:"grant_id"`
+			Kind       string `json:"kind"`
+			State      string `json:"state"`
+			Name       string `json:"name"`
+		}
+		if json.Unmarshal(ev.Payload, &p) != nil {
+			continue
+		}
+		row := activityRowWire{Seq: ev.Seq, Kind: ev.Type, At: ev.CreatedAt, Via: p.Via, ClientName: p.ClientName, GrantID: p.GrantID}
+		switch ev.Type {
+		case events.RequestResolved:
+			row.RequestKind, row.State = p.Kind, p.State
+		case events.AgentChanged:
+			row.Agent = p.Name
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
 func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
 	ctx, key := r.Context(), r.PathValue("key")
 	it, err := s.Items.Get(ctx, key)
@@ -328,6 +386,10 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"item": item, "agents": []any{}, "requests": []any{}, "artifacts": []any{}}
+	if out["activity"], err = s.activityOut(ctx, key); err != nil {
+		s.writeErr(w, err)
+		return
+	}
 	// RT is nil in a P1-only harness (no P2 wired yet, D13); once wired (always
 	// true from cmd/swarm's daemon, Task 35), these three fill in.
 	if s.RT != nil {
