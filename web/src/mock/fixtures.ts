@@ -7,6 +7,7 @@ import type {
   Artifact,
   CatalogModel,
   Checkpoint,
+  Grant,
   Item,
   Repo,
   ReposResponse,
@@ -35,6 +36,7 @@ export interface MockDb {
   settings: Settings;
   catalog: AgentCatalogEntry[];
   repos: ReposResponse;
+  grants: Grant[];
   // Test switches for POST /api/spikes and POST /api/items/{key}/orchestrator.
   failAttachments?: boolean;
   force413?: boolean;
@@ -800,6 +802,56 @@ function repos(): ReposResponse {
   };
 }
 
+const DAY = 24 * 60 * MIN;
+
+function grants(): Grant[] {
+  return [
+    {
+      id: "grt_claude",
+      name: "Claude",
+      kind: "oauth",
+      client_name: "Claude",
+      scopes: ["read", "write", "control"],
+      created_at: NOW - 3 * DAY,
+      last_used_at: NOW - 5 * MIN,
+      expires_at: null,
+      last_redirect_host: "claude.ai",
+    },
+    {
+      id: "grt_muse",
+      name: "Muse",
+      kind: "oauth",
+      client_name: "Muse",
+      scopes: ["read", "write", "control", "approve"],
+      created_at: NOW - 9 * DAY,
+      last_used_at: NOW - 2 * 60 * MIN,
+      expires_at: null,
+      last_redirect_host: "muse.example",
+    },
+    {
+      id: "grt_grok",
+      name: "Grok",
+      kind: "oauth",
+      client_name: "Grok",
+      scopes: ["read"],
+      created_at: NOW - 40 * DAY,
+      last_used_at: null,
+      expires_at: null,
+      last_redirect_host: "grok.com",
+    },
+    {
+      id: "grt_pat",
+      name: "ci-readonly",
+      kind: "pat",
+      scopes: ["read"],
+      created_at: NOW - 8 * DAY,
+      last_used_at: NOW - DAY,
+      expires_at: NOW + 82 * DAY,
+      last_redirect_host: "",
+    },
+  ];
+}
+
 export function seed(): MockDb {
   return {
     token: "mock-token",
@@ -816,6 +868,7 @@ export function seed(): MockDb {
     settings: settings(),
     catalog: catalog(),
     repos: repos(),
+    grants: grants(),
   };
 }
 

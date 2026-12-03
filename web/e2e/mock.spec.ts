@@ -1744,3 +1744,92 @@ for (const [motion, expected] of [
     await expect(tile, "pending tile goes away once decoded").toHaveCount(0);
   });
 }
+
+// The Connected assistants sheet fits its content: it is as tall as its rows, grows when rows are added,
+// and stops at the window (the body then scrolls). Measured on the real boxes; jsdom has no layout.
+async function grantsOf(page: Page, n: number) {
+  const count = { n };
+  await page.route("**/api/auth/grants", (route) =>
+    route.fulfill({
+      json: {
+        grants: Array.from({ length: count.n }, (_, i) => ({
+          id: `grt_${i}`,
+          name: `Assistant ${i}`,
+          kind: "oauth",
+          client_name: `Assistant ${i}`,
+          scopes: ["read", "write"],
+          created_at: Date.now() - 86_400_000,
+          last_used_at: null,
+          expires_at: null,
+          last_redirect_host: "claude.ai",
+        })),
+      },
+    }),
+  );
+  return (next: number) => {
+    count.n = next;
+  };
+}
+
+async function openAssistants(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Account" }).click();
+  await page.getByRole("menuitem", { name: "Connected assistants" }).click();
+  const sheet = page.getByRole("dialog", { name: "Connected assistants" });
+  await expect(sheet).toBeVisible();
+  await settled(sheet);
+  return sheet;
+}
+
+test("the Connected assistants sheet is as tall as its rows and grows with them", async ({
+  page,
+}) => {
+  const setGrants = await grantsOf(page, 1);
+  const one = (await (await openAssistants(page)).boundingBox())!;
+  setGrants(3);
+  await page.reload();
+  const sheet = await openAssistants(page);
+  const three = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(three.height, "three rows are taller than one").toBeGreaterThan(one.height + 20);
+  expect(three.height, "a few rows leave the board visible").toBeLessThan(viewport.height * 0.8);
+  // Header + body fill the sheet exactly: no stretched empty space under the last row.
+  const children = await sheet.evaluate((el) =>
+    [...el.children]
+      .filter(
+        (c) => c.getBoundingClientRect().height > 0 && getComputedStyle(c).position !== "absolute",
+      )
+      .reduce((sum, c) => sum + c.getBoundingClientRect().height, 0),
+  );
+  expect(Math.abs(three.height - children), "sheet height vs its content").toBeLessThanOrEqual(3);
+});
+
+test("the Connected assistants sheet stops at the window and scrolls its body", async ({
+  page,
+}) => {
+  await grantsOf(page, 80);
+  const sheet = await openAssistants(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box.height, "capped at the window").toBeLessThanOrEqual(viewport.height);
+  expect(box.height, "uses the window when rows overflow").toBeGreaterThan(viewport.height - 24);
+  const body = sheet.locator("[data-sheet-body]");
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+});
+
+test("the Connected assistants sheet is a bottom sheet on a phone and a top-right panel above sm", async ({
+  page,
+}) => {
+  await grantsOf(page, 2);
+  const sheet = await openAssistants(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 640) {
+    expect(Math.round(box.width), "full width").toBe(viewport.width);
+    expect(Math.round(box.y + box.height), "sits on the bottom edge").toBe(viewport.height);
+  } else {
+    expect(box.y, "anchored at the top").toBeLessThan(16);
+    expect(Math.round(box.x + box.width), "at the right edge, 8px in").toBe(viewport.width - 8);
+    expect(box.height, "not full height").toBeLessThan(viewport.height - 100);
+  }
+});

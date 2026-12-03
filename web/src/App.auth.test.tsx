@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Root from "./App";
@@ -107,11 +107,28 @@ describe("Root auth", () => {
     expect(calls).toContain("POST /api/auth/logout");
   });
 
-  it("has no Account menu on this Mac", async () => {
+  it("opens the Connected assistants list from the Account menu on this Mac, without Sign out", async () => {
     vi.stubGlobal("fetch", mockFetch(createMockDaemon()));
     render(<Root />);
+    const user = userEvent.setup();
     await screen.findByTestId("view");
-    expect(screen.queryByRole("button", { name: "Account" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).toBeNull();
+    await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
+    const sheet = await screen.findByRole("dialog", { name: "Connected assistants" });
+    expect(await within(sheet).findByText("Claude")).toBeInTheDocument();
+  });
+
+  it("opens the Connected assistants list from the Account menu in a remote session", async () => {
+    const { calls } = remoteDaemon({ authenticated: true });
+    render(<Root />);
+    const user = userEvent.setup();
+    await screen.findByTestId("view");
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
+    const sheet = await screen.findByRole("dialog", { name: "Connected assistants" });
+    expect(await within(sheet).findByText("Muse")).toBeInTheDocument();
+    expect(calls).toContain("GET /api/auth/grants");
   });
 
   it("stays in local mode without Login", async () => {

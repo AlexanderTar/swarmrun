@@ -41,6 +41,7 @@ type HeaderProps = {
   needsYou: number;
   onNewSpike(): void;
   onNewItem(type: ItemType): void;
+  onConnectedAssistants(): void;
 };
 
 const Field = ({
@@ -249,10 +250,9 @@ function NewItemMenu(
   );
 }
 
-// Remote origins only: this Mac signs in with a token, so it has nothing to sign out of.
-function AccountMenu() {
+// Remote sessions sign in with a cookie and get the email and Sign out; this Mac gets only Connected assistants.
+function AccountMenu({ onConnectedAssistants }: Pick<HeaderProps, "onConnectedAssistants">) {
   const { remote, email, signOut } = useSession();
-  if (!remote) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -267,7 +267,7 @@ function AccountMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={C.account}>
-        {email && (
+        {remote && email && (
           <>
             <DropdownMenuLabel className="font-normal text-muted-foreground">
               {email}
@@ -275,7 +275,10 @@ function AccountMenu() {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onConnectedAssistants}>
+          {C.connectedAssistants}
+        </DropdownMenuItem>
+        {remote && <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -324,7 +327,7 @@ function NarrowHeader(p: HeaderProps) {
         </div>
         <FiltersPopover {...p} />
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} orchestratorItem />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} />
       </div>
     </header>
   );
@@ -348,7 +351,7 @@ export function Header(p: HeaderProps) {
           {C.newOrchestrator}
         </Button>
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">

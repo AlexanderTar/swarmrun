@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createApi, errorText } from "./api";
 import { ConnectionBanner, ItemsErrorBanner, OutsideViewBanner } from "./components/Banners";
+import { ConnectedAssistants } from "./components/ConnectedAssistants";
 import { Header } from "./components/Header";
 import { Sheet } from "./components/Sheet";
 import { ToastProvider } from "./components/Toast";
@@ -131,6 +132,7 @@ export function App() {
         needsYou={needsYou(requests.data ?? []).length}
         onNewSpike={() => setSheet({ kind: "spike" })}
         onNewItem={(t) => newItem(t, url.item || undefined)}
+        onConnectedAssistants={() => setSheet({ kind: "assistants" })}
       />
       <main className="flex min-h-0 flex-1">
         <section data-testid="view" data-board-scroll className="min-w-0 flex-1 overflow-auto">
@@ -177,6 +179,7 @@ export function App() {
           onCreated={created}
         />
       )}
+      {sheet?.kind === "assistants" && <ConnectedAssistants onClose={closeSheet} />}
       {sheet?.kind === "spawn" && <SpawnSheet itemKey={sheet.itemKey} onClose={closeSheet} />}
     </div>
   );

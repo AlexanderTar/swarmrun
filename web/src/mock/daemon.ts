@@ -10,6 +10,7 @@ const PARENT_HINT: Partial<Record<ItemType, string>> = {
   story: "A story needs a parent epic.",
   task: "A task needs a parent story, bug or spike.",
 };
+const SCOPE_ORDER = ["read", "write", "control", "approve", "admin"];
 const article = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -796,6 +797,27 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       "GET",
       /^\/api\/agents\/(?<name>[^/]+)\/advice$/,
       (c) => ok(db.advice[c.p.name as string] ?? []),
+    ],
+    ["GET", /^\/api\/auth\/grants$/, () => ok({ grants: db.grants })],
+    [
+      "PATCH",
+      /^\/api\/auth\/grants\/(?<id>[^/]+)$/,
+      (c) => {
+        const g = db.grants.find((x) => x.id === c.p.id);
+        if (!g) return fail(404, "not_found", "No such grant.");
+        g.scopes = SCOPE_ORDER.filter((s) => (c.body.scopes as string[]).includes(s));
+        return ok({ id: g.id, scopes: g.scopes });
+      },
+    ],
+    [
+      "DELETE",
+      /^\/api\/auth\/grants\/(?<id>[^/]+)$/,
+      (c) => {
+        const i = db.grants.findIndex((x) => x.id === c.p.id);
+        if (i < 0) return fail(404, "not_found", "No such grant.");
+        db.grants.splice(i, 1);
+        return ok(undefined, 204);
+      },
     ],
     ["GET", /^\/api\/requests$/, () => ok(db.requests.filter((r) => r.state === "open"))],
     [

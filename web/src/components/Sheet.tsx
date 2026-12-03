@@ -8,6 +8,7 @@ import {
   Sheet as UiSheet,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "../state/media";
 
 export function Sheet(p: {
   title: string;
@@ -18,7 +19,10 @@ export function Sheet(p: {
   onClose(): void;
   children: ReactNode;
   footer?: ReactNode;
+  /** Size to the content: a bottom sheet below sm, a top-right auto-height panel above, capped at the window. */
+  fit?: boolean;
 }) {
+  const narrow = useMediaQuery("(max-width: 639px)");
   const modal = p.modal ?? true;
   const previousFocus = useRef(
     typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null),
@@ -33,7 +37,7 @@ export function Sheet(p: {
       }}
     >
       <SheetContent
-        side="right"
+        side={p.fit && narrow ? "bottom" : "right"}
         tabIndex={-1}
         onOpenAutoFocus={(e) => {
           e.preventDefault();
@@ -46,6 +50,10 @@ export function Sheet(p: {
         className={cn(
           "flex w-full max-w-full flex-col gap-0 bg-card p-0 sm:max-w-full",
           modal ? "sm:w-[var(--sheet-width)]" : "min-[1100px]:w-[var(--sheet-width)]",
+          p.fit &&
+            (narrow
+              ? "h-auto max-h-[calc(100dvh-max(0.5rem,env(safe-area-inset-top)))] rounded-t-lg border-t"
+              : "inset-y-auto top-2 right-2 h-auto max-h-[calc(100dvh-1rem)] rounded-lg border"),
         )}
         onInteractOutside={keepOpen}
         onPointerDownOutside={keepOpen}
@@ -65,7 +73,14 @@ export function Sheet(p: {
             {p.subtitle && <SheetDescription>{p.subtitle}</SheetDescription>}
           </SheetHeader>
         )}
-        <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]">
+        <div
+          data-sheet-body
+          className={cn(
+            "min-h-0 min-w-0 space-y-4 overflow-y-auto py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(1.25rem,env(safe-area-inset-right))]",
+            p.fit ? "flex-[0_1_auto]" : "flex-1",
+            p.fit && !p.footer && "pb-[max(1rem,env(safe-area-inset-bottom))]",
+          )}
+        >
           {p.children}
         </div>
         {p.footer && (

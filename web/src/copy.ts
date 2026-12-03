@@ -119,6 +119,9 @@ export const C = {
   signingIn: "Signing in…",
   signOut: "Sign out",
   account: "Account",
+  connectedAssistants: "Connected assistants",
+  connectedAssistantsHint:
+    "Assistants and tokens that can use your board. Revoke one to cut it off right away.",
   wrongLogin: "Wrong email or password.",
   tooManyAttempts: (seconds?: number) => {
     if (seconds === undefined) return "Too many attempts. Try again later.";
