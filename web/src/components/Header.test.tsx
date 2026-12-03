@@ -178,26 +178,17 @@ describe.each([
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no email or Sign out in local mode", async () => {
+  it("offers Connected assistants alone in local mode, with no email or Sign out", async () => {
     narrow(isNarrow);
-    const { user } = setup();
-    await user.click(screen.getByRole("button", { name: "Account" }));
-    expect(
-      await screen.findByRole("menuitem", { name: "Connected assistants" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
-  });
-});
-
-describe("Header account menu", () => {
-  it("offers Connected assistants alone on this Mac, with no email or Sign out", async () => {
     const { user, onConnectedAssistants } = setup();
     await user.click(screen.getByRole("button", { name: "Account" }));
     expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
     await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
     expect(onConnectedAssistants).toHaveBeenCalledTimes(1);
   });
+});
 
+describe("Header account menu", () => {
   it("shows how many assistants are connected beside the entry, and nothing when there are none", async () => {
     const user = userEvent.setup();
     const props = {

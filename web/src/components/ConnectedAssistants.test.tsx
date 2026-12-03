@@ -170,6 +170,31 @@ describe("Revoking", () => {
     expect(screen.getByRole("button", { name: "Revoke Muse" })).toBeInTheDocument();
   });
 
+  it("moves focus to the next row's Revoke after a revoke, and to the sheet when none is left", async () => {
+    const daemon = createMockDaemon();
+    daemon.db.grants = daemon.db.grants.filter((g) => g.id === "grt_claude" || g.id === "grt_muse");
+    const { user } = renderWithDaemon(
+      <div data-slot="sheet-content" tabIndex={-1}>
+        <ConnectedAssistants onClose={() => {}} />
+      </div>,
+      { daemon },
+    );
+    const confirm = async (name: string) => {
+      await user.click(within(await row(name)).getByRole("button", { name: `Revoke ${name}` }));
+      await user.click(
+        within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revoke" }),
+      );
+    };
+    await confirm("Claude");
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Revoke Muse" })).toHaveFocus(),
+    );
+    await confirm("Muse");
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot="sheet-content"]')).toHaveFocus(),
+    );
+  });
+
   it("does nothing when the confirmation is cancelled", async () => {
     const { user, daemon } = open();
     await user.click(within(await row("Muse")).getByRole("button", { name: "Revoke Muse" }));
