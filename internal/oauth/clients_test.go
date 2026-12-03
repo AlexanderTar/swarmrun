@@ -51,6 +51,9 @@ func TestRegisterClientRedirectRules(t *testing.T) {
 		{"too long", []string{long}, false},
 		{"too many", many, false},
 		{"empty entry", []string{"https://example.com/cb", ""}, false},
+		{"https without a host", []string{"https:///cb"}, false},
+		{"http without a host", []string{"http:///cb"}, false},
+		{"https with only a port", []string{"https://:8443/cb"}, false},
 	}
 	for _, c := range cases {
 		s, _, _ := newStore(t)

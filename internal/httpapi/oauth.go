@@ -115,16 +115,19 @@ func (s *Server) unauthorizedBearer(w http.ResponseWriter, r *http.Request) {
 const maxRegisterBody = 32 << 10
 
 // registerClient is dynamic client registration (RFC 7591) for public clients.
-// Every call counts against the caller's IP, successful or not: registration
-// is open to the internet, so the limit bounds how fast it can be used.
+// Only refused calls count against the caller's IP, so a flood of bad requests
+// is slowed per source while real registrations are limited by the client cap.
 func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r, RequestOrigin(r))
 	if ok, wait := s.registerLimiter.Allow(ip); !ok {
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-		oauthErr(w, http.StatusTooManyRequests, "rate_limited", "Too many registrations. Try again later.")
+		oauthErr(w, http.StatusTooManyRequests, "rate_limited", "Too many refused registrations. Try again later.")
 		return
 	}
-	s.registerLimiter.Fail(ip)
+	refuse := func(status int, code, description string) {
+		s.registerLimiter.Fail(ip)
+		oauthErr(w, status, code, description)
+	}
 	var body struct {
 		ClientName   string   `json:"client_name"`
 		RedirectURIs []string `json:"redirect_uris"`
@@ -133,24 +136,24 @@ func (s *Server) registerClient(w http.ResponseWriter, r *http.Request) {
 		ResponseType []string `json:"response_types"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRegisterBody)).Decode(&body); err != nil {
-		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata", "The body must be a JSON object under 32 KB.")
+		refuse(http.StatusBadRequest, "invalid_client_metadata", "The body must be a JSON object under 32 KB.")
 		return
 	}
 	grants := []string{"authorization_code", "refresh_token"}
 	if body.AuthMethod != "" && body.AuthMethod != "none" ||
 		slices.ContainsFunc(body.GrantTypes, func(g string) bool { return !slices.Contains(grants, g) }) ||
 		slices.ContainsFunc(body.ResponseType, func(t string) bool { return t != "code" }) {
-		oauthErr(w, http.StatusBadRequest, "invalid_client_metadata",
+		refuse(http.StatusBadRequest, "invalid_client_metadata",
 			"Only public clients using the authorization_code and refresh_token grants and the code response type are supported.")
 		return
 	}
 	c, err := s.Grants.RegisterClient(r.Context(), body.ClientName, body.RedirectURIs)
 	switch {
 	case errors.Is(err, oauth.ErrBadRedirect):
-		oauthErr(w, http.StatusBadRequest, "invalid_redirect_uri", "Send 1 to 20 absolute redirect_uris without fragments.")
+		refuse(http.StatusBadRequest, "invalid_redirect_uri", "Send 1 to 20 absolute redirect_uris without fragments.")
 		return
 	case errors.Is(err, oauth.ErrTooManyClients):
-		oauthErr(w, http.StatusServiceUnavailable, "temporarily_unavailable", "Too many clients are registered. Try again later.")
+		refuse(http.StatusServiceUnavailable, "temporarily_unavailable", "Too many clients are registered. Try again later.")
 		return
 	case err != nil:
 		s.writeErr(w, err)

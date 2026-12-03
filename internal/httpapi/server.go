@@ -116,7 +116,7 @@ type route struct {
 type Server struct {
 	Deps
 	limiter *webauth.Limiter
-	// registerLimiter counts /oauth/register calls per IP, apart from the password limiter.
+	// registerLimiter counts refused /oauth/register calls per IP, apart from the password limiter, with no global lock.
 	registerLimiter *webauth.Limiter
 	// tokenLimiter counts failed /oauth/token calls per IP, with no global lock.
 	tokenLimiter *webauth.Limiter
@@ -174,7 +174,7 @@ func New(d Deps) *Server {
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
-	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now)}
+	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewPerIPLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now)}
 	if d.MCP != nil {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}

@@ -88,32 +88,53 @@ func TestRegisterStopsAtFiftyClients(t *testing.T) {
 	wantOAuthErr(t, rec, 503, "temporarily_unavailable")
 }
 
-func TestRegisterIsRateLimitedPerClientIP(t *testing.T) {
+func TestRegisterCountsOnlyRefusalsAgainstTheCallerIP(t *testing.T) {
 	now := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	e := oauthEnv(t, true, func(d *Deps) { d.Now = func() time.Time { return now } })
-	body := map[string]any{"redirect_uris": []string{"https://a.example/cb"}}
+	good := map[string]any{"redirect_uris": []string{"https://a.example/cb"}}
+	bad := map[string]any{"redirect_uris": []string{"javascript:alert(1)"}}
 	for i := range 5 {
-		if rec := register(e, "203.0.113.7", body); rec.Code != 201 {
-			t.Fatalf("call %d = %d %s", i+1, rec.Code, rec.Body)
+		wantOAuthErr(t, register(e, "203.0.113.7", bad), 400, "invalid_redirect_uri")
+		if t.Failed() {
+			t.Fatalf("refusal %d", i+1)
 		}
 	}
-	rec := register(e, "203.0.113.7", body)
+	rec := register(e, "203.0.113.7", good)
 	wantOAuthErr(t, rec, 429, "rate_limited")
 	if secs, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || secs <= 0 {
 		t.Errorf("Retry-After = %q", rec.Header().Get("Retry-After"))
 	}
-	if rec := register(e, "203.0.113.8", body); rec.Code != 201 {
+	if rec := register(e, "203.0.113.8", good); rec.Code != 201 {
 		t.Errorf("another IP = %d, want 201", rec.Code)
 	}
 	now = now.Add(16 * time.Minute)
-	if rec := register(e, "203.0.113.7", body); rec.Code != 201 {
+	if rec := register(e, "203.0.113.7", good); rec.Code != 201 {
 		t.Errorf("after the window = %d, want 201", rec.Code)
+	}
+}
+
+func TestRegisterNeverLocksOutEveryone(t *testing.T) {
+	e := oauthEnv(t, true)
+	good := map[string]any{"redirect_uris": []string{"https://a.example/cb"}}
+	bad := map[string]any{"redirect_uris": []string{"javascript:alert(1)"}}
+	for i := range 40 { // one refusal each from 40 IPs
+		register(e, "198.51.100."+strconv.Itoa(i), bad)
+	}
+	for i := range 10 { // registrations that work are never throttled, from one IP or many
+		if rec := register(e, "203.0.113.7", good); rec.Code != 201 {
+			t.Fatalf("success %d from one IP = %d %s", i+1, rec.Code, rec.Body)
+		}
+	}
+	for i := range 20 {
+		if rec := register(e, "192.0.2."+strconv.Itoa(i), good); rec.Code != 201 {
+			t.Fatalf("success from IP %d = %d %s", i, rec.Code, rec.Body)
+		}
 	}
 }
 
 func TestRegisterLeavesTheLoginLimiterAlone(t *testing.T) {
 	e := oauthEnv(t, true)
-	body := map[string]any{"redirect_uris": []string{"https://a.example/cb"}}
+	body := map[string]any{"redirect_uris": []string{"javascript:alert(1)"}}
 	for range 6 {
 		register(e, "203.0.113.7", body)
 	}

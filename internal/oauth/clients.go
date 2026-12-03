@@ -42,7 +42,8 @@ type Client struct {
 var unsafeSchemes = []string{"javascript", "data", "vbscript", "file", "blob", "about"}
 
 // validRedirectURIs accepts any absolute URI, custom schemes such as cursor://
-// included, as long as it has no fragment and can't run script in a browser.
+// included, as long as it has no fragment, can't run script in a browser and,
+// for http and https, names a host.
 func validRedirectURIs(uris []string) error {
 	if len(uris) == 0 || len(uris) > maxRedirectURIs {
 		return ErrBadRedirect
@@ -53,7 +54,8 @@ func validRedirectURIs(uris []string) error {
 			slices.Contains(unsafeSchemes, strings.ToLower(u.Scheme)) {
 			return ErrBadRedirect
 		}
-		if u.Host == "" && u.Path == "" { // "cursor:" says nowhere
+		web := u.Scheme == "http" || u.Scheme == "https"
+		if web && u.Hostname() == "" || u.Host == "" && u.Path == "" { // "https:///cb" and "cursor:" say nowhere
 			return ErrBadRedirect
 		}
 	}
