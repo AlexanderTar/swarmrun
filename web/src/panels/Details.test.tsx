@@ -1007,7 +1007,7 @@ describe("Details attribution", () => {
     expect(screen.queryByText(/Created by .*\(assistant\)/)).not.toBeInTheDocument();
   });
 
-  it("lists activity newest first, with an Assistant chip only on what an assistant did", async () => {
+  it("lists activity newest first, naming the user, agent or assistant that acted and no one when unknown", async () => {
     const d = createMockDaemon();
     const at = Date.now();
     d.db.activity = {
@@ -1021,6 +1021,14 @@ describe("Details attribution", () => {
           grant_id: "g1",
           request_kind: "approve_plan",
           state: "approved",
+        },
+        { seq: 4, kind: "item.changed", at: at - 3 * MIN, actor: "user" },
+        {
+          seq: 3,
+          kind: "item.changed",
+          at: at - 4 * MIN,
+          actor: "agent",
+          actor_name: "epic-orchestrator",
         },
         { seq: 2, kind: "item.changed", at: at - 5 * MIN },
         {
@@ -1036,14 +1044,19 @@ describe("Details attribution", () => {
     setup("TASK-102", {}, d);
     const list = await screen.findByRole("list", { name: "Activity" });
     const rows = within(list).getAllByRole("listitem");
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(5);
     expect(rows[0]).toHaveTextContent("Muse");
     expect(within(rows[0]!).getByText("Assistant")).toBeInTheDocument();
     expect(within(rows[0]!).getByText(/approved/)).toBeInTheDocument();
-    expect(rows[1]).not.toHaveTextContent("You");
-    expect(rows[1]).toHaveTextContent("Changed");
-    expect(within(rows[1]!).queryByText("Assistant")).not.toBeInTheDocument();
-    expect(rows[2]).toHaveTextContent("Claude");
+    // "You" only where the daemon says the user acted.
+    expect(rows[1]).toHaveTextContent("You");
+    expect(rows[2]).toHaveTextContent("epic-orchestrator");
+    expect(rows[2]).not.toHaveTextContent("You");
+    expect(rows[3]).not.toHaveTextContent("You");
+    expect(rows[3]).toHaveTextContent("Changed");
+    for (const i of [1, 2, 3])
+      expect(within(rows[i]!).queryByText("Assistant")).not.toBeInTheDocument();
+    expect(rows[4]).toHaveTextContent("Claude");
   });
 
   it("shows the first 20 activity rows and the rest after Show more", async () => {

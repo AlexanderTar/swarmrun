@@ -13,7 +13,7 @@ const actedBy = (r: ActivityRow) =>
       ? G.didAgent(r.agent ?? "")
       : G.didItemChanged;
 
-// Only an assistant is named; every other row reads without a subject, never as "You".
+// A row the daemon didn't attribute to anyone reads without a subject, never as "You".
 const neutral = (r: ActivityRow) =>
   r.kind === "request.resolved"
     ? G.requestResolved(r.state ?? "")
@@ -39,6 +39,11 @@ export function ActivityList({ rows }: { rows: ActivityRow[] }) {
               <>
                 <span>{r.client_name ?? G.assistantChip}</span>
                 <span className="rounded bg-muted px-1 text-[12px]">{G.assistantChip}</span>
+                <span>{actedBy(r)}</span>
+              </>
+            ) : r.actor ? (
+              <>
+                <span>{r.actor === "user" ? G.you : (r.actor_name ?? G.agentActor)}</span>
                 <span>{actedBy(r)}</span>
               </>
             ) : (

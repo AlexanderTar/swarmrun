@@ -177,6 +177,9 @@ export interface ActivityRow {
   via?: "assistant";
   client_name?: string;
   grant_id?: string;
+  // Who acted when no assistant did: the user, or an agent (named). Absent when the daemon itself did.
+  actor?: "user" | "agent";
+  actor_name?: string;
   request_kind?: string;
   state?: string;
   agent?: string;

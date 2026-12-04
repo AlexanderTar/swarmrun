@@ -444,6 +444,8 @@ export const G = {
   createdBy: (client: string) => `Created by ${client}`,
   createdByLong: (client: string, age: string) => `Created by ${client} (assistant) · ${age}`,
   activity: "Activity",
+  you: "You",
+  agentActor: "An agent",
   assistantChip: "Assistant",
   showMore: "Show more",
   didItemChanged: "changed it",
