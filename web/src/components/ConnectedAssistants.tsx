@@ -36,6 +36,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
   const [revoking, setRevoking] = useState<string | null>(null);
   // After a revoke, focus moves to the next row's Revoke button, or to the sheet when none is left.
   const focusNext = useRef<string | "sheet" | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
 
   const all = [...(grants.data ?? [])].sort(newestFirst);
   const assistants = all.filter((g) => g.kind === "oauth");
@@ -48,8 +49,8 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     focusNext.current = null;
     const el =
       target === "sheet"
-        ? document.querySelector<HTMLElement>('[data-slot="sheet-content"]')
-        : document.querySelector<HTMLElement>(`[data-revoke-id="${target}"]`);
+        ? sheetRef.current
+        : sheetRef.current?.querySelector<HTMLElement>(`[data-revoke-id="${target}"]`);
     el?.focus();
   }, [grants.data]);
 
@@ -138,6 +139,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
   return (
     <Sheet
       fit
+      contentRef={sheetRef}
       width={480}
       title={C.connectedAssistants}
       subtitle={C.connectedAssistantsHint}

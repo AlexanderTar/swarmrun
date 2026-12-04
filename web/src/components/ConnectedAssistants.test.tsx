@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createMockDaemon } from "../mock/daemon";
 import { renderWithDaemon } from "../test/render";
 import { ConnectedAssistants } from "./ConnectedAssistants";
+import { Sheet } from "./Sheet";
 
 const DAY = 86_400_000;
 
@@ -142,6 +143,48 @@ describe("Changing permissions", () => {
     expect(screen.getByRole("button", { name: "Change permissions for Muse" })).toHaveFocus();
   });
 
+  it("keeps unsaved ticks when the grants reload while the panel is open", async () => {
+    const { user } = open();
+    await user.click(
+      within(await row("Muse")).getByRole("button", { name: "Change permissions for Muse" }),
+    );
+    const panel = await screen.findByRole("group", { name: "What Muse can do" });
+    await user.click(within(panel).getByRole("checkbox", { name: "Admin" }));
+    // Revoking another row reloads the grants list under the open panel.
+    await user.click(within(await row("Claude")).getByRole("button", { name: "Revoke Claude" }));
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Revoke" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Revoke Claude" })).not.toBeInTheDocument(),
+    );
+    expect(
+      within(screen.getByRole("group", { name: "What Muse can do" })).getByRole("checkbox", {
+        name: "Admin",
+      }),
+    ).toBeChecked();
+  });
+
+  it("moves keyboard focus into the panel when Change opens it", async () => {
+    const { user } = open();
+    const change = within(await row("Muse")).getByRole("button", {
+      name: "Change permissions for Muse",
+    });
+    change.focus();
+    await user.keyboard("{Enter}");
+    const panel = await screen.findByRole("group", { name: "What Muse can do" });
+    await waitFor(() => expect(panel).toContainElement(document.activeElement as HTMLElement));
+  });
+
+  it("never points aria-controls at an element that isn't there", async () => {
+    open();
+    const change = within(await row("Muse")).getByRole("button", {
+      name: "Change permissions for Muse",
+    });
+    const id = change.getAttribute("aria-controls");
+    if (id) expect(document.getElementById(id)).not.toBeNull();
+  });
+
   it("has one Change panel open at a time", async () => {
     const { user } = open();
     await user.click(
@@ -170,13 +213,17 @@ describe("Revoking", () => {
     expect(screen.getByRole("button", { name: "Revoke Muse" })).toBeInTheDocument();
   });
 
-  it("moves focus to the next row's Revoke after a revoke, and to the sheet when none is left", async () => {
+  it("moves focus to the next row's Revoke after a revoke, and to this sheet when none is left", async () => {
     const daemon = createMockDaemon();
     daemon.db.grants = daemon.db.grants.filter((g) => g.id === "grt_claude" || g.id === "grt_muse");
+    // Another sheet is open behind this one: focus must not land on it.
     const { user } = renderWithDaemon(
-      <div data-slot="sheet-content" tabIndex={-1}>
+      <>
+        <Sheet modal={false} title="Item detail" onClose={() => {}}>
+          <p>Behind</p>
+        </Sheet>
         <ConnectedAssistants onClose={() => {}} />
-      </div>,
+      </>,
       { daemon },
     );
     const confirm = async (name: string) => {
@@ -189,7 +236,7 @@ describe("Revoking", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Revoke Muse" })).toHaveFocus());
     await confirm("Muse");
     await waitFor(() =>
-      expect(document.querySelector('[data-slot="sheet-content"]')).toHaveFocus(),
+      expect(screen.getByRole("dialog", { name: "Connected assistants" })).toHaveFocus(),
     );
   });
 

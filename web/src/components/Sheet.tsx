@@ -1,4 +1,4 @@
-import { type CSSProperties, type ReactNode, useRef } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useRef } from "react";
 import {
   SheetContent,
   SheetDescription,
@@ -23,6 +23,8 @@ export function Sheet(p: {
   fit?: boolean;
   /** Called on Escape before the sheet closes; preventDefault keeps it open. */
   onEscape?(e: KeyboardEvent): void;
+  /** The sheet's own element, for moving focus to it. */
+  contentRef?: Ref<HTMLDivElement>;
 }) {
   const narrow = useMediaQuery("(max-width: 639px)");
   const modal = p.modal ?? true;
@@ -39,6 +41,7 @@ export function Sheet(p: {
       }}
     >
       <SheetContent
+        ref={p.contentRef}
         side={p.fit && narrow ? "bottom" : "right"}
         tabIndex={-1}
         onOpenAutoFocus={(e) => {

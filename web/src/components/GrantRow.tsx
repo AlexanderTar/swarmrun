@@ -1,5 +1,5 @@
 import { Bot, KeyRound, Loader2 } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorText } from "../api";
 import { G } from "../copy";
 import { ageAgo, ageUntil } from "../logic/format";
@@ -50,19 +50,27 @@ export function GrantRow(p: {
 }) {
   const { grant } = p;
   const now = Date.now();
-  const panelId = useId();
   const [picks, setPicks] = useState<Picks>(() => defaultPicks(grant.scopes));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const changeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const wasEditing = useRef(false);
+  // Focus follows the panel: into its first editable tick when it opens, back to Change when it closes.
   useEffect(() => {
-    if (p.editing) {
+    if (p.editing)
+      panelRef.current?.querySelector<HTMLElement>("[role=checkbox]:not([disabled])")?.focus();
+    else if (wasEditing.current) changeRef.current?.focus();
+    wasEditing.current = p.editing;
+  }, [p.editing]);
+  // Picks restart from the grant's scopes only when the panel opens, so a reload keeps unsaved ticks.
+  const onOpenChange = (open: boolean) => {
+    if (open) {
       setPicks(defaultPicks(grant.scopes));
       setError("");
-    } else if (wasEditing.current) changeRef.current?.focus();
-    wasEditing.current = p.editing;
-  }, [p.editing, grant.scopes]);
+    }
+    p.onEdit(open);
+  };
 
   const save = async () => {
     setSaving(true);
@@ -77,7 +85,7 @@ export function GrantRow(p: {
   };
   const Icon = grant.kind === "pat" ? KeyRound : Bot;
   return (
-    <Collapsible asChild open={p.editing} onOpenChange={p.onEdit}>
+    <Collapsible asChild open={p.editing} onOpenChange={onOpenChange}>
       <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 rounded border border-border p-3">
         <div className="col-start-1 flex min-w-0 items-center gap-2">
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -88,7 +96,7 @@ export function GrantRow(p: {
         </div>
         {p.editing ? (
           <CollapsibleContent
-            id={panelId}
+            ref={panelRef}
             className="col-span-2 flex flex-col gap-3 border-t border-border pt-3"
           >
             <PermissionList
@@ -138,7 +146,7 @@ export function GrantRow(p: {
                   size="sm"
                   disabled={p.pending}
                   aria-label={G.changeFor(grant.name)}
-                  aria-controls={panelId}
+                  aria-controls={undefined}
                 >
                   {G.change}
                 </Button>
