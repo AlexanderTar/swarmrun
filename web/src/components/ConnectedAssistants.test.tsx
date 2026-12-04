@@ -243,7 +243,7 @@ describe("Revoking", () => {
     expect(screen.getByRole("button", { name: "Revoke Muse" })).toBeInTheDocument();
   });
 
-  it("moves focus to the next row's Revoke after a revoke, and to this sheet when none is left", async () => {
+  it("moves focus to the next row's Revoke after a revoke, and to this sheet's Close button when none is left", async () => {
     const daemon = createMockDaemon();
     daemon.db.grants = daemon.db.grants.filter((g) => g.id === "grt_claude" || g.id === "grt_muse");
     // Another sheet is open behind this one: focus must not land on it.
@@ -265,8 +265,13 @@ describe("Revoking", () => {
     await confirm("Claude");
     await waitFor(() => expect(screen.getByRole("button", { name: "Revoke Muse" })).toHaveFocus());
     await confirm("Muse");
+    // A visible control inside this sheet (not the one behind it), so a keyboard user sees where they are.
     await waitFor(() =>
-      expect(screen.getByRole("dialog", { name: "Connected assistants" })).toHaveFocus(),
+      expect(
+        within(screen.getByRole("dialog", { name: "Connected assistants" })).getByRole("button", {
+          name: "Close",
+        }),
+      ).toHaveFocus(),
     );
   });
 

@@ -34,8 +34,8 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Grant | null>(null);
   const [revoking, setRevoking] = useState<string | null>(null);
-  // After a revoke, focus moves to the next row's Revoke button, or to the sheet when none is left.
-  const focusNext = useRef<string | "sheet" | null>(null);
+  // After a revoke, focus moves to the next row's Revoke button, or to this sheet's Close button when none is left (a visible control, so a keyboard user sees where they are).
+  const focusNext = useRef<string | "close" | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   // The Account menu already holds a list; opening the sheet reads it again so it is never stale.
   const heldOnOpen = useRef(grants.data !== undefined);
@@ -54,8 +54,8 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     if (!target || !grants.data) return;
     focusNext.current = null;
     const el =
-      target === "sheet"
-        ? sheetRef.current
+      target === "close"
+        ? sheetRef.current?.querySelector<HTMLElement>("[data-sheet-close]")
         : sheetRef.current?.querySelector<HTMLElement>(`[data-revoke-id="${target}"]`);
     el?.focus();
   }, [grants.data]);
@@ -66,7 +66,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
     setRevoking(g.id);
     try {
       await revoke.run(g.id);
-      focusNext.current = next?.id ?? "sheet";
+      focusNext.current = next?.id ?? "close";
       toast.success(G.revoked(g.name));
     } catch (e) {
       toast.error(errorText(e));

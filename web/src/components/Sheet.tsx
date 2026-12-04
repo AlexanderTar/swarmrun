@@ -53,8 +53,8 @@ export function Sheet(p: {
         {...(p.subtitle ? {} : { "aria-describedby": undefined })}
         style={{ "--sheet-width": `${p.width ?? 420}px` } as CSSProperties}
         className={cn(
-          // The sheet itself takes focus on open (and after the last revoke): no ring for that unless a keyboard put it there.
-          "flex w-full max-w-full flex-col gap-0 bg-card p-0 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring sm:max-w-full",
+          // The sheet itself takes focus on open ring on the panel; only the controls inside show one.
+          "flex w-full max-w-full flex-col gap-0 bg-card p-0 outline-none sm:max-w-full",
           modal ? "sm:w-[var(--sheet-width)]" : "min-[1100px]:w-[var(--sheet-width)]",
           p.fit &&
             (narrow
