@@ -1049,6 +1049,7 @@ describe("Details attribution", () => {
     const chip = (i: number) => within(rows[i]!).queryByText(G.assistantChip);
     // The assistant, by its own name and chip.
     expect(rows[0]).toHaveTextContent("Muse");
+    expect(rows[0]).toHaveTextContent(G.didRequest("approve_plan", "approved"));
     expect(chip(0)).toBeInTheDocument();
     // "You" only where the daemon says the user acted.
     expect(rows[1]).toHaveTextContent(G.you);

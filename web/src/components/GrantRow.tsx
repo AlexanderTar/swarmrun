@@ -23,7 +23,7 @@ function Meta({ grant, now }: { grant: Grant; now: number }) {
   ];
   const expired = grant.expires_at !== null && grant.expires_at <= now;
   return (
-    <p className="col-span-2 text-muted-foreground">
+    <p className="order-3 basis-full text-muted-foreground">
       {parts.join(" · ")}
       {grant.expires_at !== null && (
         <>
@@ -84,10 +84,12 @@ export function GrantRow(p: {
     }
   };
   const Icon = grant.kind === "pat" ? KeyRound : Bot;
+  // The row wraps (flex-wrap, not a grid): when the buttons don't fit beside the name (large text, a narrow
+  // window) they drop to their own line instead of squeezing the name away.
   return (
     <Collapsible asChild open={p.editing} onOpenChange={onOpenChange}>
-      <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1.5 rounded border border-border p-3">
-        <div className="col-start-1 flex min-w-0 items-center gap-2">
+      <li className="flex flex-wrap gap-x-2 gap-y-1.5 rounded border border-border p-3">
+        <div className="order-1 flex min-w-0 flex-[1_1_9rem] items-center gap-2">
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate text-sm font-medium">{grant.name}</span>
           {grant.kind === "oauth" && grant.last_redirect_host && (
@@ -97,7 +99,7 @@ export function GrantRow(p: {
         {p.editing ? (
           <CollapsibleContent
             ref={panelRef}
-            className="col-span-2 flex flex-col gap-3 border-t border-border pt-3"
+            className="order-2 flex basis-full flex-col gap-3 border-t border-border pt-3"
           >
             <PermissionList
               client={grant.name}
@@ -128,7 +130,7 @@ export function GrantRow(p: {
           </CollapsibleContent>
         ) : (
           <>
-            <div className="col-span-2 flex flex-wrap gap-1.5">
+            <div className="order-3 flex basis-full flex-wrap gap-1.5">
               {SCOPES.filter((s) => grant.scopes.includes(s)).map((s) => (
                 <Badge key={s} variant={RISKY.has(s) ? "warning" : "secondary"}>
                   {s[0]?.toUpperCase()}
@@ -137,7 +139,7 @@ export function GrantRow(p: {
               ))}
             </div>
             <Meta grant={grant} now={now} />
-            <div className="flex min-w-0 flex-wrap gap-2 max-sm:col-span-2 max-sm:[&>*]:min-w-0 max-sm:[&>*]:flex-auto sm:col-start-2 sm:row-start-1">
+            <div className="order-2 ml-auto flex max-w-full min-w-0 flex-wrap gap-2 max-sm:order-4 max-sm:basis-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:flex-auto">
               <CollapsibleTrigger asChild>
                 <Button
                   ref={changeRef}
@@ -146,6 +148,7 @@ export function GrantRow(p: {
                   size="sm"
                   disabled={p.pending}
                   aria-label={G.changeFor(grant.name)}
+                  // Radix would point this at the panel, which only exists while this button doesn't.
                   aria-controls={undefined}
                 >
                   {G.change}

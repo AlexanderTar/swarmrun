@@ -83,7 +83,7 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
 
   const section = (title: string, list: Grant[], after?: React.ReactNode) => (
     <section className="space-y-2">
-      <h3 className="text-[15px] font-semibold">{title}</h3>
+      <h3 className="text-[0.9375rem] font-semibold">{title}</h3>
       <ul className="space-y-2">
         {list.map((g) => (
           <GrantRow

@@ -212,7 +212,7 @@ describe("Changing permissions", () => {
       name: "Change permissions for Muse",
     });
     const id = change.getAttribute("aria-controls");
-    if (id) expect(document.getElementById(id)).not.toBeNull();
+    expect(id === null || document.getElementById(id) !== null).toBe(true);
   });
 
   it("has one Change panel open at a time", async () => {

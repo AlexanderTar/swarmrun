@@ -1834,6 +1834,28 @@ test("the Connected assistants sheet is a bottom sheet on a phone and a top-righ
   }
 });
 
+// At 200% root text a grant row keeps its name readable and its buttons inside it, at any window width
+// (the name used to collapse to nothing beside the buttons on a wide window).
+test("a grant row keeps its name and buttons inside it at 200% root text", async ({ page }) => {
+  await grantsOf(page, 2);
+  const sheet = await openAssistants(page);
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "32px";
+  });
+  await settled(sheet);
+  const row = sheet.getByRole("listitem").first();
+  const rowBox = (await row.boundingBox())!;
+  const name = (await row.getByText("Assistant 0", { exact: true }).boundingBox())!;
+  expect(name.width, "the name has room to read").toBeGreaterThan(60);
+  for (const label of ["Change permissions for Assistant 0", "Revoke Assistant 0"]) {
+    const b = (await row.getByRole("button", { name: label }).boundingBox())!;
+    expect(b.x, `${label} starts inside the row`).toBeGreaterThanOrEqual(rowBox.x - 0.5);
+    expect(b.x + b.width, `${label} ends inside the row`).toBeLessThanOrEqual(
+      rowBox.x + rowBox.width + 0.5,
+    );
+  }
+});
+
 // Renders for review: `SWARM_SHOTS=<dir> pnpm exec playwright test mock --project=mock -g "assistant renders"`.
 // Every Connected assistants state at phone (390) and desktop (1280) width, 2x like the design renders.
 const SHOTS = process.env.SWARM_SHOTS;
