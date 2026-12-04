@@ -299,11 +299,52 @@ func TestListGrantsReturnsClientNameHostAndPATExpiry(t *testing.T) {
 		t.Fatalf("pat grant = %+v", pat)
 	}
 	c.t = c.t.Add(DefaultPATTTL + time.Second)
+	if _, _, err := s.IssueToken(ctx, g.ID, KindRefresh, RefreshTTL); err != nil { // the assistant kept using its sign-in
+		t.Fatal(err)
+	}
 	gs, _ = s.ListGrants(ctx)
 	if len(gs) != 1 || gs[0].ID != g.ID {
 		t.Fatalf("an expired PAT is still listed: %+v", gs)
 	}
 	if err := s.SetRedirectHost(ctx, "nope", "x"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("SetRedirectHost on unknown grant: %v", err)
+	}
+}
+
+func TestLapsedOAuthGrantIsNotConnected(t *testing.T) {
+	s, clk, _ := newStore(t)
+	lapsed, live := mustGrant(t, s), mustGrant(t, s)
+	for _, g := range []Grant{lapsed, live} {
+		if _, _, err := s.IssueToken(bg, g.ID, KindRefresh, RefreshTTL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clk.t = clk.t.Add(RefreshTTL - time.Hour)
+	if _, _, err := s.IssueToken(bg, live.ID, KindRefresh, RefreshTTL); err != nil { // the assistant came back in time
+		t.Fatal(err)
+	}
+	if gs, _ := s.ListGrants(bg); len(gs) != 2 {
+		t.Fatalf("before the refresh token lapses: %d grants listed, want 2", len(gs))
+	}
+	clk.t = clk.t.Add(2 * time.Hour)
+	gs, err := s.ListGrants(bg)
+	if err != nil || len(gs) != 1 || gs[0].ID != live.ID {
+		t.Fatalf("ListGrants after 30 days unused = %+v, %v; want only the grant with a live token", gs, err)
+	}
+}
+
+func TestLapsedOAuthGrantFreesItsClient(t *testing.T) {
+	s, clk, _ := newStore(t)
+	c, _ := s.RegisterClient(bg, "c", []string{"https://example.com/cb"})
+	g, _ := s.CreateGrant(bg, c.ID, "g", nil)
+	if _, _, err := s.IssueToken(bg, g.ID, KindRefresh, RefreshTTL); err != nil {
+		t.Fatal(err)
+	}
+	clk.t = clk.t.Add(RefreshTTL + time.Hour)
+	if _, err := s.RegisterClient(bg, "d", []string{"https://example.com/cb"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Client(bg, c.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("client of a lapsed grant = %v, want it collected", err)
 	}
 }

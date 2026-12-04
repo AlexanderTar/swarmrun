@@ -104,7 +104,7 @@ func (s *Server) patchItemScopes(ctx context.Context, key string, body []byte) (
 		}
 	}
 	need := map[assistant.Scope]bool{}
-	for _, k := range []string{"title", "brief", "acceptance", "priority", "repos"} {
+	for _, k := range []string{"title", "brief", "acceptance", "priority"} {
 		if _, ok := f[k]; ok {
 			need[assistant.Write] = true
 		}

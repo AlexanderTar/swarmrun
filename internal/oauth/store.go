@@ -217,7 +217,7 @@ const liveGrant = `g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_a
 	AND (g.kind != 'oauth' OR NOT EXISTS (SELECT 1 FROM assistant_tokens t WHERE t.grant_id = g.id)
 		OR EXISTS (SELECT 1 FROM assistant_tokens t WHERE t.grant_id = g.id AND t.expires_at > ?))`
 
-// ListGrants returns the live grants, oldest first: not revoked, and for a PAT not expired.
+// ListGrants returns the live grants, oldest first: not revoked, a PAT not expired, a sign-in not lapsed.
 func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
 	if err := s.sweepAbandoned(ctx); err != nil {
 		return nil, err
@@ -225,8 +225,8 @@ func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT g.id, COALESCE(g.client_id, ''), COALESCE(c.name, ''), g.name, g.kind, g.scopes,
 			g.created_at, g.last_used_at, g.expires_at, g.last_redirect_host
 		FROM assistant_grants g LEFT JOIN assistant_clients c ON c.id = g.client_id
-		WHERE g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > ?)
-		ORDER BY g.created_at, g.id`, db.Millis(s.now()))
+		WHERE `+liveGrant+`
+		ORDER BY g.created_at, g.id`, db.Millis(s.now()), db.Millis(s.now()))
 	if err != nil {
 		return nil, err
 	}
