@@ -206,6 +206,20 @@ describe("Changing permissions", () => {
     await waitFor(() => expect(panel).toContainElement(document.activeElement as HTMLElement));
   });
 
+  it("moves focus into the newly opened panel when Change is pressed on a row above the open one", async () => {
+    const { user } = open();
+    const claude = await row("Claude");
+    const muse = await row("Muse");
+    // the case needs the row that closes below the row that opens
+    expect(claude.compareDocumentPosition(muse) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(within(muse).getByRole("button", { name: "Change permissions for Muse" }));
+    await screen.findByRole("group", { name: "What Muse can do" });
+    await user.click(within(claude).getByRole("button", { name: "Change permissions for Claude" }));
+    const panel = await screen.findByRole("group", { name: "What Claude can do" });
+    expect(screen.queryByRole("group", { name: "What Muse can do" })).not.toBeInTheDocument();
+    await waitFor(() => expect(panel).toContainElement(document.activeElement as HTMLElement));
+  });
+
   it("never points aria-controls at an element that isn't there", async () => {
     open();
     const change = within(await row("Muse")).getByRole("button", {

@@ -55,12 +55,19 @@ export function GrantRow(p: {
   const [error, setError] = useState("");
   const changeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLLIElement>(null);
   const wasEditing = useRef(false);
   // Focus follows the panel: into its first editable tick when it opens, back to Change when it closes.
+  // A panel that closes because another row's opened must not take focus back: that row's effect runs first
+  // when it sits above this one, so focus is already in the new panel. A closing panel's own focus is
+  // gone with it (the document body), or still in this row.
   useEffect(() => {
     if (p.editing)
       panelRef.current?.querySelector<HTMLElement>("[role=checkbox]:not([disabled])")?.focus();
-    else if (wasEditing.current) changeRef.current?.focus();
+    else if (wasEditing.current) {
+      const at = document.activeElement;
+      if (!at || at === document.body || rowRef.current?.contains(at)) changeRef.current?.focus();
+    }
     wasEditing.current = p.editing;
   }, [p.editing]);
   // Picks restart from the grant's scopes only when the panel opens, so a reload keeps unsaved ticks.
@@ -88,7 +95,10 @@ export function GrantRow(p: {
   // window) they drop to their own line instead of squeezing the name away.
   return (
     <Collapsible asChild open={p.editing} onOpenChange={onOpenChange}>
-      <li className="flex flex-wrap gap-x-2 gap-y-1.5 rounded border border-border p-3">
+      <li
+        ref={rowRef}
+        className="flex flex-wrap gap-x-2 gap-y-1.5 rounded border border-border p-3"
+      >
         <div className="order-1 flex min-w-0 flex-[1_1_9rem] items-center gap-2">
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate text-sm font-medium">{grant.name}</span>
