@@ -1918,3 +1918,65 @@ test.describe("assistant renders", () => {
     });
   }
 });
+
+test.describe("activity renders", () => {
+  test.skip(!SHOTS, "set SWARM_SHOTS=<dir> to capture renders");
+  test("capture detail-activity", async ({ browser, baseURL, request }) => {
+    for (const [label, width, height] of [
+      ["phone", 390, 1100],
+      ["desktop", 1280, 1000],
+    ] as const) {
+      await request.get("/__mock/reset");
+      const ctx = await browser.newContext({
+        baseURL,
+        viewport: { width, height },
+        deviceScaleFactor: 2,
+      });
+      const page = await ctx.newPage();
+      const at = Date.now();
+      await page.route("**/api/items/TASK-102", async (r) => {
+        const res = await r.fetch();
+        const body = await res.json();
+        body.activity = [
+          {
+            seq: 5,
+            kind: "request.resolved",
+            at: at - 60_000,
+            via: "assistant",
+            client_name: "Muse",
+            grant_id: "g1",
+            request_kind: "approve_plan",
+            state: "approved",
+          },
+          { seq: 4, kind: "item.changed", at: at - 180_000, actor: "user" },
+          {
+            seq: 3,
+            kind: "item.changed",
+            at: at - 240_000,
+            actor: "agent",
+            actor_name: "epic-orchestrator",
+          },
+          { seq: 2, kind: "item.changed", at: at - 300_000 },
+          {
+            seq: 1,
+            kind: "item.changed",
+            at: at - 540_000,
+            via: "assistant",
+            client_name: "Claude",
+            grant_id: "g2",
+          },
+        ];
+        await r.fulfill({ response: res, json: body });
+      });
+      await page.goto("/#/hierarchy?item=TASK-102");
+      const dialog = page.getByRole("dialog", { name: "TASK-102" });
+      await settled(dialog);
+      await page.getByRole("heading", { name: "Activity" }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `${SHOTS}/detail-activity-${label}.png`,
+        animations: "disabled",
+      });
+      await ctx.close();
+    }
+  });
+});
