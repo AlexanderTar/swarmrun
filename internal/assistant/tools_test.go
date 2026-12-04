@@ -332,7 +332,7 @@ func TestItemGetCapsAHugeItemAndSaysWhatWasLeftOut(t *testing.T) {
 	if reqs := out["requests"].([]any); len(reqs) != 1 {
 		t.Errorf("requests were cut before children were exhausted: %v", reqs)
 	}
-	if note, _ := out["note"].(string); !strings.Contains(note, fmt.Sprintf("of 600 children")) {
+	if note, _ := out["note"].(string); !strings.Contains(note, "of 600 children") {
 		t.Errorf("note = %q, want it to say how many children were kept", note)
 	}
 }
