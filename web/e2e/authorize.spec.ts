@@ -27,6 +27,8 @@ interface Daemon {
   info?: object;
   /** The daemon refuses the request with this OAuth error code (a 400). */
   infoError?: string;
+  /** The Mac can't be reached: the relay answers the info request with a 503. */
+  infoOffline?: boolean;
   decision?: (route: Route, signedIn: () => boolean) => Promise<void> | void;
   loginFails?: boolean;
 }
@@ -49,9 +51,11 @@ async function daemon(page: Page, o: Daemon = {}) {
     return r.fulfill({ status: 204 });
   });
   await page.route("**/oauth/authorize/info*", (r) =>
-    o.infoError
-      ? json(r, { error: o.infoError, error_description: "x" }, 400)
-      : json(r, o.info ?? CLAUDE),
+    o.infoOffline
+      ? json(r, { error: "offline", error_description: "Swarm is offline" }, 503)
+      : o.infoError
+        ? json(r, { error: o.infoError, error_description: "x" }, 400)
+        : json(r, o.info ?? CLAUDE),
   );
   await page.route("**/oauth/authorize/decision", async (r) => {
     if (o.decision) return o.decision(r, () => signedIn);
@@ -188,6 +192,10 @@ const STATES: Record<string, { daemon: Daemon; steps: (page: Page) => Promise<vo
   "invalid-client": {
     daemon: { infoError: "invalid_client" },
     steps: (page) => page.getByRole("heading", { name: "This link can't be used" }).waitFor(),
+  },
+  unreachable: {
+    daemon: { infoOffline: true },
+    steps: (page) => page.getByRole("heading", { name: "Can't reach Swarm" }).waitFor(),
   },
   denied: {
     daemon: {},

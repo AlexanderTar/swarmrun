@@ -986,7 +986,7 @@ for (const width of [375, 390, 430]) {
       expect(box.x + box.width).toBeLessThanOrEqual(needsYou.x);
     }
     const search = header.getByRole("searchbox");
-    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(170);
+    expect((await search.boundingBox())!.width).toBeGreaterThanOrEqual(150);
     // the placeholder must fit the field whole, focused or not: a focused input drops the ellipsis and hard-cuts a glyph
     const overflow = () =>
       search.evaluate((el: HTMLInputElement) => {
@@ -1744,3 +1744,239 @@ for (const [motion, expected] of [
     await expect(tile, "pending tile goes away once decoded").toHaveCount(0);
   });
 }
+
+// The Connected assistants sheet fits its content: it is as tall as its rows, grows when rows are added,
+// and stops at the window (the body then scrolls). Measured on the real boxes; jsdom has no layout.
+async function grantsOf(page: Page, n: number) {
+  const count = { n };
+  await page.route("**/api/auth/grants", (route) =>
+    route.fulfill({
+      json: {
+        grants: Array.from({ length: count.n }, (_, i) => ({
+          id: `grt_${i}`,
+          name: `Assistant ${i}`,
+          kind: "oauth",
+          client_name: `Assistant ${i}`,
+          scopes: ["read", "write"],
+          created_at: Date.now() - 86_400_000,
+          last_used_at: null,
+          expires_at: null,
+          last_redirect_host: "claude.ai",
+        })),
+      },
+    }),
+  );
+  return (next: number) => {
+    count.n = next;
+  };
+}
+
+async function openAssistants(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Account" }).click();
+  await page.getByRole("menuitem", { name: "Connected assistants" }).click();
+  const sheet = page.getByRole("dialog", { name: "Connected assistants" });
+  await expect(sheet).toBeVisible();
+  await settled(sheet);
+  return sheet;
+}
+
+test("the Connected assistants sheet is as tall as its rows and grows with them", async ({
+  page,
+}) => {
+  const setGrants = await grantsOf(page, 1);
+  const one = (await (await openAssistants(page)).boundingBox())!;
+  setGrants(2);
+  await page.reload();
+  const sheet = await openAssistants(page);
+  const two = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(two.height, "two rows are taller than one").toBeGreaterThan(one.height + 20);
+  expect(two.height, "a few rows leave the board visible").toBeLessThan(viewport.height * 0.8);
+  // Header + body fill the sheet exactly: no stretched empty space under the last row.
+  const children = await sheet.evaluate((el) =>
+    [...el.children]
+      .filter(
+        (c) => c.getBoundingClientRect().height > 0 && getComputedStyle(c).position !== "absolute",
+      )
+      .reduce((sum, c) => sum + c.getBoundingClientRect().height, 0),
+  );
+  expect(Math.abs(two.height - children), "sheet height vs its content").toBeLessThanOrEqual(3);
+});
+
+test("the Connected assistants sheet stops at the window and scrolls its body", async ({
+  page,
+}) => {
+  await grantsOf(page, 80);
+  const sheet = await openAssistants(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  expect(box.height, "capped at the window").toBeLessThanOrEqual(viewport.height);
+  expect(box.height, "uses the window when rows overflow").toBeGreaterThan(viewport.height - 24);
+  const body = sheet.locator("[data-sheet-body]");
+  expect(await body.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+});
+
+test("the Connected assistants sheet is a bottom sheet on a phone and a top-right panel above sm", async ({
+  page,
+}) => {
+  await grantsOf(page, 2);
+  const sheet = await openAssistants(page);
+  const box = (await sheet.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  if (viewport.width < 640) {
+    expect(Math.round(box.width), "full width").toBe(viewport.width);
+    expect(Math.round(box.y + box.height), "sits on the bottom edge").toBe(viewport.height);
+  } else {
+    expect(box.y, "anchored at the top").toBeLessThan(16);
+    expect(Math.round(box.x + box.width), "at the right edge, 8px in").toBe(viewport.width - 8);
+    expect(box.height, "not full height").toBeLessThan(viewport.height - 100);
+  }
+});
+
+// Renders for review: `SWARM_SHOTS=<dir> pnpm exec playwright test mock --project=mock -g "assistant renders"`.
+// Every Connected assistants state at phone (390) and desktop (1280) width, 2x like the design renders.
+const SHOTS = process.env.SWARM_SHOTS;
+const DAYMS = 86_400_000;
+const never = () => new Promise<void>(() => {});
+
+const ASSISTANT_STATES: Record<string, (page: Page, sheet: Locator) => Promise<void>> = {
+  assistants: async () => {},
+  "assistants-edit": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Change permissions for Claude" }).click();
+    await page.getByRole("group", { name: "What Claude can do" }).waitFor();
+  },
+  "assistants-edited-toast": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Change permissions for Claude" }).click();
+    await page.getByRole("checkbox", { name: /Approve/ }).click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByText("Claude's permissions changed").waitFor();
+  },
+  "assistants-expired": async () => {},
+  "revoke-confirm": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page.getByRole("alertdialog", { name: "Revoke Claude?" }).waitFor();
+  },
+  "revoke-pat": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke ci-readonly" }).click();
+    await page.getByRole("alertdialog", { name: "Revoke ci-readonly?" }).waitFor();
+  },
+  "revoke-pending": async (page, sheet) => {
+    await page.route("**/api/auth/grants/grt_claude", (r) =>
+      r.request().method() === "DELETE" ? never() : r.fallback(),
+    );
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Revoke Claude?" })
+      .getByRole("button", { name: "Revoke", exact: true })
+      .click();
+    await page.getByText("Revoking…").first().waitFor();
+  },
+  "revoked-toast": async (page, sheet) => {
+    await sheet.getByRole("button", { name: "Revoke Claude" }).click();
+    await page
+      .getByRole("alertdialog", { name: "Revoke Claude?" })
+      .getByRole("button", { name: "Revoke", exact: true })
+      .click();
+    await page.getByText("Claude revoked").waitFor();
+  },
+};
+
+test.describe("assistant renders", () => {
+  test.skip(!SHOTS, "set SWARM_SHOTS=<dir> to capture renders");
+  for (const [name, steps] of Object.entries(ASSISTANT_STATES)) {
+    test(`capture ${name}`, async ({ browser, baseURL, request }) => {
+      for (const [label, width, height] of [
+        ["phone", 390, 1100],
+        ["desktop", 1280, 1000],
+      ] as const) {
+        await request.get("/__mock/reset");
+        const ctx = await browser.newContext({
+          baseURL,
+          viewport: { width, height },
+          deviceScaleFactor: 2,
+        });
+        const page = await ctx.newPage();
+        if (name === "assistants-expired")
+          await page.route("**/api/auth/grants", async (r) => {
+            const res = await r.fetch();
+            const body = (await res.json()) as {
+              grants: { id: string; expires_at: number | null }[];
+            };
+            for (const g of body.grants)
+              if (g.id === "grt_pat") g.expires_at = Date.now() - 35 * DAYMS;
+            await r.fulfill({ response: res, json: body });
+          });
+        const sheet = await openAssistants(page);
+        await steps(page, sheet);
+        await page.screenshot({
+          path: `${SHOTS}/${name}-${label}.png`,
+          animations: "disabled",
+        });
+        await ctx.close();
+      }
+    });
+  }
+});
+
+test.describe("activity renders", () => {
+  test.skip(!SHOTS, "set SWARM_SHOTS=<dir> to capture renders");
+  test("capture detail-activity", async ({ browser, baseURL, request }) => {
+    for (const [label, width, height] of [
+      ["phone", 390, 1100],
+      ["desktop", 1280, 1000],
+    ] as const) {
+      await request.get("/__mock/reset");
+      const ctx = await browser.newContext({
+        baseURL,
+        viewport: { width, height },
+        deviceScaleFactor: 2,
+      });
+      const page = await ctx.newPage();
+      const at = Date.now();
+      await page.route("**/api/items/TASK-102", async (r) => {
+        const res = await r.fetch();
+        const body = await res.json();
+        body.activity = [
+          {
+            seq: 5,
+            kind: "request.resolved",
+            at: at - 60_000,
+            via: "assistant",
+            client_name: "Muse",
+            grant_id: "g1",
+            request_kind: "approve_plan",
+            state: "approved",
+          },
+          { seq: 4, kind: "item.changed", at: at - 180_000, actor: "user" },
+          {
+            seq: 3,
+            kind: "item.changed",
+            at: at - 240_000,
+            actor: "agent",
+            actor_name: "epic-orchestrator",
+          },
+          { seq: 2, kind: "item.changed", at: at - 300_000 },
+          {
+            seq: 1,
+            kind: "item.changed",
+            at: at - 540_000,
+            via: "assistant",
+            client_name: "Claude",
+            grant_id: "g2",
+          },
+        ];
+        await r.fulfill({ response: res, json: body });
+      });
+      await page.goto("/#/hierarchy?item=TASK-102");
+      const dialog = page.getByRole("dialog", { name: "TASK-102" });
+      await settled(dialog);
+      await page.getByRole("heading", { name: "Activity" }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `${SHOTS}/detail-activity-${label}.png`,
+        animations: "disabled",
+      });
+      await ctx.close();
+    }
+  });
+});

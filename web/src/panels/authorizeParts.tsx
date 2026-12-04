@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import {
   Card,
   CardContent,
@@ -11,6 +11,17 @@ import {
 export const Page = ({ children }: { children: ReactNode }) => (
   <main className="flex min-h-dvh items-center justify-center p-4">{children}</main>
 );
+
+/** The card's <h1>. Focus lands here on load so a screen reader reads the title first. */
+export function Heading({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h1 ref={ref} tabIndex={-1} className="outline-none">
+      {children}
+    </h1>
+  );
+}
 
 /** A small card for the ends of the flow: link unusable, denied, connected. */
 export function EndCard({
@@ -32,7 +43,7 @@ export function EndCard({
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             {icon}
-            <h1>{title}</h1>
+            <Heading>{title}</Heading>
           </CardTitle>
           <CardDescription>{description}</CardDescription>
         </CardHeader>

@@ -119,6 +119,9 @@ export const C = {
   signingIn: "Signing in…",
   signOut: "Sign out",
   account: "Account",
+  connectedAssistants: "Connected assistants",
+  connectedAssistantsHint:
+    "Assistants and tokens that can use your board. Revoke one to cut it off right away.",
   wrongLogin: "Wrong email or password.",
   tooManyAttempts: (seconds?: number) => {
     if (seconds === undefined) return "Too many attempts. Try again later.";
@@ -129,6 +132,8 @@ export const C = {
   newOrchestrator: "New orchestrator",
   newChore: "New chore",
   newItem: "New item",
+  /** The New button reads just "New" on a phone, where the row is tight; its accessible name stays the full label. */
+  newItemShort: "New",
   search: "Search name or key…",
   searchShort: "Search",
   type: "Type",
@@ -434,6 +439,74 @@ export const T = {
   advisorTotals: (tokens: string, cost: string) => joinParts(["Advisor", `${tokens} tokens`, cost]),
 };
 
+/** The Connected assistants sheet. */
+export const G = {
+  createdBy: (client: string) => `Created by ${client}`,
+  createdByLong: (client: string, age: string) => `Created by ${client} (assistant) · ${age}`,
+  activity: "Activity",
+  you: "You",
+  agentActor: "An agent",
+  assistantChip: "Assistant",
+  showMore: "Show more",
+  didItemChanged: "changed it",
+  didAgent: (agent: string) => (agent ? `controlled ${agent}` : "controlled an agent"),
+  // Rows with no named actor (the user, an agent or Swarm itself): the payload doesn't say who, so no subject.
+  itemChanged: "Changed",
+  agentChanged: (agent: string) => (agent ? `Agent ${agent} controlled` : "Agent controlled"),
+  requestResolved: (state: string) =>
+    state === "changes_requested"
+      ? "Request sent back"
+      : state === "answered"
+        ? "Question answered"
+        : "Request resolved",
+  didRequest: (kind: string, state: string) => {
+    if (state === "changes_requested") return "sent it back";
+    if (state === "answered") return "answered a question";
+    if (state === "approved") {
+      if (kind === "approve_plan") return "approved the plan";
+      if (kind === "approve_section") return "approved the spec";
+      if (kind === "approve_report") return "approved the report";
+      if (kind === "close_spike") return "closed the spike";
+      if (kind === "confirm_repos") return "confirmed the repositories";
+      return "accepted it";
+    }
+    return "resolved a request";
+  },
+  loading: "Loading…",
+  loadFailed: (reason: string) => `Couldn't load connected assistants: ${reason}`,
+  tryAgain: "Try again",
+  emptyTitle: "No assistants connected",
+  emptyBody: "Add Swarm as a connector in Claude, Grok or Muse, then sign in here when it asks.",
+  assistants: "Assistants",
+  tokens: "Access tokens",
+  tokensHint: "For tools that can't sign in. Make one on this Mac with",
+  tokensCommand: "swarm auth tokens create",
+  change: "Change",
+  revoke: "Revoke",
+  changeFor: (name: string) => `Change permissions for ${name}`,
+  revokeFor: (name: string) => `Revoke ${name}`,
+  revoking: "Revoking…",
+  connected: (age: string) => `Connected ${age}`,
+  created: (age: string) => `Created ${age}`,
+  lastUsed: (age: string) => `Last used ${age}`,
+  neverUsed: "Never used",
+  expiresIn: (span: string) => `Expires in ${span}`,
+  expiredAgo: (age: string) => `Expired ${age}`,
+  changesApply: (name: string) =>
+    `Changes apply from ${name}'s next request. Anything it already did stays as it is.`,
+  cancel: "Cancel",
+  save: "Save",
+  saving: "Saving…",
+  saveFailed: (reason: string) => `Couldn't save: ${reason}`,
+  saved: (name: string) => `${name}'s permissions changed`,
+  revokeTitle: (name: string) => `Revoke ${name}?`,
+  revokeAssistantBody: (name: string) =>
+    `${name} loses access to Swarm right away. What it already did stays on the board. To use it again, connect it again from ${name}.`,
+  revokeTokenBody:
+    "Anything using this token stops working right away. What it already did stays on the board.",
+  revoked: (name: string) => `${name} revoked`,
+};
+
 /** The assistant sign-in and consent screens (/oauth/authorize). */
 export const A = {
   loading: "Loading…",
@@ -450,13 +523,13 @@ export const A = {
   canDo: (client: string) => `What ${client} can do`,
   footnote: (client: string) =>
     `With Write and Control, ${client} can create and start work from what it reads. Nothing is merged without your answer unless you tick Approve.`,
-  noneTicked: "Tick at least one permission to connect.",
   signedInAs: (email: string) => `Signed in as ${email}`,
   deny: "Deny",
   allow: "Allow",
   connecting: "Connecting…",
   couldntConnect: (client: string) => `Couldn't connect ${client}`,
   offline: "Swarm is offline. Try again when your Mac is back.",
+  offlineTitle: "Can't reach Swarm",
   unusableTitle: "This link can't be used",
   badRedirectBody:
     "It would send you to an address the assistant didn't register, so Swarm stopped it. Nothing was connected.",

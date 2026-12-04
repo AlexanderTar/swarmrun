@@ -16,6 +16,7 @@ const narrow = (matches: boolean) =>
 
 function setup(url: Partial<BoardUrl> = {}, matches: number | null = null) {
   const setUrl = vi.fn();
+  const onConnectedAssistants = vi.fn();
   const user = userEvent.setup();
   render(
     <Header
@@ -25,9 +26,10 @@ function setup(url: Partial<BoardUrl> = {}, matches: number | null = null) {
       needsYou={0}
       onNewSpike={() => {}}
       onNewItem={() => {}}
+      onConnectedAssistants={onConnectedAssistants}
     />,
   );
-  return { setUrl, user };
+  return { setUrl, user, onConnectedAssistants };
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -112,6 +114,7 @@ describe("Header filters below sm", () => {
         needsYou={0}
         onNewSpike={onNewSpike}
         onNewItem={() => {}}
+        onConnectedAssistants={() => {}}
       />,
     );
     expect(screen.queryByRole("button", { name: "New orchestrator" })).not.toBeInTheDocument();
@@ -159,6 +162,7 @@ describe.each([
           needsYou={0}
           onNewSpike={() => {}}
           onNewItem={() => {}}
+          onConnectedAssistants={() => {}}
         />
       </SessionProvider>,
     );
@@ -174,9 +178,61 @@ describe.each([
     expect(signOut).toHaveBeenCalledTimes(1);
   });
 
-  it("has no Account menu in local mode", () => {
+  it("offers Connected assistants alone in local mode, with no email or Sign out", async () => {
     narrow(isNarrow);
-    setup();
-    expect(screen.queryByRole("button", { name: "Account" })).not.toBeInTheDocument();
+    const { user, onConnectedAssistants } = setup();
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(screen.queryByRole("menuitem", { name: "Sign out" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: "Connected assistants" }));
+    expect(onConnectedAssistants).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Header account menu", () => {
+  it("shows how many assistants are connected beside the entry, and nothing when there are none", async () => {
+    const user = userEvent.setup();
+    const props = {
+      url: DEFAULT_URL,
+      setUrl: () => {},
+      matches: null,
+      needsYou: 0,
+      onNewSpike: () => {},
+      onNewItem: () => {},
+      onConnectedAssistants: () => {},
+    };
+    const { rerender } = render(<Header {...props} assistants={3} />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(
+      await screen.findByRole("menuitem", { name: /^Connected assistants/ }),
+    ).toHaveTextContent("3");
+    await user.keyboard("{Escape}");
+    rerender(<Header {...props} assistants={0} />);
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    expect(
+      await screen.findByRole("menuitem", { name: "Connected assistants" }),
+    ).not.toHaveTextContent(/\d/);
+  });
+
+  it("offers Connected assistants above Sign out in a remote session", async () => {
+    const user = userEvent.setup();
+    const onConnectedAssistants = vi.fn();
+    render(
+      <SessionProvider value={{ remote: true, email: "me@example.com", signOut: () => {} }}>
+        <Header
+          url={DEFAULT_URL}
+          setUrl={() => {}}
+          matches={null}
+          needsYou={0}
+          onNewSpike={() => {}}
+          onNewItem={() => {}}
+          onConnectedAssistants={onConnectedAssistants}
+        />
+      </SessionProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "Account" }));
+    const items = (await screen.findAllByRole("menuitem")).map((i) => i.textContent);
+    expect(items).toEqual(["Connected assistants", "Sign out"]);
+    await user.click(screen.getByRole("menuitem", { name: "Connected assistants" }));
+    expect(onConnectedAssistants).toHaveBeenCalledTimes(1);
   });
 });

@@ -15,6 +15,7 @@ import type {
   CreateSpikeBody,
   CreateSpikeResponse,
   FlatItemsParams,
+  Grant,
   Graph,
   GraphScope,
   Item,
@@ -307,6 +308,10 @@ export function createApi({
         "GET",
         `/api/artifacts/${enc(id)}${query({ revision: o.revision, section: o.section })}`,
       ),
+    grants: () => call<{ grants: Grant[] }>("GET", "/api/auth/grants").then((r) => r.grants),
+    patchGrant: (id: string, scopes: string[]) =>
+      call<{ id: string; scopes: string[] }>("PATCH", `/api/auth/grants/${enc(id)}`, { scopes }),
+    revokeGrant: (id: string) => call<void>("DELETE", `/api/auth/grants/${enc(id)}`),
     settings: () => call<Settings>("GET", "/api/settings"),
     catalog: () => call<AgentCatalogEntry[]>("GET", "/api/catalog"),
     repos: (q = "") => call<ReposResponse>("GET", `/api/repos${query({ q })}`),

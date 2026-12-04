@@ -41,6 +41,9 @@ type HeaderProps = {
   needsYou: number;
   onNewSpike(): void;
   onNewItem(type: ItemType): void;
+  onConnectedAssistants(): void;
+  /** Connected assistants (access tokens not counted); shown beside the menu entry when above zero. */
+  assistants?: number;
 };
 
 const Field = ({
@@ -230,8 +233,9 @@ function NewItemMenu(
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button">
-          {C.newItem}
+        <Button type="button" aria-label={C.newItem}>
+          <span className="sm:hidden">{C.newItemShort}</span>
+          <span className="max-sm:hidden">{C.newItem}</span>
           <ChevronDown className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -249,10 +253,12 @@ function NewItemMenu(
   );
 }
 
-// Remote origins only: this Mac signs in with a token, so it has nothing to sign out of.
-function AccountMenu() {
+// Remote sessions sign in with a cookie and get the email and Sign out; this Mac gets only Connected assistants.
+function AccountMenu({
+  onConnectedAssistants,
+  assistants,
+}: Pick<HeaderProps, "onConnectedAssistants" | "assistants">) {
   const { remote, email, signOut } = useSession();
-  if (!remote) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -267,7 +273,7 @@ function AccountMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={C.account}>
-        {email && (
+        {remote && email && (
           <>
             <DropdownMenuLabel className="font-normal text-muted-foreground">
               {email}
@@ -275,7 +281,16 @@ function AccountMenu() {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onConnectedAssistants}>
+          {C.connectedAssistants}
+          {assistants ? (
+            <span className="ml-auto pl-4 text-muted-foreground">
+              <span className="sr-only">, </span>
+              {assistants}
+            </span>
+          ) : null}
+        </DropdownMenuItem>
+        {remote && <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -324,7 +339,7 @@ function NarrowHeader(p: HeaderProps) {
         </div>
         <FiltersPopover {...p} />
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} orchestratorItem />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} assistants={p.assistants} />
       </div>
     </header>
   );
@@ -348,7 +363,7 @@ export function Header(p: HeaderProps) {
           {C.newOrchestrator}
         </Button>
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} assistants={p.assistants} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">

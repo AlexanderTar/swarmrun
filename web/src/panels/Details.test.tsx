@@ -991,3 +991,93 @@ describe("Details panel (§16.9)", () => {
     );
   });
 });
+
+describe("Details attribution", () => {
+  const MIN = 60_000;
+  it("says which assistant created the item, under the title", async () => {
+    const d = createMockDaemon();
+    d.db.items.find((i) => i.key === "TASK-102")!.created_by_assistant = { client_name: "Muse" };
+    setup("TASK-102", {}, d);
+    expect(await screen.findByText(/Created by Muse \(assistant\)/)).toBeInTheDocument();
+  });
+
+  it("shows no assistant line on an item the board created", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByText(/Created by .*\(assistant\)/)).not.toBeInTheDocument();
+  });
+
+  it("lists activity newest first, naming the user, agent or assistant that acted and no one when unknown", async () => {
+    const d = createMockDaemon();
+    const at = Date.now();
+    d.db.activity = {
+      "TASK-102": [
+        {
+          seq: 3,
+          kind: "request.resolved",
+          at: at - MIN,
+          via: "assistant",
+          client_name: "Muse",
+          grant_id: "g1",
+          request_kind: "approve_plan",
+          state: "approved",
+        },
+        { seq: 4, kind: "item.changed", at: at - 3 * MIN, actor: "user" },
+        {
+          seq: 3,
+          kind: "item.changed",
+          at: at - 4 * MIN,
+          actor: "agent",
+          actor_name: "epic-orchestrator",
+        },
+        { seq: 2, kind: "item.changed", at: at - 5 * MIN },
+        {
+          seq: 1,
+          kind: "item.changed",
+          at: at - 9 * MIN,
+          via: "assistant",
+          client_name: "Claude",
+          grant_id: "g2",
+        },
+      ],
+    };
+    setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toHaveTextContent("Muse");
+    expect(within(rows[0]!).getByText("Assistant")).toBeInTheDocument();
+    expect(within(rows[0]!).getByText(/approved/)).toBeInTheDocument();
+    // "You" only where the daemon says the user acted.
+    expect(rows[1]).toHaveTextContent("You");
+    expect(rows[2]).toHaveTextContent("epic-orchestrator");
+    expect(rows[2]).not.toHaveTextContent("You");
+    expect(rows[3]).not.toHaveTextContent("You");
+    expect(rows[3]).toHaveTextContent("Changed");
+    for (const i of [1, 2, 3])
+      expect(within(rows[i]!).queryByText("Assistant")).not.toBeInTheDocument();
+    expect(rows[4]).toHaveTextContent("Claude");
+  });
+
+  it("shows the first 20 activity rows and the rest after Show more", async () => {
+    const d = createMockDaemon();
+    d.db.activity = {
+      "TASK-102": Array.from({ length: 25 }, (_, i) => ({
+        seq: 100 - i,
+        kind: "item.changed" as const,
+        at: Date.now() - i * MIN,
+      })),
+    };
+    const { user } = setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(25);
+  });
+
+  it("has no Activity section when there is no activity", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByRole("heading", { name: "Activity" })).not.toBeInTheDocument();
+  });
+});

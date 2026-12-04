@@ -153,6 +153,35 @@ func TestItemDetailCarriesAnActivityListFromTheAttributedEvents(t *testing.T) {
 	}
 }
 
+// A board edit is the user's own action: its activity row says so, so the web can read "You" only when
+// the user acted. An assistant's row stays an assistant's, with no user actor.
+func TestActivityRowsNameTheUserOnlyForWhatTheUserDid(t *testing.T) {
+	e := assistantRuntimeEnv(t)
+	_, tok := grantWith(t, e.env, "read", "write")
+	out := callTool(t, e.env, tok, "swarm_item_create", map[string]any{"type": "chore", "title": "Who did it"})
+	key, _ := out.Meta["key"].(string)
+	it := itemByKey(t, e, key)
+	if code, body := e.api("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "priority": 3}); code != 200 {
+		t.Fatalf("board edit = %d %s", code, body)
+	}
+	_, body := e.api("GET", "/api/items/"+key, nil)
+	detail := decode[struct {
+		Activity []struct {
+			Via   string `json:"via"`
+			Actor string `json:"actor"`
+		}
+	}](t, body)
+	if len(detail.Activity) != 2 {
+		t.Fatalf("activity = %s, want the assistant's create and the board's edit", body)
+	}
+	if got := detail.Activity[0]; got.Via != "" || got.Actor != "user" {
+		t.Errorf("board edit row = %+v, want actor user", got)
+	}
+	if got := detail.Activity[1]; got.Via != "assistant" || got.Actor != "" {
+		t.Errorf("assistant row = %+v, want via assistant and no user actor", got)
+	}
+}
+
 type createdBy struct {
 	ClientName string `json:"client_name"`
 }

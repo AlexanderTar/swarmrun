@@ -57,4 +57,5 @@ export type SheetState =
   | null
   | { kind: "spike"; intent?: SpikeIntent }
   | { kind: "item"; type: "epic" | "bug" | "story" | "task"; parentKey?: string }
-  | { kind: "spawn"; itemKey: string };
+  | { kind: "spawn"; itemKey: string }
+  | { kind: "assistants" };

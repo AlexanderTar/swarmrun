@@ -177,6 +177,9 @@ export interface ActivityRow {
   via?: "assistant";
   client_name?: string;
   grant_id?: string;
+  // Who acted when no assistant did: the user, or an agent (named). Absent when the daemon itself did.
+  actor?: "user" | "agent";
+  actor_name?: string;
   request_kind?: string;
   state?: string;
   agent?: string;
@@ -458,7 +461,7 @@ export interface Request {
   confirmed: string[] | null;
   binding: RequestBinding | null;
   response_text: string | null;
-  responded_via: "menubar" | "board" | "cli" | "terminal" | "auto" | null;
+  responded_via: "menubar" | "board" | "cli" | "terminal" | "auto" | "assistant" | null;
   responded_at: number | null;
   created_at: number;
   // True while an approval's native prompt is open in the asking agent's terminal (spec 2.2.1).
@@ -677,4 +680,17 @@ export interface Filter {
   q: string;
   type: ItemType | "";
   status: ItemStatus | "";
+}
+
+/** One row of GET /api/auth/grants: a connected assistant (oauth) or a personal access token (pat). */
+export interface Grant {
+  id: string;
+  name: string;
+  kind: "oauth" | "pat";
+  client_name?: string;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+  expires_at: number | null;
+  last_redirect_host: string;
 }

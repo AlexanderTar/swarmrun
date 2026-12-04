@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/advisor"
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/kb"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
@@ -118,6 +119,9 @@ func (s *Server) dispatch(ctx context.Context, c Caller, d ToolDef, args json.Ra
 	}
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
+	}
+	if c.AgentName != "" {
+		ctx = attribution.WithActor(ctx, attribution.Actor{Kind: attribution.ActorAgent, Name: c.AgentName})
 	}
 	return d.Handler(ctx, c, args)
 }

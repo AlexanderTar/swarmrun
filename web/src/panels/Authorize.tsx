@@ -12,8 +12,8 @@ type Api = ReturnType<typeof createApi>;
 
 type Screen =
   | { kind: "loading" }
-  | { kind: "unusable"; reason: "redirect" | "client" }
-  | { kind: "signin"; info: AuthorizeInfo; ranOut: boolean }
+  | { kind: "unusable"; reason: "redirect" | "client" | "offline" }
+  | { kind: "signin"; info: AuthorizeInfo; ranOut: boolean; email?: string }
   | { kind: "consent"; info: AuthorizeInfo; email?: string }
   | { kind: "done"; client: string; allowed: boolean; redirect: string };
 
@@ -22,6 +22,12 @@ const OpenBoard = () => (
     <a href="/">{A.openBoard}</a>
   </Button>
 );
+
+/** Only the daemon's own 400s say the link is bad; a 5xx, an offline relay or a dropped connection means the Mac is unreachable. */
+function unusableReason(e: unknown): "redirect" | "client" | "offline" {
+  if (!(e instanceof OAuthError) || e.status !== 400) return "offline";
+  return e.code === "invalid_redirect" ? "redirect" : "client";
+}
 
 function decisionError(e: unknown): string {
   if (e instanceof OAuthError && (e.code === "offline" || e.status === 503)) return A.offline;
@@ -52,7 +58,8 @@ export function Authorize({
         if (!live) return;
         setPicks(defaultPicks(info.scopes));
         setScreen(
-          me && !me.authenticated
+          // This Mac reports authenticated without any cookie, so it can't vouch for the decision call.
+          me && (!me.authenticated || me.origin === "local")
             ? { kind: "signin", info, ranOut: false }
             : { kind: "consent", info, email: me?.email },
         );
@@ -61,7 +68,7 @@ export function Authorize({
         live &&
         setScreen({
           kind: "unusable",
-          reason: e instanceof OAuthError && e.code === "invalid_redirect" ? "redirect" : "client",
+          reason: unusableReason(e),
         }),
     );
     return () => {
@@ -69,7 +76,7 @@ export function Authorize({
     };
   }, [api, search]);
 
-  async function decide(info: AuthorizeInfo, allow: boolean) {
+  async function decide(info: AuthorizeInfo, allow: boolean, email?: string) {
     setPending(true);
     setError("");
     try {
@@ -83,7 +90,7 @@ export function Authorize({
     } catch (e) {
       // The picks stay in state, so they are there when the user comes back from signing in.
       if (e instanceof OAuthError && (e.status === 401 || e.code === "login_required"))
-        setScreen({ kind: "signin", info, ranOut: true });
+        setScreen({ kind: "signin", info, ranOut: true, email });
       else setError(decisionError(e));
     } finally {
       setPending(false);
@@ -101,9 +108,21 @@ export function Authorize({
       return (
         <EndCard
           icon={<TriangleAlert className="size-4 text-destructive" aria-hidden />}
-          title={A.unusableTitle}
-          description={screen.reason === "redirect" ? A.badRedirectBody : A.badClientBody}
-          hint={screen.reason === "redirect" ? A.badRedirectHint : A.badClientHint}
+          title={screen.reason === "offline" ? A.offlineTitle : A.unusableTitle}
+          description={
+            screen.reason === "redirect"
+              ? A.badRedirectBody
+              : screen.reason === "offline"
+                ? A.offline
+                : A.badClientBody
+          }
+          hint={
+            screen.reason === "redirect"
+              ? A.badRedirectHint
+              : screen.reason === "offline"
+                ? undefined
+                : A.badClientHint
+          }
           actions={<OpenBoard />}
         />
       );
@@ -114,6 +133,7 @@ export function Authorize({
         <Login
           login={api.login}
           client={name}
+          email={screen.email}
           notice={ranOut ? { title: A.ranOutTitle, body: A.ranOutBody(name) } : undefined}
           onSignedIn={() =>
             void api.session().then(
@@ -136,7 +156,7 @@ export function Authorize({
           onPicks={setPicks}
           pending={pending}
           error={error}
-          onDecision={(allow) => void decide(info, allow)}
+          onDecision={(allow) => void decide(info, allow, email)}
         />
       );
     }
