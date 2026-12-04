@@ -144,6 +144,7 @@ func (s *Server) setCredentials(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, err)
 		return
 	}
+	s.grantsChanged(r) // a password change revokes every assistant grant
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -165,5 +166,6 @@ func (s *Server) logoutAll(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, err)
 		return
 	}
+	s.grantsChanged(r) // logout-all revokes every assistant grant
 	w.WriteHeader(http.StatusNoContent)
 }

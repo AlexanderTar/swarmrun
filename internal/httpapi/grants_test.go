@@ -355,3 +355,25 @@ func TestCreatingChangingAndRevokingAGrantTellsTheBoard(t *testing.T) {
 		t.Fatalf("a revoke that changed nothing published grants.changed %d times", n)
 	}
 }
+
+func TestRevokingEveryGrantAtOnceTellsTheBoard(t *testing.T) {
+	for _, c := range []struct {
+		name, method, path string
+		body               any
+	}{
+		{"logout-all", "DELETE", "/api/auth/sessions", nil},
+		{"password change", "PUT", "/api/auth/credentials", map[string]string{"email": testEmail, "password": "a brand new password"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e, _ := authEnv(t)
+			twoGrants(t, e)
+			before, _ := e.events.Latest(bg)
+			if code, out := e.api(c.method, c.path, c.body); code != 204 {
+				t.Fatalf("%s = %d %s", c.name, code, out)
+			}
+			if n := grantEvents(t, e, before); n != 1 {
+				t.Fatalf("grants.changed after %s = %d, want 1", c.name, n)
+			}
+		})
+	}
+}
