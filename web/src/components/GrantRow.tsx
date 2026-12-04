@@ -137,7 +137,7 @@ export function GrantRow(p: {
               ))}
             </div>
             <Meta grant={grant} now={now} />
-            <div className="flex gap-2 max-sm:col-span-2 max-sm:[&>*]:flex-1 sm:col-start-2 sm:row-start-1">
+            <div className="flex min-w-0 flex-wrap gap-2 max-sm:col-span-2 max-sm:[&>*]:min-w-0 max-sm:[&>*]:flex-auto sm:col-start-2 sm:row-start-1">
               <CollapsibleTrigger asChild>
                 <Button
                   ref={changeRef}
