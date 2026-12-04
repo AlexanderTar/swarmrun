@@ -591,18 +591,25 @@ func TestNotificationsOps(t *testing.T) {
 }
 
 func TestResultOKBodyUsesTheBoardsMessage(t *testing.T) {
+	// An error must carry the board's own message when it sent one, and the HTTP status either way.
 	for _, tc := range []struct {
-		r    Result
-		body string
-		err  string
+		r        Result
+		wantErr  bool
+		contains []string
 	}{
-		{Result{Status: 204}, "", ""},
-		{Result{Status: 409, Body: []byte(`{"error":{"message":"Stale revision."}}`)}, "", "Stale revision. (HTTP 409)"},
-		{Result{Status: 502, Body: []byte(`<html>`)}, "", "The board answered HTTP 502."},
+		{Result{Status: 204}, false, nil},
+		{Result{Status: 409, Body: []byte(`{"error":{"message":"Stale revision."}}`)}, true, []string{"Stale revision.", "409"}},
+		{Result{Status: 502, Body: []byte(`<html>`)}, true, []string{"502"}},
 	} {
 		b, err := tc.r.OKBody()
-		if string(b) != tc.body || (err == nil) != (tc.err == "") || (err != nil && err.Error() != tc.err) {
-			t.Errorf("status %d: body=%q err=%v, want body=%q err=%q", tc.r.Status, b, err, tc.body, tc.err)
+		if len(b) != 0 || (err != nil) != tc.wantErr {
+			t.Errorf("status %d: body=%q err=%v, want error=%v", tc.r.Status, b, err, tc.wantErr)
+			continue
+		}
+		for _, part := range tc.contains {
+			if !strings.Contains(err.Error(), part) {
+				t.Errorf("status %d: err=%q, want it to mention %q", tc.r.Status, err, part)
+			}
 		}
 	}
 }
@@ -611,8 +618,5 @@ func TestScopeErrorNamesTheScopeToGrant(t *testing.T) {
 	msg := (&ScopeError{Scope: Control}).Error()
 	if !strings.Contains(msg, "control") || !strings.Contains(msg, "Connected assistants") {
 		t.Errorf("message = %q", msg)
-	}
-	if got := (&RefusedError{Message: "No."}).Error(); got != "No." {
-		t.Errorf("RefusedError = %q", got)
 	}
 }

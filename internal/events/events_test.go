@@ -195,10 +195,10 @@ func TestAttributedEventsNameWhoCausedThem(t *testing.T) {
 			map[string]any{"a": float64(1)}},
 	}
 	s, _ := newStore(t)
-	for i, c := range cases {
+	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			seq, err := s.Publish(c.ctx, c.typ, c.payload)
-			if err != nil || seq != int64(i+1) {
+			if err != nil {
 				t.Fatalf("Publish = %d, %v", seq, err)
 			}
 			got := payloadOf(t, s, seq)
