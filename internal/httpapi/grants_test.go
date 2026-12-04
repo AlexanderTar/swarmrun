@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/oauth"
 )
 
@@ -304,5 +305,53 @@ func TestLogoutAllRevokesEveryGrantButASingleLogoutDoesNot(t *testing.T) {
 		if _, ok := e.s.Grants.Authenticate(bg, tok); ok {
 			t.Fatal("a token survived logout-all")
 		}
+	}
+}
+
+// grantEvents counts the grants.changed events published after seq.
+func grantEvents(t *testing.T, e *env, after int64) int {
+	t.Helper()
+	evs, err := e.events.After(bg, after, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, ev := range evs {
+		if ev.Type == events.GrantsChanged {
+			n++
+		}
+	}
+	return n
+}
+
+func TestCreatingChangingAndRevokingAGrantTellsTheBoard(t *testing.T) {
+	e, _ := authEnv(t)
+	mark := func() int64 { v, _ := e.events.Latest(bg); return v }
+
+	before := mark()
+	g, _ := createPAT(t, e, map[string]any{"name": "ci"})
+	if n := grantEvents(t, e, before); n != 1 {
+		t.Fatalf("grants.changed after create = %d, want 1", n)
+	}
+	before = mark()
+	if code, out := e.api("PATCH", "/api/auth/grants/"+g.ID, map[string]any{"scopes": []string{"write"}}); code != 200 {
+		t.Fatalf("patch = %d %s", code, out)
+	}
+	if n := grantEvents(t, e, before); n != 1 {
+		t.Fatalf("grants.changed after patch = %d, want 1", n)
+	}
+	before = mark()
+	if code, out := e.api("DELETE", "/api/auth/grants/"+g.ID, nil); code != 204 {
+		t.Fatalf("revoke = %d %s", code, out)
+	}
+	if n := grantEvents(t, e, before); n != 1 {
+		t.Fatalf("grants.changed after revoke = %d, want 1", n)
+	}
+	before = mark()
+	if code, _ := e.api("DELETE", "/api/auth/grants/"+g.ID, nil); code != 404 {
+		t.Fatalf("second revoke = %d, want 404", code)
+	}
+	if n := grantEvents(t, e, before); n != 0 {
+		t.Fatalf("a revoke that changed nothing published grants.changed %d times", n)
 	}
 }

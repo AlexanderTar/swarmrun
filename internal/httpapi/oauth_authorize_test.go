@@ -363,3 +363,19 @@ func TestAnAllowWhoseCodeIsNeverExchangedLeavesNoGrantBehind(t *testing.T) {
 		t.Errorf("exchanging the abandoned code = %d, want 400", rec.Code)
 	}
 }
+
+func TestAnAssistantConnectingTellsTheBoard(t *testing.T) {
+	e := oauthEnv(t, true)
+	c := newClient(t, e, "Claude", claudeCB)
+	cookie := signedIn(t, e, OriginTunnel)
+	before, _ := e.events.Latest(bg)
+	redirectOf(t, decide(e, cookie, decisionBody(c, claudeCB, true, []string{"read"}, "state", "s")))
+	if n := grantEvents(t, e, before); n != 1 {
+		t.Fatalf("grants.changed after an allow = %d, want 1", n)
+	}
+	before, _ = e.events.Latest(bg)
+	redirectOf(t, decide(e, cookie, decisionBody(c, claudeCB, false, nil, "state", "s")))
+	if n := grantEvents(t, e, before); n != 0 {
+		t.Fatalf("a denied sign-in published grants.changed %d times", n)
+	}
+}

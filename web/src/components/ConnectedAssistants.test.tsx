@@ -1,5 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { describe, expect, it } from "vitest";
+import { useQuery } from "../data/hooks";
+import { qk } from "../data/queries";
 import { createMockDaemon } from "../mock/daemon";
 import { renderWithDaemon } from "../test/render";
 import { ConnectedAssistants } from "./ConnectedAssistants";
@@ -17,6 +20,21 @@ const row = async (name: string) =>
 
 const calls = (daemon: ReturnType<typeof createMockDaemon>, method: string, path: string) =>
   daemon.calls.filter((c) => c.method === method && c.path === path);
+
+// The app keeps the grants list for the Account menu count; this stands in for it.
+function Host() {
+  const [shown, setShown] = useState(false);
+  const grants = useQuery(qk.grants, (api) => api.grants());
+  return (
+    <>
+      <p>{grants.data ? `${grants.data.length} held` : "loading"}</p>
+      <button type="button" onClick={() => setShown(true)}>
+        Open assistants
+      </button>
+      {shown && <ConnectedAssistants onClose={() => setShown(false)} />}
+    </>
+  );
+}
 
 describe("Connected assistants list", () => {
   it("lists assistants and access tokens from the daemon, each with its permission badges", async () => {
@@ -71,6 +89,18 @@ describe("Connected assistants list", () => {
     daemon.override("GET /api/auth/grants", () => ({ status: 200, body: { grants: [] } }));
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No assistants connected")).toBeInTheDocument();
+  });
+});
+
+describe("Fresh grants", () => {
+  it("loads the grants again when the sheet opens, even when the account menu already holds a list", async () => {
+    const daemon = createMockDaemon();
+    const { user } = renderWithDaemon(<Host />, { daemon });
+    await screen.findByText(`${daemon.db.grants.length} held`);
+    const added = { ...daemon.db.grants[0]!, id: "grt_new", name: "Zed", created_at: Date.now() };
+    daemon.db.grants.push(added);
+    await user.click(screen.getByRole("button", { name: "Open assistants" }));
+    expect(await screen.findByRole("button", { name: "Revoke Zed" })).toBeInTheDocument();
   });
 });
 

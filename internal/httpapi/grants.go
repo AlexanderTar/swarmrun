@@ -1,11 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/oauth"
 )
 
@@ -49,6 +51,17 @@ func viewOf(g oauth.Grant) grantView {
 	return grantView{ID: g.ID, Name: g.Name, Kind: g.Kind, ClientName: g.ClientName, Scopes: g.Scopes,
 		CreatedAt: g.CreatedAt.UnixMilli(), LastUsedAt: optMillis(g.LastUsedAt), ExpiresAt: optMillis(g.ExpiresAt),
 		LastRedirectHost: g.LastRedirectHost}
+}
+
+// grantsChanged tells every open board that the list of grants changed, so a list or count it
+// holds is read again. A failed publish only costs freshness, never the change itself.
+func (s *Server) grantsChanged(r *http.Request) {
+	if s.Events == nil {
+		return
+	}
+	if _, err := s.Events.Publish(context.WithoutCancel(r.Context()), events.GrantsChanged, map[string]any{}); err != nil {
+		s.Log("httpapi: publish %s: %v", events.GrantsChanged, err)
+	}
 }
 
 func (s *Server) listGrants(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +117,7 @@ func (s *Server) createGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, grantErr(err))
 		return
 	}
+	s.grantsChanged(r)
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{"grant": viewOf(g), "token": token})
 }
@@ -118,6 +132,7 @@ func (s *Server) revokeGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, errNoGrant)
 		return
 	}
+	s.grantsChanged(r)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -134,6 +149,7 @@ func (s *Server) patchGrant(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, grantErr(err))
 		return
 	}
+	s.grantsChanged(r)
 	scopes, _ := oauth.NormalizeScopes(body.Scopes)
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "scopes": scopes})
 }

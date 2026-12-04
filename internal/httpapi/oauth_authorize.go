@@ -137,5 +137,6 @@ func (s *Server) authorizeDecision(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, err)
 		return
 	}
+	s.grantsChanged(r)
 	writeJSON(w, http.StatusOK, map[string]string{"redirect": redirectWith(req.RedirectURI, "code", code, "state", raw.State)})
 }

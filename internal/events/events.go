@@ -23,6 +23,7 @@ const (
 	SettingsChanged   = "settings.changed"
 	CatalogChanged    = "catalog.changed"
 	ReposChanged      = "repos.changed"
+	GrantsChanged     = "grants.changed"
 
 	AgentChanged        = "agent.changed"
 	AgentDetached       = "agent.detached"

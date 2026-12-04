@@ -21,6 +21,8 @@ export function keysForEvent(e: BoardEvent): string[] {
       return ["catalog"];
     case "repos.changed": // P1 addition (contracts doc §5)
       return ["repos:"];
+    case "grants.changed":
+      return ["grants"];
     default:
       return [];
   }

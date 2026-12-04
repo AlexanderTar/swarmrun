@@ -37,6 +37,12 @@ export function ConnectedAssistants({ onClose }: { onClose(): void }) {
   // After a revoke, focus moves to the next row's Revoke button, or to the sheet when none is left.
   const focusNext = useRef<string | "sheet" | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  // The Account menu already holds a list; opening the sheet reads it again so it is never stale.
+  const heldOnOpen = useRef(grants.data !== undefined);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per open
+  useEffect(() => {
+    if (heldOnOpen.current) grants.reload();
+  }, []);
 
   const all = [...(grants.data ?? [])].sort(newestFirst);
   const assistants = all.filter((g) => g.kind === "oauth");

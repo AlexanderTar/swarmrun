@@ -16,6 +16,7 @@ describe("keysForEvent (§7.1)", () => {
     ["settings.changed", {}, ["settings"]],
     ["catalog.changed", [], ["catalog"]],
     ["repos.changed", { scanning: false, found: 3 }, ["repos:"]],
+    ["grants.changed", {}, ["grants"]],
     ["reset", null, [""]],
     ["usage.changed", {}, []],
     ["notification.created", {}, []],
