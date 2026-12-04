@@ -76,7 +76,9 @@ export function Sheet(p: {
           </>
         ) : (
           <SheetHeader className="border-b border-border py-4 pl-[max(1.25rem,env(safe-area-inset-left))] pr-[max(4rem,calc(env(safe-area-inset-right)_+_3.5rem))]">
-            <SheetTitle className="break-words text-[15px] font-semibold">{p.title}</SheetTitle>
+            <SheetTitle className="break-words text-[0.9375rem] font-semibold">
+              {p.title}
+            </SheetTitle>
             {p.subtitle && <SheetDescription>{p.subtitle}</SheetDescription>}
           </SheetHeader>
         )}

@@ -92,12 +92,14 @@ export function GrantRow(p: {
   };
   const Icon = grant.kind === "pat" ? KeyRound : Bot;
   // The row wraps (flex-wrap, not a grid): when the buttons don't fit beside the name (large text, a narrow
-  // window) they drop to their own line instead of squeezing the name away.
+  // window) they drop to their own line instead of squeezing the name away. CSS can't see a wrap, so the row
+  // is a container and the buttons go last below 21rem, a little over the width the name (9rem) and the
+  // buttons (10rem at rest, more while revoking) need side by side; rem follows the text size.
   return (
     <Collapsible asChild open={p.editing} onOpenChange={onOpenChange}>
       <li
         ref={rowRef}
-        className="flex flex-wrap gap-x-2 gap-y-1.5 rounded border border-border p-3"
+        className="@container flex flex-wrap gap-x-2 gap-y-1.5 rounded border border-border p-3"
       >
         <div className="order-1 flex min-w-0 flex-[1_1_9rem] items-center gap-2">
           <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -149,7 +151,7 @@ export function GrantRow(p: {
               ))}
             </div>
             <Meta grant={grant} now={now} />
-            <div className="order-2 ml-auto flex max-w-full min-w-0 flex-wrap gap-2 max-sm:order-4 max-sm:basis-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:flex-auto">
+            <div className="order-2 ml-auto flex max-w-full min-w-0 flex-wrap gap-2 max-sm:order-4 max-sm:basis-full max-sm:[&>*]:min-w-0 max-sm:[&>*]:flex-auto @max-[21rem]:order-4 @max-[21rem]:basis-full @max-[21rem]:[&>*]:min-w-0 @max-[21rem]:[&>*]:flex-auto">
               <CollapsibleTrigger asChild>
                 <Button
                   ref={changeRef}
