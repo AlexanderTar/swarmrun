@@ -452,7 +452,7 @@ export const G = {
   didAgent: (agent: string) => (agent ? `controlled ${agent}` : "controlled an agent"),
   // Rows with no named actor (the user, an agent or Swarm itself): the payload doesn't say who, so no subject.
   itemChanged: "Changed",
-  agentChanged: (agent: string) => (agent ? `Agent ${agent} controlled` : "Agent controlled"),
+  agentChanged: (agent: string) => (agent ? `Agent ${agent} changed` : "An agent changed"),
   requestResolved: (state: string) =>
     state === "changes_requested"
       ? "Request sent back"

@@ -46,6 +46,11 @@ func (c *client) do(method, path string, body, out any) error {
 	if method != http.MethodGet {
 		req.Header.Set("X-Swarm-Via", "cli") // contracts W7
 	}
+	// Inside an agent the session says whose call this is; the daemon uses it only to name the agent
+	// in the activity, never to widen what the call may do.
+	if ses := os.Getenv("SWARM_SESSION"); ses != "" {
+		req.Header.Set("X-Swarm-Session", ses)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

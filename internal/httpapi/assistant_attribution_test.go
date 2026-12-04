@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/ids"
+	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
 // eventsOf is every stored event of a type, oldest first, with its payload parsed.
@@ -275,4 +276,50 @@ func TestItemDetailActivityShowsAnAssistantsResolvedByClose(t *testing.T) {
 		}
 	}
 	t.Errorf("activity lacks the assistant's item.resolved row: %s", detailBody)
+}
+
+// activityActor edits an item's priority with the daemon token (plus any extra headers) and returns
+// the actor the newest activity row names.
+func activityActor(t *testing.T, e *runtimeEnv, headers ...string) (actor, name string) {
+	t.Helper()
+	_, body := e.api("POST", "/api/items", map[string]any{"type": "chore", "title": "Who edited"})
+	key := decode[struct{ Key string }](t, body).Key
+	it := itemByKey(t, e, key)
+	if code, out := e.call("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "priority": 3}, daemonToken, headers...); code != 200 {
+		t.Fatalf("edit = %d %s", code, out)
+	}
+	_, body = e.api("GET", "/api/items/"+key, nil)
+	detail := decode[struct {
+		Activity []struct {
+			Actor     string `json:"actor"`
+			ActorName string `json:"actor_name"`
+		}
+	}](t, body)
+	if len(detail.Activity) == 0 {
+		t.Fatalf("no activity in %s", body)
+	}
+	return detail.Activity[0].Actor, detail.Activity[0].ActorName
+}
+
+// The daemon token is the user's from the board and a person's terminal, but an agent's own swarm CLI
+// call carries the agent's session, and the activity then names that agent instead of "You".
+func TestAnAgentsCLIWriteIsAttributedToTheAgentNotTheUser(t *testing.T) {
+	e, seed := newRuntimeServer(t)
+	var itemID, rootID string
+	if err := e.s.DB.QueryRowContext(bg, `SELECT id, root_id FROM items WHERE key = ?`, seed.TaskKey).Scan(&itemID, &rootID); err != nil {
+		t.Fatal(err)
+	}
+	agentID := seedAgent(t, e, runtime.RoleCoder, itemID, rootID, "", "doc-writer")
+	ses, _ := seedSession(t, e, agentID, "doc-writer", 1, "running")
+
+	if actor, name := activityActor(t, e); actor != "user" || name != "" {
+		t.Errorf("board or terminal write = %q %q, want the user", actor, name)
+	}
+	if actor, name := activityActor(t, e, "X-Swarm-Session", ses); actor != "agent" || name != "doc-writer" {
+		t.Errorf("write from inside the agent = %q %q, want agent doc-writer", actor, name)
+	}
+	// A session id nobody holds is no proof of anything: it must not read as the user or as an agent.
+	if actor, name := activityActor(t, e, "X-Swarm-Session", "ses_unknown"); actor != "" || name != "" {
+		t.Errorf("write claiming an unknown session = %q %q, want no actor", actor, name)
+	}
 }

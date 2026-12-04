@@ -272,8 +272,7 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 				return
 			}
 			if origin != OriginAssistant {
-				// the daemon token and the login cookie are the user's: board, menubar and CLI
-				r = r.WithContext(attribution.WithActor(r.Context(), attribution.Actor{Kind: attribution.ActorUser}))
+				r = r.WithContext(s.withCaller(r, origin))
 			}
 		case authSession:
 			if _, ok := s.sessionAuth(r); !ok {
@@ -283,6 +282,25 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 		}
 		rt.h(w, r)
 	}
+}
+
+// sessionHeader is the session a swarm CLI call says it runs in (SWARM_SESSION inside an agent).
+const sessionHeader = "X-Swarm-Session"
+
+// withCaller records who is behind an authenticated daemon call: the user for the board, the menubar
+// and a person's terminal, or the agent whose session a local CLI call names. The claim only picks
+// the name shown in the activity; it never changes what the call may do, since the daemon token
+// already allowed it. A session nobody holds names no one rather than passing for the user.
+func (s *Server) withCaller(r *http.Request, origin Origin) context.Context {
+	ctx := r.Context()
+	if ses := r.Header.Get(sessionHeader); ses != "" && origin == OriginLocal {
+		var name string
+		if err := s.DB.QueryRowContext(ctx, `SELECT a.name FROM sessions ses JOIN agents a ON a.id = ses.agent_id WHERE ses.id = ?`, ses).Scan(&name); err != nil {
+			return ctx
+		}
+		return attribution.WithActor(ctx, attribution.Actor{Kind: attribution.ActorAgent, Name: name})
+	}
+	return attribution.WithActor(ctx, attribution.Actor{Kind: attribution.ActorUser})
 }
 
 // daemonAuthorized is the check behind authDaemon routes. The daemon token never

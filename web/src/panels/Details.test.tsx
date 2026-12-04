@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast as sonner } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { G } from "../copy";
 import { useConnection } from "../data/hooks";
 import { createMockDaemon } from "../mock/daemon";
 import { SessionProvider } from "../state/session";
@@ -1013,7 +1014,7 @@ describe("Details attribution", () => {
     d.db.activity = {
       "TASK-102": [
         {
-          seq: 3,
+          seq: 5,
           kind: "request.resolved",
           at: at - MIN,
           via: "assistant",
@@ -1045,18 +1046,20 @@ describe("Details attribution", () => {
     const list = await screen.findByRole("list", { name: "Activity" });
     const rows = within(list).getAllByRole("listitem");
     expect(rows).toHaveLength(5);
+    const chip = (i: number) => within(rows[i]!).queryByText(G.assistantChip);
+    // The assistant, by its own name and chip.
     expect(rows[0]).toHaveTextContent("Muse");
-    expect(within(rows[0]!).getByText("Assistant")).toBeInTheDocument();
-    expect(within(rows[0]!).getByText(/approved/)).toBeInTheDocument();
+    expect(chip(0)).toBeInTheDocument();
     // "You" only where the daemon says the user acted.
-    expect(rows[1]).toHaveTextContent("You");
+    expect(rows[1]).toHaveTextContent(G.you);
     expect(rows[2]).toHaveTextContent("epic-orchestrator");
-    expect(rows[2]).not.toHaveTextContent("You");
-    expect(rows[3]).not.toHaveTextContent("You");
-    expect(rows[3]).toHaveTextContent("Changed");
-    for (const i of [1, 2, 3])
-      expect(within(rows[i]!).queryByText("Assistant")).not.toBeInTheDocument();
+    expect(rows[2]).not.toHaveTextContent(G.you);
+    // No actor recorded: no subject at all, so never "You" and never an assistant.
+    expect(rows[3]).not.toHaveTextContent(G.you);
+    expect(rows[3]).toHaveTextContent(G.itemChanged);
+    for (const i of [1, 2, 3]) expect(chip(i)).not.toBeInTheDocument();
     expect(rows[4]).toHaveTextContent("Claude");
+    expect(chip(4)).toBeInTheDocument();
   });
 
   it("shows the first 20 activity rows and the rest after Show more", async () => {
