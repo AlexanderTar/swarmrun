@@ -208,6 +208,15 @@ func (s *Store) Authenticate(ctx context.Context, token string) (Principal, bool
 	return p, true
 }
 
+// liveGrant is the SQL condition (on assistant_grants g, two ? for now in ms)
+// for a grant that still connects an assistant: not revoked, a PAT not past
+// its expiry, and an OAuth sign-in that has not lapsed. A sign-in has lapsed
+// when it holds tokens and none is unexpired; its 30-day refresh token is the
+// last to go. One with no tokens yet is mid sign-in (see sweepAbandoned).
+const liveGrant = `g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > ?)
+	AND (g.kind != 'oauth' OR NOT EXISTS (SELECT 1 FROM assistant_tokens t WHERE t.grant_id = g.id)
+		OR EXISTS (SELECT 1 FROM assistant_tokens t WHERE t.grant_id = g.id AND t.expires_at > ?))`
+
 // ListGrants returns the live grants, oldest first: not revoked, and for a PAT not expired.
 func (s *Store) ListGrants(ctx context.Context) ([]Grant, error) {
 	if err := s.sweepAbandoned(ctx); err != nil {

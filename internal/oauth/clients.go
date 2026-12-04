@@ -83,19 +83,29 @@ func cleanName(name string) string {
 	return name
 }
 
-// RegisterClient stores a public client. Clients that never signed in and are
-// older than ClientGrace are deleted first; ErrTooManyClients means the cap
-// still holds after that.
+// RegisterClient stores a public client. Clients past ClientGrace with no live
+// grant (never signed in, or every grant revoked or lapsed) are deleted first,
+// with their grant rows and, by cascade, those grants' tokens and codes: nothing
+// reads a dead grant, and the events and activity log carry the grant id and
+// client name in their own payloads. ErrTooManyClients means the cap still
+// holds after that.
 func (s *Store) RegisterClient(ctx context.Context, name string, redirectURIs []string) (Client, error) {
 	if err := validRedirectURIs(redirectURIs); err != nil {
 		return Client{}, err
 	}
 	uris, _ := json.Marshal(redirectURIs)
 	c := Client{ID: ids.New("cli"), Name: cleanName(name), RedirectURIs: slices.Clone(redirectURIs), CreatedAt: s.now()}
+	if err := s.sweepAbandoned(ctx); err != nil { // a sign-in nobody completed is not a live grant
+		return Client{}, err
+	}
 	err := s.db.Tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM assistant_clients WHERE created_at <= ?
-			AND NOT EXISTS (SELECT 1 FROM assistant_grants g WHERE g.client_id = assistant_clients.id)`,
-			db.Millis(c.CreatedAt.Add(-ClientGrace))); err != nil {
+		unused := `SELECT id FROM assistant_clients WHERE created_at <= ? AND NOT EXISTS
+			(SELECT 1 FROM assistant_grants g WHERE g.client_id = assistant_clients.id AND ` + liveGrant + `)`
+		cutoff, now := db.Millis(c.CreatedAt.Add(-ClientGrace)), db.Millis(c.CreatedAt)
+		if _, err := tx.ExecContext(ctx, `DELETE FROM assistant_grants WHERE client_id IN (`+unused+`)`, cutoff, now, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM assistant_clients WHERE id IN (`+unused+`)`, cutoff, now, now); err != nil {
 			return err
 		}
 		var n int

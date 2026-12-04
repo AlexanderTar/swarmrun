@@ -96,7 +96,11 @@ func TestRegisterClientCapsAtFiftyAfterCollectingGrantless(t *testing.T) {
 		t.Fatalf("51st = %v, want ErrTooManyClients", err)
 	}
 	// a client that signed in is kept; the 49 grantless ones age out after 24 h
-	if _, err := s.CreateGrant(bg, first.ID, "g", nil); err != nil {
+	g, err := s.CreateGrant(bg, first.ID, "g", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.IssueToken(bg, g.ID, KindRefresh, RefreshTTL); err != nil {
 		t.Fatal(err)
 	}
 	clk.t = clk.t.Add(ClientGrace - time.Minute)
@@ -117,16 +121,68 @@ func TestRegisterClientCapsAtFiftyAfterCollectingGrantless(t *testing.T) {
 	}
 }
 
-func TestRevokedGrantKeepsItsClient(t *testing.T) {
+// connectAndRevoke is one assistant connecting (register, sign in, get tokens) and then being revoked.
+func connectAndRevoke(t *testing.T, s *Store, name string) Client {
+	t.Helper()
+	c, err := s.RegisterClient(bg, name, []string{"https://example.com/cb"})
+	if err != nil {
+		t.Fatalf("register %s: %v", name, err)
+	}
+	g, err := s.CreateGrant(bg, c.ID, name, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.IssueToken(bg, g.ID, KindRefresh, RefreshTTL); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := s.RevokeGrant(bg, g.ID); !ok || err != nil {
+		t.Fatalf("revoke = %v, %v", ok, err)
+	}
+	return c
+}
+
+func TestRegistrationSurvivesManyConnectAndRevokeCycles(t *testing.T) {
 	s, clk, _ := newStore(t)
-	c, _ := s.RegisterClient(bg, "c", []string{"https://example.com/cb"})
-	g, _ := s.CreateGrant(bg, c.ID, "g", nil)
-	s.RevokeGrant(bg, g.ID)
-	clk.t = clk.t.Add(48 * time.Hour)
-	if _, err := s.RegisterClient(bg, "d", []string{"https://example.com/cb"}); err != nil {
+	for i := range 60 {
+		connectAndRevoke(t, s, fmt.Sprintf("assistant %d", i))
+		clk.t = clk.t.Add(time.Hour)
+	}
+}
+
+func TestClientSweepKeepsLiveGrantsAndFreesRevokedOnes(t *testing.T) {
+	s, clk, d := newStore(t)
+	uri := []string{"https://example.com/cb"}
+	revoked := connectAndRevoke(t, s, "revoked")
+	live, _ := s.RegisterClient(bg, "live", uri)
+	g, _ := s.CreateGrant(bg, live.ID, "live", nil)
+	if _, _, err := s.IssueToken(bg, g.ID, KindRefresh, RefreshTTL); err != nil {
+		t.Fatal(err)
+	}
+	clk.t = clk.t.Add(ClientGrace + time.Minute)
+	if _, err := s.RegisterClient(bg, "new", uri); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Client(bg, live.ID); err != nil {
+		t.Fatalf("a client with a live grant was collected: %v", err)
+	}
+	if _, err := s.Client(bg, revoked.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a client whose only grant was revoked = %v, want it collected", err)
+	}
+	var n int
+	d.QueryRow(`SELECT COUNT(*) FROM assistant_grants`).Scan(&n)
+	if n != 1 {
+		t.Fatalf("%d grants left, want only the live one", n)
+	}
+}
+
+func TestClientSweepWaitsOutTheGracePeriod(t *testing.T) {
+	s, clk, _ := newStore(t)
+	c := connectAndRevoke(t, s, "revoked")
+	clk.t = clk.t.Add(ClientGrace - time.Minute)
+	if _, err := s.RegisterClient(bg, "new", []string{"https://example.com/cb"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Client(bg, c.ID); err != nil {
-		t.Fatalf("a client with a (revoked) grant row must survive collection: %v", err)
+		t.Fatalf("a client inside the grace period was collected: %v", err)
 	}
 }
