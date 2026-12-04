@@ -320,6 +320,8 @@ type activityRowWire struct {
 	Via         string `json:"via,omitempty"`
 	ClientName  string `json:"client_name,omitempty"`
 	GrantID     string `json:"grant_id,omitempty"`
+	Actor       string `json:"actor,omitempty"`      // user or agent, when no assistant did it
+	ActorName   string `json:"actor_name,omitempty"` // the agent's name
 	RequestKind string `json:"request_kind,omitempty"`
 	State       string `json:"state,omitempty"`
 	Agent       string `json:"agent,omitempty"`
@@ -339,6 +341,8 @@ func (s *Server) activityOut(ctx context.Context, key string) ([]activityRowWire
 			Via        string `json:"via"`
 			ClientName string `json:"client_name"`
 			GrantID    string `json:"grant_id"`
+			Actor      string `json:"actor"`
+			ActorName  string `json:"actor_name"`
 			Kind       string `json:"kind"`
 			State      string `json:"state"`
 			Name       string `json:"name"`
@@ -346,7 +350,7 @@ func (s *Server) activityOut(ctx context.Context, key string) ([]activityRowWire
 		if json.Unmarshal(ev.Payload, &p) != nil {
 			continue
 		}
-		row := activityRowWire{Seq: ev.Seq, Kind: ev.Type, At: ev.CreatedAt, Via: p.Via, ClientName: p.ClientName, GrantID: p.GrantID}
+		row := activityRowWire{Seq: ev.Seq, Kind: ev.Type, At: ev.CreatedAt, Via: p.Via, ClientName: p.ClientName, GrantID: p.GrantID, Actor: p.Actor, ActorName: p.ActorName}
 		switch ev.Type {
 		case events.RequestResolved:
 			row.RequestKind, row.State = p.Kind, p.State

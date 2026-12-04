@@ -33,18 +33,21 @@ const (
 	WorktreeDiscarded   = "worktree.discarded"
 )
 
-// attributed are the events that say which assistant caused them, when one did:
-// an item change, a request answer and an agent control. Board and agent
-// callers carry no assistant, so their events keep their old shape.
+// attributed are the events that say who caused them: the assistant, or else the
+// user or agent the call's context names. Work the daemon does on its own
+// carries neither, so its events keep their old shape.
 var attributed = map[string]bool{ItemChanged: true, ItemResolved: true, RequestResolved: true, AgentChanged: true}
 
-// withWho adds {via, grant_id, client_name} to a JSON object payload; any other payload is left alone.
-func withWho(body []byte, who attribution.Who) []byte {
+// withFields adds string fields to a JSON object payload; any other payload is left alone.
+func withFields(body []byte, fields map[string]string) []byte {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(body, &obj) != nil || obj == nil {
 		return body
 	}
-	for k, v := range map[string]string{"via": attribution.Via, "grant_id": who.GrantID, "client_name": who.ClientName} {
+	for k, v := range fields {
+		if v == "" {
+			continue
+		}
 		obj[k], _ = json.Marshal(v)
 	}
 	out, err := json.Marshal(obj)
@@ -78,8 +81,12 @@ func (s *Store) Append(ctx context.Context, tx *sql.Tx, typ string, payload any)
 	if err != nil {
 		return 0, err
 	}
-	if who, ok := attribution.From(ctx); ok && attributed[typ] {
-		body = withWho(body, who)
+	if attributed[typ] {
+		if who, ok := attribution.From(ctx); ok {
+			body = withFields(body, map[string]string{"via": attribution.Via, "grant_id": who.GrantID, "client_name": who.ClientName})
+		} else if a, ok := attribution.ActorFrom(ctx); ok {
+			body = withFields(body, map[string]string{"actor": a.Kind, "actor_name": a.Name})
+		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO events (type, payload_json, created_at) VALUES (?, ?, ?)`,
 		typ, string(body), db.Millis(s.Now()))

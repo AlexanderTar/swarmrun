@@ -18,6 +18,7 @@ import (
 
 	"github.com/AlexanderTar/swarmrun/internal/advisor"
 	"github.com/AlexanderTar/swarmrun/internal/assistant"
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
@@ -269,6 +270,10 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			if !s.daemonAuthorized(r, origin) {
 				s.writeErr(w, errUnauthorized)
 				return
+			}
+			if origin != OriginAssistant {
+				// the daemon token and the login cookie are the user's: board, menubar and CLI
+				r = r.WithContext(attribution.WithActor(r.Context(), attribution.Actor{Kind: attribution.ActorUser}))
 			}
 		case authSession:
 			if _, ok := s.sessionAuth(r); !ok {
