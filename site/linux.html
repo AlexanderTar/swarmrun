@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run Swarm on Linux: systemd service, terminals and notifications · Swarm</title>
+<meta name="description" content="Swarm runs on Linux with a systemd user session. What you need, the daemon service, desktop notifications and what differs from macOS.">
+<link rel="canonical" href="https://swarmrun.dev/linux.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Swarm">
+<meta property="og:title" content="Run Swarm on Linux: systemd service, terminals and notifications · Swarm">
+<meta property="og:description" content="Swarm runs on Linux with a systemd user session. What you need, the daemon service, desktop notifications and what differs from macOS.">
+<meta property="og:image" content="https://swarmrun.dev/social-preview.png">
+<meta property="og:url" content="https://swarmrun.dev/linux.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Run Swarm on Linux: systemd service, terminals and notifications · Swarm">
+<meta name="twitter:description" content="Swarm runs on Linux with a systemd user session. What you need, the daemon service, desktop notifications and what differs from macOS.">
+<meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {
+      "@type": "ListItem",
+      "position": 1,
+      "name": "Home",
+      "item": "https://swarmrun.dev/"
+    },
+    {
+      "@type": "ListItem",
+      "position": 2,
+      "name": "Run Swarm on Linux",
+      "item": "https://swarmrun.dev/linux.html"
+    }
+  ]
+}
+</script>
+<!-- meta theme-color takes a literal: this is --neutral-950. -->
+<meta name="theme-color" content="#0b0b0e">
+<link rel="icon" href="/assets/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/tokens.css">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="lockup" href="/" aria-label="Swarm home"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+    <nav class="nav-links" aria-label="Sections">
+      <a href="/workflow.html">How it works</a>
+      <a href="/agents.html">Agents</a>
+      <a href="/install.html">Install</a>
+    </nav>
+    <a class="btn btn-secondary btn-sm" href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="main" class="doc-main">
+  <div class="doc-top">
+    <div class="wrap">
+      <div class="doc doc-head">
+        <nav class="crumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="/">Home</a></li>
+            <li><span aria-current="page">Run Swarm on Linux</span></li>
+          </ol>
+        </nav>
+        <p class="eyebrow">Reference</p>
+        <h1 id="doc-h">Run Swarm on Linux</h1>
+        <p class="lead">Swarm runs on Linux with a systemd user session. The daemon, the board, the CLI and every agent work as on macOS. Only the menu bar app is missing, and the board, the CLI and desktop notifications cover the same ground.</p>
+        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <article class="doc prose" aria-labelledby="doc-h">
+      <h2 id="tested">Where it is tested</h2>
+      <p>Swarm is tested on Pop!_OS 24.04 (COSMIC, systemd 255) and, in CI, on Ubuntu. Other systemd desktop distributions should behave the same. Swarm has no menu bar app on Linux, so you work from the <a href="/board.html">board</a> at <code>http://127.0.0.1:7777</code> and the <code>swarm</code> command.</p>
+
+      <h2 id="requirements">What you need</h2>
+      <ul>
+        <li>A systemd user session, and a graphical session for the terminal button and desktop notifications</li>
+        <li>Go 1.27+, Node 22 and pnpm 10 (to build the board)</li>
+        <li>tmux 3.6 or later. Most distribution packages are older; <a href="https://docs.brew.sh/Homebrew-on-Linux" target="_blank" rel="noopener noreferrer">Homebrew on Linux</a> has a current one, or you can build it from source</li>
+        <li>A terminal emulator for the board's terminal button: Ghostty, whatever <code>xdg-terminal-exec</code> or <code>x-terminal-emulator</code> points to, or GNOME Terminal, Konsole, kitty, Alacritty, WezTerm, foot or xterm</li>
+        <li><code>notify-send</code> (libnotify) for desktop notifications, and <code>wl-copy</code> (Wayland) or <code>xclip</code> or <code>xsel</code> (X11) for copying out of agent panes</li>
+        <li>At least one agent CLI, signed in, and commit signing turned on, as on macOS</li>
+        <li>Optional: Ollama with <code>qwen3-embedding:0.6b</code> for knowledge base search, <code>uv</code> for graphify, and <code>avahi-daemon</code> and <code>avahi-utils</code> to reach the board as swarm.local over your network</li>
+      </ul>
+      <p>The <a href="/install.html">one-line installer</a> needs <code>git</code>, <code>make</code> and Homebrew on Linux. It installs Go, tmux, pnpm, uv, Node and Ollama from Homebrew, pulls the embedding model, builds Swarm and runs <code>swarm install</code>. It does not install a terminal emulator, <code>notify-send</code> or the clipboard tools.</p>
+      <p>To build it by hand:</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>git clone https://github.com/AlexanderTar/swarmrun.git
+<span class="p">$ </span>cd swarmrun
+<span class="p">$ </span>make install
+<span class="p">$ </span>~/.swarm/bin/swarm install
+<span class="p">$ </span>swarm doctor
+<span class="p">$ </span>xdg-open http://127.0.0.1:7777</code></pre>
+      </div>
+
+      <h2 id="service">The systemd service</h2>
+      <p><code>swarm install</code> writes <code>~/.config/<wbr>systemd/<wbr>user/<wbr>dev.swarm.daemon.service</code>, or the same path under <code>$XDG_CONFIG_HOME</code>, then runs <code>systemctl --&#8288;user daemon-reload</code>, <code>enable</code> and <code>restart</code>. It also keeps Homebrew ahead of <code>/usr/bin</code> on the daemon's <code>PATH</code>, so the daemon uses Homebrew's tmux rather than an older distribution one.</p>
+      <p>The unit restarts the daemon if it crashes. It leaves the agents' tmux server running when the daemon restarts or stops (<code>KillMode=process</code>), as launchd does on macOS. <code>swarm uninstall</code> disables and removes the unit. To see the daemon's state:</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>systemctl --user status dev.swarm.daemon.service</code></pre>
+      </div>
+
+      <h2 id="linger">Keep it running after you log out</h2>
+      <p>Without linger, systemd stops user services when you log out, and <code>swarm install</code> tells you when that is the case. Turn linger on to keep the daemon and your agents running:</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>loginctl enable-linger</code></pre>
+      </div>
+
+      <h2 id="differs">What differs from macOS</h2>
+      <ul>
+        <li><strong>No menu bar.</strong> Change settings with <code>swarm settings</code> and <code>swarm settings set KEY VALUE</code>. For <code>roles</code> and <code>notifications</code>, name only the entries to change: the others stay as they are, and <code>null</code> puts an entry back to its default. List notifications with <code>swarm notifications</code> and see usage with <code>swarm usage</code>.</li>
+        <li><strong>Notifications</strong> show as desktop notifications through <code>notify-send</code>, following the same per-level center and sound settings. Only the installed daemon shows them.</li>
+        <li><strong>The terminal button</strong> on the board opens the agent's tmux session in your terminal emulator on the current desktop session. Over SSH or with no desktop, use <code>swarm attach NAME</code>.</li>
+        <li><strong>Usage numbers:</strong> Claude's come from <code>~/.claude/.credentials.json</code> instead of the keychain. Cursor's are not available yet on Linux.</li>
+        <li><strong>LAN access:</strong> <code>swarm auth set</code>, then <code>swarm lan enable</code>, publishes swarm.local through Avahi. That needs <code>avahi-daemon</code> running and <code>avahi-utils</code> installed; without them the board is still at the address <code>swarm lan status</code> prints. If a firewall such as ufw is on, allow the port.</li>
+        <li><code>swarm migrate</code> is the one-time import from an older, macOS-only Swarm install; it is not an upgrade between the releases in the <a href="/changelog.html">changelog</a>. On Linux it has nothing to do.</li>
+      </ul>
+      <p>Set the concurrency limit or the enabled agents the same way:</p>
+      <div class="code">
+        <div class="code-bar">Terminal</div>
+        <pre><code><span class="p">$ </span>swarm settings set max_concurrent_agents 6
+<span class="p">$ </span>swarm settings set enabled_agents '["claude","codex"]'</code></pre>
+      </div>
+
+      <h2 id="fixes">If something is missing</h2>
+      <ul>
+        <li><strong>The terminal button says there is no desktop session.</strong> The daemon opens windows on the session systemd knows about (<code>systemctl --user <wbr>show-environment</code>). Log in to the desktop, or use <code>swarm attach NAME</code>.</li>
+        <li><strong>Hooks fail with <code>node: command not found</code>.</strong> The daemon's <code>PATH</code> comes from the systemd unit. Rerun <code>swarm install</code> from a shell where <code>node</code> is on <code>PATH</code>.</li>
+        <li><strong>No desktop notifications.</strong> Install <code>notify-send</code> (libnotify-bin on Debian and Ubuntu). The daemon logs why it skipped one in <code>~/.swarm/logs/daemon.err.log</code>.</li>
+      </ul>
+
+      <nav class="pager" aria-label="Previous and next pages">
+        <a class="prev" href="/install.html" rel="prev">
+          <span class="dir"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Previous</span>
+          <b>Install Swarm on macOS and Linux</b>
+        </a>
+        <a class="next" href="/board.html" rel="next">
+          <span class="dir">Next<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg></span>
+          <b>The Swarm board</b>
+        </a>
+      </nav>
+    </article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot">
+      <div>
+        <a class="lockup" href="/"><img src="/assets/favicon.png" alt="" width="28" height="28">Swarm</a>
+        <p>Swarm runs your coding agents as a team.</p>
+      </div>
+      <nav aria-label="Footer">
+        <ul>
+          <li><a href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer">GitHub</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="/changelog.html">Changelog</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
+          <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a></li>
+        </ul>
+      </nav>
+    </div>
+    <div class="legal">
+      <span>© 2026 Alexander Taraymovich. Apache-2.0.</span>
+      <span>Claude Code, Codex, Cursor, Antigravity, Grok and Muse are trademarks of their respective owners.</span>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

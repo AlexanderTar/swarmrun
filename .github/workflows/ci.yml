@@ -165,6 +165,10 @@ jobs:
       - run: shellcheck site/install.sh scripts/install-test.sh scripts/move-checkout.sh scripts/move-checkout-test.sh scripts/cf-purge.sh
       - run: scripts/install-test.sh
       - run: scripts/move-checkout-test.sh
+      # scripts/site-taps.test.mjs taps the built site in headless Chromium.
+      - uses: ./.github/actions/setup-web
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: web
       - run: node --test 'design/scripts/*.test.mjs' 'scripts/*.test.mjs'
       - run: scripts/rename-check.sh
       - run: scripts/site-check.sh

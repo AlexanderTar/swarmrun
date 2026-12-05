@@ -1,3 +1,5 @@
+Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.
+
 <p align="center">
   <img src="assets/social-preview.png" alt="Swarm: run your coding agents as a team" width="100%">
 </p>
@@ -11,8 +13,6 @@
 [![Platform: macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](#requirements)
 [![Website](https://img.shields.io/badge/website-swarmrun.dev-7c5cff)](https://swarmrun.dev)
 
-Plan and deliver software with a team of coding agents you supervise from your Mac or Linux desktop.
-
 Swarm is a local tool with three parts:
 
 - **A daemon** (`swarm`) that keeps a board of epics, stories, tasks, bugs and spikes, spawns coding agents in detached tmux sessions, and relays messages and checkpoints between them.
@@ -20,6 +20,15 @@ Swarm is a local tool with three parts:
 - **A menu bar app** (Swarm.app, macOS only) showing running agents, requests that need you, usage per agent, and notifications. On Linux the board, the CLI and desktop notifications cover the same ground (see [Linux](#linux)).
 
 Supported agents: Claude Code (default), Codex, Antigravity CLI (`agy`), Cursor CLI (`cursor-agent`), Muse and Grok Build (`grok`). Delivery roles are orchestrator, coder, reviewer, UI reviewer, designer, researcher, debugger and mechanical worker.
+
+## Who it's for
+
+Swarm is for developers who already use a coding agent such as Claude Code, Codex, Antigravity, Cursor, Muse or Grok Build and want to run several at once on real work, without giving up review. It suits you if you:
+
+- work on a Mac (macOS 14 or later) or a Linux desktop with a systemd user session;
+- want to approve a spec before any code is written, and to confirm which repositories the agents may change;
+- want commits and pull requests under your own name and signature, with no agent attribution;
+- want the board, specs, plans and history to stay on your machine, in `~/.swarm`.
 
 ## How work flows
 
@@ -257,6 +266,26 @@ Each agent runs `swarm mcp` as an MCP server. Tools: `swarm_sync`, `swarm_checkp
 | `~/.swarm/logs/` | daemon logs |
 | `~/.swarm/tmux.conf` | tmux config for agent sessions |
 | `~/.swarm/specs`, `~/.swarm/plans` | specs and plans written by spikes |
+
+## FAQ
+
+**Which coding agents does Swarm work with?** Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build. Install at least one and sign in, then pick a different agent for each role if you like.
+
+**Which systems does Swarm run on?** macOS 14 or later, and Linux with a systemd user session. The menu bar app is macOS only. On Linux the board, the CLI and desktop notifications cover the same ground.
+
+**Where does Swarm keep its data?** In `~/.swarm` on your machine: the board and agent history in `swarm.db`, a markdown knowledge base and logs. The specs and plans that spikes write are in `~/.swarm/specs` and `~/.swarm/plans`, not in your repositories.
+
+**Whose name goes on the commits?** Yours. Commits and pull requests are made under your name and signature, with no agent attribution. Swarm needs commit signing enabled in the repositories agents work in.
+
+**Is Swarm free and open source?** Yes, under the Apache License 2.0.
+
+**How do I install it?** Run `curl -fsSL https://swarmrun.dev/install.sh | sh` on macOS or Linux, then `swarm doctor`. See [Install](#install).
+
+**Do I approve the plan before any code is written?** Yes. You approve the spec one section at a time, in the menu bar or in the Needs you view on the board, and nothing is built before that.
+
+**Which repositories can the agents change?** Only the ones you confirm. Agents only create worktrees in confirmed repositories.
+
+More answers are on the [FAQ page](https://swarmrun.dev/faq.html).
 
 ## Troubleshooting
 

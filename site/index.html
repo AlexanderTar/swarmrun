@@ -71,7 +71,8 @@
   <section class="hero" aria-labelledby="hero-h">
     <div class="wrap">
       <h1 id="hero-h">Run your coding agents as a team.</h1>
-      <p class="lead">Tell Swarm what you want built. It drafts a plan for you to approve, then gives each piece to an agent and has another agent review it.</p>
+      <p class="lead">Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.</p>
+      <p class="sub">Tell Swarm what you want built. It drafts a plan for you to approve, then gives each piece to an agent and has another agent review it.</p>
       <div class="ctas">
         <a class="btn btn-primary" href="#install">Install Swarm</a>
         <a class="btn btn-secondary" href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.53-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.56-.29-5.25-1.28-5.25-5.68 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.41-2.7 5.38-5.26 5.67.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>View on GitHub</a>
@@ -85,6 +86,31 @@
           <img src="assets/board-kanban.png" width="1440" height="900" loading="eager" decoding="async" alt="The Swarm board in kanban view, with tasks in Ready, In progress, In review and Done columns.">
         </picture>
       </figure>
+    </div>
+  </section>
+
+  <section id="facts" aria-labelledby="facts-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="title" id="facts-h">Swarm at a glance</h2>
+      </div>
+      <dl class="facts">
+        <div><dt>What it is</dt><dd>A local tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.</dd></div>
+        <div><dt>Who it's for</dt><dd>People who build software with coding agents and want to supervise a team of them. You need at least one agent CLI installed and signed in.</dd></div>
+        <div class="wide"><dt>The three parts</dt><dd>
+          <ul>
+            <li>A <b>daemon</b> that keeps a board of epics, stories, tasks, bugs and spikes, starts agents in detached tmux sessions, and relays their messages and checkpoints.</li>
+            <li>A <b>web board</b> at <code>127.0.0.1:7777</code> with hierarchy, kanban and dependency-graph views.</li>
+            <li>A <b>menu bar app</b> (macOS only) showing running agents, requests that need you, usage per agent and notifications.</li>
+          </ul>
+        </dd></div>
+        <div><dt>Supported agents</dt><dd>Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build.</dd></div>
+        <div><dt>Eight roles</dt><dd>Orchestrator, coder, reviewer, UI reviewer, designer, researcher, debugger and mechanical worker.</dd></div>
+        <div><dt>Platforms</dt><dd>macOS 14 or later, and Linux with a systemd user session. On Linux the board, the CLI and desktop notifications stand in for the menu bar app.</dd></div>
+        <div><dt>Where your data lives</dt><dd>Specs and plans live in <code>~/.swarm/specs</code> and <code>~/.swarm/plans</code>, not in your repositories.</dd></div>
+        <div><dt>Who commits</dt><dd>Commits and pull requests are made under your name and signature, with no agent attribution.</dd></div>
+        <div><dt>License</dt><dd>Apache License 2.0.</dd></div>
+      </dl>
     </div>
   </section>
 
@@ -106,6 +132,7 @@
           <p>When an agent has a question, it shows up here. Open any agent's session or pause it from the same menu.</p>
         </article>
       </div>
+      <p class="more solo"><a href="/board.html">See how the board works</a></p>
     </div>
   </section>
 
@@ -124,6 +151,7 @@
         <li class="agent"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M6.897 4c1.915 0 3.516.932 5.43 3.376l.282-.373c.19-.246.383-.484.58-.71l.313-.35C14.588 4.788 15.792 4 17.225 4c1.273 0 2.469.557 3.491 1.516l.218.213c1.73 1.765 2.917 4.71 3.053 8.026l.011.392.002.25c0 1.501-.28 2.759-.818 3.7l-.14.23-.108.153c-.301.42-.664.758-1.086 1.009l-.265.142-.087.04a3.493 3.493 0 0 1 -.302 .118 4.117 4.117 0 0 1 -1.33 .208c-.524 0-.996-.067-1.438-.215-.614-.204-1.163-.56-1.726-1.116l-.227-.235c-.753-.812-1.534-1.976-2.493-3.586l-1.43-2.41-.544-.895-1.766 3.13-.343.592C7.597 19.156 6.227 20 4.356 20c-1.21 0-2.205-.42-2.936-1.182l-.168-.184c-.484-.573-.837-1.311-1.043-2.189l-.067-.32a8.69 8.69 0 0 1 -.136 -1.288L0 14.468c.002-.745.06-1.49.174-2.23l.1-.573c.298-1.53.828-2.958 1.536-4.157l.209-.34c1.177-1.83 2.789-3.053 4.615-3.16L6.897 4zm-.033 2.615l-.201.01c-.83.083-1.606.673-2.252 1.577l-.138.199-.01.018c-.67 1.017-1.185 2.378-1.456 3.845l-.004.022a12.591 12.591 0 0 0 -.207 2.254l.002.188c.004.18.017.36.04.54l.043.291c.092.503.257.908.486 1.208l.117.137c.303.323.698.492 1.17.492 1.1 0 1.796-.676 3.696-3.641l2.175-3.4.454-.701-.139-.198C9.11 7.3 8.084 6.616 6.864 6.616zm10.196-.552l-.176.007c-.635.048-1.223.359-1.82.933l-.196.198c-.439.462-.887 1.064-1.367 1.807l.266.398c.18.274.362.56.55.858l.293.475 1.396 2.335.695 1.114c.583.926 1.03 1.6 1.408 2.082l.213.262c.282.326.529.54.777.673l.102.05c.227.1.457.138.718.138.176.002.35-.023.518-.073.338-.104.61-.32.813-.637l.095-.163.077-.162c.194-.459.29-1.06.29-1.785l-.006-.449c-.08-2.871-.938-5.372-2.2-6.798l-.176-.189c-.67-.683-1.444-1.074-2.27-1.074z"></path></svg><b>Muse</b></li>
       </ul>
       <p class="fine">Agent names and logos belong to their owners and are shown only to identify the tools Swarm works with.</p>
+      <p class="more solo"><a href="/agents.html">See each supported agent and how to sign in</a></p>
     </div>
   </section>
 
@@ -139,6 +167,7 @@
         <li class="step"><span class="n" aria-hidden="true">4</span><h3>Step in when you like</h3><p>Open any agent's session, answer its questions, or pause everything.</p></li>
         <li class="step"><span class="n" aria-hidden="true">5</span><h3>Accept the result</h3><p>You get one change to accept, as a pull request or a merge.</p></li>
       </ol>
+      <p class="more solo"><a href="/workflow.html">Read how work flows in more detail</a></p>
     </div>
   </section>
 
@@ -152,8 +181,58 @@
         <div class="code">
           <pre><code><span class="p">$ </span>curl -fsSL https://swarmrun.dev/install.sh | sh</code></pre>
         </div>
-        <p class="more">The script installs anything missing, builds Swarm and runs its setup. Rather do it by hand? <a href="https://github.com/AlexanderTar/swarmrun#install" target="_blank" rel="noopener noreferrer">Read the setup guide.</a></p>
+        <p class="more">The script installs anything missing, builds Swarm and runs its setup. Rather do it by hand? <a href="https://github.com/AlexanderTar/swarmrun#install" target="_blank" rel="noopener noreferrer">Read the setup guide.</a> Or see <a href="/install.html">what you need on macOS and Linux</a>. On Linux, <a href="/linux.html">run Swarm as a systemd service</a>.</p>
       </div>
+    </div>
+  </section>
+
+  <section id="guides" aria-labelledby="guides-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="title" id="guides-h">Guides</h2>
+      </div>
+      <div class="grid2">
+        <article class="card">
+          <h3><a href="/guides/run-multiple-claude-code-agents.html">Run multiple Claude Code agents in parallel</a></h3>
+          <p>Start several agents at once, each in its own tmux session, and watch them from one board.</p>
+        </article>
+        <article class="card">
+          <h3><a href="/guides/claude-code-and-codex-together.html">Use Claude Code and Codex together: one writes, one reviews</a></h3>
+          <p>Set an agent for each role, then let Claude Code write the code while Codex reviews it.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="head">
+        <h2 class="title" id="faq-h">Questions</h2>
+      </div>
+      <div class="faq narrow">
+        <details>
+          <summary>Is this Claude Code's agent teams or swarm mode?</summary>
+          <p>No. Agent teams are a Claude Code feature: one Claude Code session acts as the team lead and coordinates teammates, which are other Claude Code instances that share a task list and message each other. Claude Code's documentation, read on 1 December 2026, calls agent teams experimental and off by default, and doesn't call them swarm mode.</p>
+          <p>Swarm is a separate tool. It keeps a board of tasks on your machine, starts each agent in its own tmux session and has a second agent review each package of work. The agents can be Claude Code, Codex, Antigravity, Cursor, Muse or Grok. See the <a href="https://code.claude.com/docs/en/agent-teams" target="_blank" rel="noopener noreferrer">Claude Code agent teams documentation</a>.</p>
+        </details>
+        <details>
+          <summary>Which coding agents does Swarm work with?</summary>
+          <p>Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build. Install at least one of them and sign in, then pick a different agent for each role if you like.</p>
+        </details>
+        <details>
+          <summary>Which systems does Swarm run on?</summary>
+          <p>macOS 14 or later, and Linux with a systemd user session. The menu bar app is macOS only. On Linux the board, the CLI and desktop notifications cover the same ground.</p>
+        </details>
+        <details>
+          <summary>Where does Swarm keep its data?</summary>
+          <p>In <code>~/.swarm</code> on your machine: the board and agent history in <code>swarm.db</code>, a markdown knowledge base and logs. The specs and plans that spikes write are in <code>~/.swarm/specs</code> and <code>~/.swarm/plans</code>, not in your repositories.</p>
+        </details>
+        <details>
+          <summary>Whose name goes on the commits?</summary>
+          <p>Yours. Commits and pull requests are made under your name and signature, with no agent attribution. Swarm needs commit signing enabled in the repositories agents work in.</p>
+        </details>
+      </div>
+      <p class="more narrow solo"><a href="/faq.html">Read all the questions and answers</a></p>
     </div>
   </section>
 </main>
@@ -169,6 +248,7 @@
         <ul>
           <li><a href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer">GitHub</a></li>
           <li><a href="https://github.com/AlexanderTar/swarmrun/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
+          <li><a href="/changelog.html">Changelog</a></li>
           <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a></li>
           <li><a href="https://github.com/AlexanderTar/swarmrun/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">License</a></li>
         </ul>

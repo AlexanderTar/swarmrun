@@ -187,3 +187,330 @@ test("llms.txt puts its links under an H2", () => {
   assert.ok(txt.indexOf("- [", h2) > h2, "link list follows the H2");
   assert.ok(!/^- \[/m.test(txt.slice(0, h2)), "no links before the H2");
 });
+
+// Visible text of an HTML fragment.
+const text = (html) => html.replace(/<wbr>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+// The homepage facts block as { label: text }, read from the built page.
+function facts() {
+  const block = read("index.html").match(/<dl class="facts">([\s\S]*?)<\/dl>/);
+  assert.ok(block, "home page has a <dl class=\"facts\"> block");
+  const pairs = [...block[1].matchAll(/<dt>([\s\S]*?)<\/dt>\s*<dd>([\s\S]*?)<\/dd>/g)];
+  return Object.fromEntries(pairs.map((m) => [text(m[1]), text(m[2])]));
+}
+
+// Every fact comes from a README line (see the commit message for the lines).
+// Tokens are identifiers only (paths, ports, product and agent names, versions),
+// so rewording the copy does not fail them.
+const FACTS = {
+  "What it is": [],
+  "Who it's for": [],
+  "The three parts": ["tmux", "127.0.0.1:7777"],
+  "Supported agents": ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"],
+  "Eight roles": [],
+  "Platforms": ["macOS 14", "Linux", "systemd"],
+  "Where your data lives": ["~/.swarm/specs", "~/.swarm/plans"],
+  "Who commits": [],
+  "License": ["Apache License 2.0"],
+};
+
+for (const [label, tokens] of Object.entries(FACTS)) {
+  test(`facts block: ${label}`, () => {
+    const body = facts()[label];
+    assert.ok(body, `facts block has a "${label}" entry`);
+    for (const t of tokens) assert.ok(body.toLowerCase().includes(t.toLowerCase()), `"${label}" mentions "${t}": ${body}`);
+  });
+}
+
+test("facts block lists exactly the nine facts, in order", () => {
+  assert.deepEqual(Object.keys(facts()), Object.keys(FACTS));
+});
+
+// The homepage FAQ as [{ q, a, html }], one per <details>/<summary> pair in #faq.
+function faq() {
+  const sec = read("index.html").match(/<section id="faq"[\s\S]*?<\/section>/);
+  assert.ok(sec, "home page has a #faq section");
+  return [...sec[0].matchAll(/<details\b[^>]*>\s*<summary\b[^>]*>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/g)].map(
+    (m) => ({ q: text(m[1]), a: text(m[2]), html: m[2] }),
+  );
+}
+
+// Questions and the facts each answer must carry. README lines and the
+// agent-teams docs (read 2026-12-01) are cited in the commit message.
+const FAQ = [
+  ["Is this Claude Code's agent teams or swarm mode?", ["Claude Code", "agent teams", "tmux"]],
+  ["Which coding agents does Swarm work with?", ["Claude Code", "Codex", "Antigravity", "Cursor", "Muse", "Grok"]],
+  ["Which systems does Swarm run on?", ["macOS 14", "Linux", "systemd"]],
+  ["Where does Swarm keep its data?", ["~/.swarm", "swarm.db", "~/.swarm/specs", "~/.swarm/plans"]],
+  ["Whose name goes on the commits?", []],
+];
+
+test("FAQ: the questions appear, in order, as details/summary pairs", () => {
+  assert.deepEqual(faq().map((f) => f.q), FAQ.map(([q]) => q));
+});
+
+for (const [q, tokens] of FAQ) {
+  test(`FAQ answer: ${q}`, () => {
+    const item = faq().find((f) => f.q === q);
+    assert.ok(item, `FAQ has "${q}"`);
+    for (const t of tokens) assert.ok(item.a.toLowerCase().includes(t.toLowerCase()), `answer mentions "${t}": ${item.a}`);
+  });
+}
+
+test("FAQ: the agent-teams answer links to the Claude Code agent-teams docs", () => {
+  const item = faq().find((f) => f.q.startsWith("Is this Claude Code's agent teams"));
+  assert.ok(item, "agent-teams question present");
+  const a = item.html.match(/<a\b[^>]*href="https:\/\/code\.claude\.com\/docs\/en\/agent-teams"[^>]*>/);
+  assert.ok(a, "links to https://code.claude.com/docs/en/agent-teams");
+  assert.match(a[0], /target="_blank"/);
+  assert.match(a[0], /rel="[^"]*noopener/);
+});
+
+test("FAQ: no FAQPage markup (Google retired FAQ rich results in May 2026)", () => {
+  assert.equal(byType("FAQPage"), undefined);
+  assert.doesNotMatch(read("index.html"), /itemtype="[^"]*FAQPage/);
+});
+
+test("site/definition.txt is the first paragraph of the home page", () => {
+  const definition = readFileSync(`${ROOT}site/definition.txt`, "utf8").trim();
+  assert.ok(definition.length > 0, "definition.txt is not empty");
+  assert.ok(!definition.includes("\n"), "definition.txt is one sentence on one line");
+  const body = read("index.html").match(/<body>([\s\S]*)<\/body>/)[1];
+  const first = body.match(/<p\b[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(first, "home page has a paragraph");
+  assert.equal(text(first[1]), definition);
+});
+
+// Guide and reference pages (the doc template, design/pages/doc-template.html).
+// Each entry is one built page: its target question is answered in the lead
+// paragraph, and `facts` are the README facts its article must carry (the
+// commit message cites the README lines).
+const PAGES = [
+  {
+    file: "guides/run-multiple-claude-code-agents.html",
+    title: "Run multiple Claude Code agents in parallel · Swarm",
+    h1: "Run multiple Claude Code agents in parallel",
+    answer: ["Claude Code", "tmux"],
+    facts: [
+      "tmux -L swarm", "~/.swarm/tmux.conf",
+      "swarm new", "swarm agents", "swarm attach", "swarm pause", "max_concurrent_agents",
+    ],
+  },
+  {
+    file: "guides/claude-code-and-codex-together.html",
+    title: "Use Claude Code and Codex together: one writes, one reviews · Swarm",
+    h1: "Use Claude Code and Codex together: one writes, one reviews",
+    answer: ["Claude Code", "Codex"],
+    facts: [
+      "coder", "reviewer", "UI reviewer",
+      "codex login", "swarm settings set roles", "swarm_advise",
+    ],
+  },
+  {
+    file: "agents.html",
+    title: "Supported coding agents · Swarm",
+    h1: "Supported coding agents",
+    current: "/agents.html",
+    answer: ["Claude Code", "Codex", "Antigravity CLI", "Cursor CLI", "Muse", "Grok Build"],
+    facts: [
+      "agy", "cursor-agent", "grok", "codex login", "cursor-agent login", "muse login", "grok login",
+      "Not signed in", "enabled_agents", "swarm_advise",
+    ],
+  },
+  {
+    file: "workflow.html",
+    title: "How work flows in Swarm: spec approval, delivery and review · Swarm",
+    h1: "How work flows in Swarm",
+    current: "/workflow.html",
+    answer: [],
+    facts: [
+      "plan lint", "Start orchestrator", "swarm_workflow start",
+      "~/.swarm/specs", "~/.swarm/plans",
+    ],
+  },
+  {
+    file: "install.html",
+    title: "Install Swarm on macOS and Linux · Swarm",
+    h1: "Install Swarm on macOS and Linux",
+    current: "/install.html",
+    answer: ["macOS", "Linux"],
+    facts: [
+      "curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm install", "swarm doctor", "macOS 14 or later", "Homebrew",
+      "Go 1.27", "tmux 3.6", "Ghostty", "Ollama", "qwen3-embedding:0.6b", "systemd", "Pop!_OS 24.04",
+      "make install", "127.0.0.1:7777", "dev.swarm.daemon", "Not signed in",
+    ],
+  },
+  {
+    file: "linux.html",
+    title: "Run Swarm on Linux: systemd service, terminals and notifications · Swarm",
+    h1: "Run Swarm on Linux",
+    answer: ["Linux", "systemd"],
+    facts: [
+      "Pop!_OS 24.04", "Ubuntu", "dev.swarm.daemon.service", "~/.config/systemd/user", "systemctl --user status",
+      "KillMode=process", "loginctl enable-linger", "tmux 3.6", "xdg-terminal-exec", "x-terminal-emulator",
+      "swarm attach", "notify-send", "wl-copy", "xclip", "xsel", "~/.claude/.credentials.json",
+      "swarm settings set", "swarm lan enable", "avahi-daemon", "avahi-utils", "swarm migrate",
+    ],
+  },
+  {
+    file: "board.html",
+    title: "The Swarm board: kanban, hierarchy and dependency views · Swarm",
+    h1: "The Swarm board",
+    answer: [],
+    facts: [
+      "127.0.0.1:7777", "swarm open", "Hierarchy", "Kanban", "swimlanes", "Dependencies", "Needs you",
+      "Start orchestrator", "New spike", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
+    ],
+  },
+  {
+    file: "faq.html",
+    title: "Swarm FAQ: agents, systems, data and commits · Swarm",
+    h1: "Frequently asked questions about Swarm",
+    answer: ["Swarm", "Claude Code"],
+    facts: ["~/.swarm", "swarm.db", "swarm doctor", "max_concurrent_agents"],
+  },
+  {
+    file: "changelog.html",
+    title: "Swarm changelog: what changed in every release · Swarm",
+    h1: "Swarm changelog",
+    answer: ["Swarm", "GitHub"],
+    facts: ["v1.1.0", "v1.0.0", "swarm install", "systemd"],
+  },
+];
+
+const built = (f) => assert.ok(existsSync(`${DIST}/${f}`), `dist/${f} is built`);
+const pageText = (html) => text(html.replace(/<(script|style)\b[\s\S]*?<\/\1>/g, ""));
+const words = (s) => s.split(/\s+/).filter(Boolean).length;
+
+// The page's visible breadcrumb names and its BreadcrumbList JSON-LD items.
+function crumbs(name) {
+  const html = read(name);
+  const nav = html.match(/<nav class="crumbs"[\s\S]*?<\/nav>/);
+  assert.ok(nav, `${name} has a breadcrumb nav`);
+  const visible = [...nav[0].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]));
+  const ld = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)]
+    .map((m) => JSON.parse(m[1]))
+    .find((v) => v["@type"] === "BreadcrumbList");
+  assert.ok(ld, `${name} has a BreadcrumbList`);
+  return { visible, items: ld.itemListElement };
+}
+
+for (const p of PAGES) {
+  const url = `${ORIGIN}/${p.file}`;
+
+  test(`${p.file}: built with title, description, canonical and Open Graph tags`, () => {
+    built(p.file);
+    const h = head(p.file);
+    assert.equal(h.match(/<title>([^<]*)<\/title>/)?.[1], p.title);
+    const description = meta(h, "name", "description");
+    assert.ok(description && description.length >= 50 && description.length <= 160, `description is 50 to 160 characters: ${description}`);
+    assert.equal(h.match(/<link\b[^>]*rel="canonical"[^>]*href="([^"]*)"/)?.[1], url);
+    assert.equal(meta(h, "property", "og:url"), url);
+    assert.equal(meta(h, "property", "og:title"), p.title);
+    assert.equal(meta(h, "property", "og:description"), description);
+    assert.equal(meta(h, "property", "og:image"), `${ORIGIN}/social-preview.png`);
+    assert.equal(meta(h, "name", "twitter:card"), "summary_large_image");
+  });
+
+  test(`${p.file}: one h1, and the breadcrumb matches its JSON-LD`, () => {
+    built(p.file);
+    const h1s = [...read(p.file).matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1]));
+    assert.deepEqual(h1s, [p.h1]);
+    const { visible, items } = crumbs(p.file);
+    assert.deepEqual(visible, ["Home", p.h1]);
+    assert.deepEqual(items.map((i) => i.name), visible);
+    assert.deepEqual(items.map((i) => i.item), [`${ORIGIN}/`, url]);
+  });
+
+  test(`${p.file}: opens with an answer paragraph`, () => {
+    built(p.file);
+    const lead = read(p.file).match(/<p class="lead">([\s\S]*?)<\/p>/);
+    assert.ok(lead, "has a <p class=\"lead\">");
+    const a = text(lead[1]);
+    assert.ok(words(a) >= 20 && words(a) <= 70, `answer is 20 to 70 words, got ${words(a)}: ${a}`);
+    for (const t of p.answer) assert.ok(a.includes(t), `answer mentions "${t}": ${a}`);
+  });
+
+  test(`${p.file}: the article carries its README facts`, () => {
+    built(p.file);
+    const article = read(p.file).match(/<article\b[\s\S]*?<\/article>/);
+    assert.ok(article, "has an <article>");
+    const body = pageText(article[0]);
+    for (const t of p.facts) assert.ok(body.includes(t), `article mentions "${t}"`);
+  });
+
+  test(`${p.file}: the header marks ${p.current ?? "no page"} as current`, () => {
+    built(p.file);
+    const header = read(p.file).match(/<header\b[\s\S]*?<\/header>/)?.[0];
+    assert.ok(header, "has a <header>");
+    const current = [...header.matchAll(/<a\b[^>]*aria-current="page"[^>]*>/g)].map((m) => m[0].match(/href="([^"]*)"/)?.[1]);
+    assert.deepEqual(current, p.current ? [p.current] : []);
+  });
+
+  test(`${p.file}: listed in the sitemap and linked from the home page`, () => {
+    assert.ok(read("sitemap.xml").includes(`<loc>${url}</loc>`), "sitemap lists it");
+    assert.ok(read("index.html").includes(`href="/${p.file}"`), "home page links to it");
+  });
+}
+
+// The full FAQ page: each question is an <h3> in the article, followed by its
+// answer until the next heading. The first five are the homepage's five.
+const MORE_FAQ = [
+  ["What is Swarm (swarmrun)?", ["tmux", "127.0.0.1:7777"]],
+  ["Is Swarm free and open source?", ["Apache License 2.0"]],
+  ["How do I install Swarm?", ["curl -fsSL https://swarmrun.dev/install.sh | sh", "swarm doctor", "macOS", "Linux"]],
+  ["Does Swarm run on Linux?", ["systemd", "Pop!_OS 24.04", "Ubuntu"]],
+  ["Is there a kanban board for my coding agents?", ["127.0.0.1:7777"]],
+  ["How do I run several Claude Code agents at once?", ["tmux", "max_concurrent_agents", "swarm agents"]],
+  ["Can Claude Code and Codex work together?", ["Claude Code", "Codex"]],
+  ["Do I approve the plan before any code is written?", []],
+  ["Which repositories can the agents change?", []],
+];
+const FULL_FAQ = [...FAQ, ...MORE_FAQ];
+
+function fullFaq() {
+  const article = read("faq.html").match(/<article\b[\s\S]*?<\/article>/)?.[0];
+  assert.ok(article, "faq.html has an <article>");
+  const parts = article.split(/(?=<h[23]\b)/).filter((p) => p.startsWith("<h3"));
+  return parts.map((p) => ({
+    q: text(p.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/)[1]),
+    a: text(p.replace(/<h3\b[\s\S]*?<\/h3>/, "").replace(/<nav class="pager"[\s\S]*$/, "")),
+    html: p,
+  }));
+}
+
+test("faq.html lists every question, in order, the homepage's five first", () => {
+  assert.deepEqual(fullFaq().map((f) => f.q), FULL_FAQ.map(([q]) => q));
+});
+
+for (const [q, tokens] of FULL_FAQ) {
+  test(`faq.html answer: ${q}`, () => {
+    const item = fullFaq().find((f) => f.q === q);
+    assert.ok(item, `faq.html has "${q}"`);
+    for (const t of tokens) assert.ok(item.a.toLowerCase().includes(t.toLowerCase()), `answer mentions "${t}": ${item.a}`);
+  });
+}
+
+test("faq.html: the agent-teams answer links to the Claude Code agent-teams docs", () => {
+  const item = fullFaq().find((f) => f.q.startsWith("Is this Claude Code's agent teams"));
+  assert.ok(item, "agent-teams question present");
+  const a = item.html.match(/<a\b[^>]*href="https:\/\/code\.claude\.com\/docs\/en\/agent-teams"[^>]*>/);
+  assert.ok(a, "links to https://code.claude.com/docs/en/agent-teams");
+  assert.match(a[0], /target="_blank"/);
+  assert.match(a[0], /rel="[^"]*noopener/);
+});
+
+test("faq.html: the homepage keeps five questions and links the full FAQ", () => {
+  assert.equal(faq().length, 5);
+  assert.ok(read("index.html").includes('href="/faq.html"'));
+});
+
+test("faq.html: no FAQPage markup", () => {
+  assert.doesNotMatch(read("faq.html"), /FAQPage/);
+});
+
+test("site/ tracks no editor or sed backup files", () => {
+  const tracked = execFileSync("git", ["-C", ROOT, "ls-files", "site"], { encoding: "utf8" }).split("\n").filter(Boolean);
+  const stray = tracked.filter((f) => /(-E|~|\.bak|\.orig|\.swp)$/.test(f));
+  assert.deepEqual(stray, []);
+});
