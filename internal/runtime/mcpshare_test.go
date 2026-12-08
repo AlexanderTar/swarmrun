@@ -450,3 +450,73 @@ func TestTheSweepRemovesAnUnnamedAddFromGroksSharedConfig(t *testing.T) {
 		t.Errorf("the add of the only (finished) agent was not shared: %v (log: %v)", err, *logged)
 	}
 }
+
+func TestAWorkersSwarmMCPAddOpensAnOfferAndStoresNothing(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newRealConfigStore(t)
+	s.RegisterRequestHandler(KindMCPShare, MCPShareHandler(s.Home))
+	orch := startCodexOrchestrator(t, s)
+	w := startCodexWorker(t, s, orch)
+	wses, _ := s.LatestSession(ctx, w.ID)
+	sv := mcpshare.Server{Name: "cli-srv", Transport: "stdio", Command: "added-cmd", Enabled: true,
+		Env: map[string]string{"API_TOKEN": addedSecret}, Source: mcpshare.Source{Kind: "cli"}}
+
+	offered, err := s.OfferMCPFromSession(ctx, wses.ID, sv)
+	if err != nil || !offered {
+		t.Fatalf("OfferMCPFromSession(worker) = %v, %v; want an offer", offered, err)
+	}
+	if _, err := mcpshare.Open(s.Home).Get("cli-srv"); err == nil {
+		t.Error("the worker's add was stored without approval")
+	}
+	open := openShareRequests(t, s)
+	if len(open) != 1 || !strings.Contains(open[0].Prompt, "cli-srv") || strings.Contains(open[0].Prompt+string(open[0].Binding), addedSecret) {
+		t.Fatalf("open share requests = %+v, want one offer for cli-srv without the secret", open)
+	}
+	if _, err := s.Approve(ctx, open[0].ID, ApproveInput{Via: "board"}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := mcpshare.Open(s.Home).Get("cli-srv")
+	if err != nil {
+		t.Fatalf("the approved offer was not stored: %v", err)
+	}
+	if res, _ := mcpshare.Open(s.Home).Resolve(got); res.Env["API_TOKEN"] != addedSecret {
+		t.Error("the approved server lost its token")
+	}
+}
+
+func TestATopLevelOrchestratorsSwarmMCPAddIsLeftToStoreDirectly(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newRealConfigStore(t)
+	orch := startCodexOrchestrator(t, s)
+	ses, _ := s.LatestSession(ctx, orch.ID)
+	sv := mcpshare.Server{Name: "cli-srv", Transport: "stdio", Command: "added-cmd", Enabled: true}
+
+	offered, err := s.OfferMCPFromSession(ctx, ses.ID, sv)
+	if err != nil || offered {
+		t.Fatalf("OfferMCPFromSession(top-level) = %v, %v; want no offer", offered, err)
+	}
+	if got := openShareRequests(t, s); len(got) != 0 {
+		t.Errorf("a top-level add opened %+v", got)
+	}
+}
+
+func TestAWorkersSwarmMCPAddOfAKnownOrReservedNameIsRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newRealConfigStore(t)
+	orch := startCodexOrchestrator(t, s)
+	w := startCodexWorker(t, s, orch)
+	wses, _ := s.LatestSession(ctx, w.ID)
+
+	for _, name := range []string{"files", "swarm-evil"} { // "files" is already shared by the store
+		sv := mcpshare.Server{Name: name, Transport: "stdio", Command: "c", Enabled: true}
+		if offered, err := s.OfferMCPFromSession(ctx, wses.ID, sv); err == nil || offered {
+			t.Errorf("%s: OfferMCPFromSession = %v, %v; want an error and no offer", name, offered, err)
+		}
+	}
+	if got := openShareRequests(t, s); len(got) != 0 {
+		t.Errorf("refused adds opened %+v", got)
+	}
+}

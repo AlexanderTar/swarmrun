@@ -182,3 +182,32 @@ func removeOffer(path string) error {
 	}
 	return nil
 }
+
+// OfferMCPFromSession is `swarm mcp add` run inside the session: a worker's
+// server becomes an mcp_share request, never a stored entry, so an agent cannot
+// share a server by itself. It reports offered false for a top-level
+// orchestrator, whose add the caller stores directly.
+func (s *Store) OfferMCPFromSession(ctx context.Context, sessionID string, sv mcpshare.Server) (offered bool, err error) {
+	var agentID string
+	if err := s.DB.QueryRowContext(ctx, `SELECT agent_id FROM sessions WHERE id = ?`, sessionID).Scan(&agentID); err != nil {
+		return false, fmt.Errorf("session %s is not known to the daemon", sessionID)
+	}
+	a, err := s.agentByID(ctx, agentID)
+	if err != nil {
+		return false, err
+	}
+	if a.Role == RoleOrchestrator && a.ParentAgentID == "" {
+		return false, nil
+	}
+	if err := mcpshare.Validate(sv); err != nil {
+		return false, err
+	}
+	if _, err := mcpshare.Open(s.Home).Get(sv.Name); err == nil {
+		return false, fmt.Errorf("%w: %s", mcpshare.ErrExists, sv.Name)
+	}
+	sv.Source = mcpshare.Source{Kind: "cli", Agent: a.Name}
+	if err := s.offerMCPServer(ctx, a, sv); err != nil {
+		return false, err
+	}
+	return true, nil
+}

@@ -48,7 +48,7 @@ func cmdMCPStore(args []string, home string, stdin io.Reader, stdout, stderr io.
 		if code != 0 {
 			return code
 		}
-		return mcpPut(st, sv, stdout, stderr)
+		return mcpAdd(st, home, sv, stdout, stderr)
 	case "add-json":
 		if len(rest) != 2 {
 			return usage()
@@ -65,7 +65,7 @@ func cmdMCPStore(args []string, home string, stdin io.Reader, stdout, stderr io.
 		if err != nil {
 			return fail(stderr, err)
 		}
-		return mcpPut(st, sv, stdout, stderr)
+		return mcpAdd(st, home, sv, stdout, stderr)
 	case "remove", "enable", "disable":
 		if len(rest) != 1 {
 			return usage()
@@ -84,6 +84,30 @@ func cmdMCPStore(args []string, home string, stdin io.Reader, stdout, stderr io.
 		return 0
 	}
 	return usage()
+}
+
+// mcpAdd stores sv. Inside an agent session (SWARM_SESSION) the daemon decides
+// first: a worker's server becomes an offer the user approves, and only a
+// top-level orchestrator's add (offered false) is stored here. A terminal has no
+// session and stores directly.
+func mcpAdd(st *mcpshare.Store, home string, sv mcpshare.Server, stdout, stderr io.Writer) int {
+	if os.Getenv("SWARM_SESSION") != "" {
+		c, err := newClient(home, defaultURL())
+		if err != nil {
+			return fail(stderr, err)
+		}
+		var out struct {
+			Offered bool `json:"offered"`
+		}
+		if err := c.do("POST", "/api/mcp/offers", sv, &out); err != nil {
+			return fail(stderr, err)
+		}
+		if out.Offered {
+			fmt.Fprintf(stdout, "%s: offered to the user; it is shared once they approve it\n", sv.Name)
+			return 0
+		}
+	}
+	return mcpPut(st, sv, stdout, stderr)
 }
 
 func mcpPut(st *mcpshare.Store, sv mcpshare.Server, stdout, stderr io.Writer) int {

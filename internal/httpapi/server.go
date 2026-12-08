@@ -190,7 +190,7 @@ func New(d Deps) *Server {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
-		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.assistantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.assistantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.mcpOfferRoutes(), s.agentIORoutes(), s.devRoutes())
 	s.routeIndex = make(map[string]route, len(s.routes))
 	for _, rt := range s.routes {
 		s.routeIndex[rt.method+" "+rt.pattern] = rt
