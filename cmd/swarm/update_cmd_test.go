@@ -188,3 +188,27 @@ func TestSendingASwarmUpdateBackStartsNothing(t *testing.T) {
 		t.Fatalf("state = %s, err = %v, started %d", got.State, err, r.started)
 	}
 }
+
+// scripts/e2e.sh sets SWARM_TMUX_SOCKET=swarm-e2e, so a non-empty socket is not proof of the
+// installed daemon: approving there must never start the real helper.
+func TestAnE2EDaemonRefusesToApproveASwarmUpdate(t *testing.T) {
+	t.Setenv("SWARM_TMUX_SOCKET", "swarm-e2e")
+	home := t.TempDir()
+	dm, err := openDaemon(context.Background(), daemonConfig{UserHome: t.TempDir(), Home: home,
+		ScanRoot: t.TempDir(), Embedder: offlineEmb{}, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dm.db.Close()
+	id, err := dm.rt.EnsureSwarmUpdateRequest(context.Background(), "0123456789abcdef", "add the updater")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dm.rt.Approve(context.Background(), id, runtime.ApproveInput{Via: "board"}); err == nil ||
+		!strings.Contains(err.Error(), "installed daemon") {
+		t.Fatalf("approve err = %v, want a refusal outside the installed daemon", err)
+	}
+	if _, ok := install.ReadSelfUpdateRun(home); ok {
+		t.Fatal("a self-update run was begun by a daemon that is not the installed one")
+	}
+}

@@ -304,7 +304,7 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	// starts the real helper.
 	ucfg := updateConfig(os.Getenv, cfg.Home, userHome)
 	su := selfUpdaterFor(ucfg, rt, nt, cfg.Log)
-	rt.RegisterRequestHandler(runtime.KindSwarmUpdate, swarmUpdateHandler(ucfg, os.Getenv("SWARM_TMUX_SOCKET") != "",
+	rt.RegisterRequestHandler(runtime.KindSwarmUpdate, swarmUpdateHandler(ucfg, installedDaemon(os.Getenv),
 		func(ctx context.Context) error { return ucfg.StartSelfUpdateHelper(ctx, execx.Run) },
 		func() {
 			wctx, cancel := context.WithTimeout(context.Background(), staleRun)
