@@ -107,6 +107,9 @@ func runCmdSwarmTests(m *testing.M) int {
 	// test binary.
 	os.Unsetenv("SWARM_HOME")
 	os.Unsetenv("SWARM_URL")
+	// a test run from inside an agent must not inherit its session: with one set,
+	// `swarm mcp add` offers the server to the daemon instead of storing it
+	os.Unsetenv("SWARM_SESSION")
 	return m.Run()
 }
 

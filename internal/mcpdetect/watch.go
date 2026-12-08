@@ -71,7 +71,10 @@ func Watched(l Layout) []File {
 	case kinds.Agy:
 		return []File{{Path: filepath.Join(launch, "agy-home", ".gemini", "config", "mcp_config.json"), Format: JSONServers}}
 	case kinds.Cursor:
-		return []File{{Path: filepath.Join(launch, "cursor-home", ".cursor", "mcp.json"), Format: JSONServers}}
+		return []File{
+			{Path: filepath.Join(launch, "cursor-home", ".cursor", "mcp.json"), Format: JSONServers},
+			{Path: filepath.Join(l.Cwd, ".cursor", "mcp.json"), Format: JSONServers}, // the workspace file Cursor loads too
+		}
 	case kinds.Muse:
 		return []File{{Path: filepath.Join(launch, "muse-config", "muse", "settings.json"), Format: JSONServers}}
 	case kinds.Grok:
@@ -116,4 +119,7 @@ type Added struct {
 	Key     string
 	Shared  bool
 	AgentID string
+	// Unowned marks a shared-file add found at a turn end with other sessions
+	// live: any of them may have made it, so it is removed but never offered.
+	Unowned bool
 }

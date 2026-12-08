@@ -113,6 +113,7 @@ var localOnlyPaths = map[string]bool{
 	"/api/bugs":                          true,
 	"/api/bugs/{id}":                     true,
 	"/api/bugs/{id}/issue":               true,
+	"/api/mcp/offers":                    true,
 	"/api/auth/credentials":              true,
 	"/api/auth/sessions":                 true,
 	"/api/tunnel":                        true,

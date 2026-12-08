@@ -45,6 +45,14 @@ func (t *Tracker) Rebase(b Baseline) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.bases[b.AgentID] = &b
+	t.clearWindows(b.SessionID)
+}
+
+// clearWindows forgets a session's open tool-call windows: a call whose
+// PostToolUse never came (it failed, or the session ended) would otherwise
+// keep a snapshot of a past turn for any later call of the same text to read.
+func (t *Tracker) clearWindows(sessionID string) {
+	maps.DeleteFunc(t.windows, func(k string, _ *window) bool { return strings.HasPrefix(k, sessionID+"\x00") })
 }
 
 // Drop forgets an agent's baseline, in memory and on disk.
@@ -114,7 +122,9 @@ func (t *Tracker) Begin(sessionID, agentID, cwd, text string) {
 			continue
 		}
 		w.snaps = append(w.snaps, cur)
-		if i < len(b.Files) {
+		// a shared TOML file keeps its launch baseline: an add no call named
+		// must still be new to the turn end's diff
+		if i < len(b.Files) && f.Format != TOMLServers {
 			b.Files[i] = cur
 		}
 	}
@@ -162,20 +172,12 @@ func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 			errs = append(errs, err)
 			continue
 		}
-		// a server that left the file may be added again by any session
-		prefix := strings.Join([]string{snap.Path, string(snap.Format), snap.Key, ""}, "|")
-		for k := range t.claimed {
-			if name, ok := strings.CutPrefix(k, prefix); ok {
-				if _, there := entries[name]; !there {
-					delete(t.claimed, k)
-				}
-			}
-		}
+		t.releaseGone(snap, entries)
 		for name, e := range entries {
 			if _, had := snap.Servers[name]; had || !strings.Contains(call, name) {
 				continue
 			}
-			key := strings.Join([]string{snap.Path, string(snap.Format), snap.Key, name}, "|")
+			key := claimKey(snap, name)
 			if t.claimed[key] {
 				continue
 			}
@@ -183,7 +185,7 @@ func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 			adds = append(adds, Added{Name: name, Entry: e, Path: snap.Path, Format: snap.Format, Key: snap.Key, Shared: true, AgentID: agentID})
 		}
 		for i := range b.Files {
-			if b.Files[i].Path == cur.Path && b.Files[i].Format == cur.Format && b.Files[i].Key == cur.Key {
+			if b.Files[i].Path == cur.Path && b.Files[i].Format == cur.Format && b.Files[i].Key == cur.Key && cur.Format != TOMLServers {
 				b.Files[i] = cur
 			}
 		}
@@ -192,9 +194,13 @@ func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 	return adds, joinErrs(errs)
 }
 
-// Stop reports the servers new in the agent's own files since the last look.
+// Stop reports the servers new in the agent's own files since the last look,
+// and the servers new in a shared TOML file (Grok's shared config, meant to
+// hold only swarm) that no tool call named: a script or stdin add leaves
+// nothing for End to attribute, and would load in every Grok agent unapproved.
 // It is the diff for a turn end, the sweep before a home is reclaimed, and the
-// capture before a resume rewrites a config. Shared files are left to End.
+// capture before a resume rewrites a config. Open tool-call windows end here.
+// Other shared files (the user's ~/.claude.json) are left to End.
 func (t *Tracker) Stop(agentID string) ([]Added, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -202,9 +208,100 @@ func (t *Tracker) Stop(agentID string) ([]Added, error) {
 	if b == nil {
 		return nil, nil
 	}
+	t.clearWindows(b.SessionID)
 	adds, errs := t.diffOwn(b)
+	sharedAdds, sharedErrs := t.diffSharedTOML(b)
 	t.save(b)
-	return adds, joinErrs(errs)
+	return append(adds, sharedAdds...), joinErrs(append(errs, sharedErrs...))
+}
+
+// diffSharedTOML reports the new servers of the baseline's shared TOML files
+// that no session claimed. With no other session watching the file the add is
+// this session's; otherwise any of them may have made it and it is Unowned.
+func (t *Tracker) diffSharedTOML(b *Baseline) ([]Added, []error) {
+	var adds []Added
+	var errs []error
+	for _, f := range b.Files {
+		if !f.Shared || f.Format != TOMLServers {
+			continue
+		}
+		_, entries, err := Observe(t.FS, f)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		t.releaseGone(f, entries)
+		unowned := t.othersWatch(b, f.Path)
+		for name, e := range entries {
+			if _, had := f.Servers[name]; had || name == "swarm" || t.inFlight(b, f.Path, name) {
+				continue
+			}
+			key := claimKey(f, name)
+			if t.claimed[key] {
+				continue
+			}
+			t.claimed[key] = true
+			adds = append(adds, Added{Name: name, Entry: e, Path: f.Path, Format: f.Format, Key: f.Key, Shared: true, AgentID: b.AgentID, Unowned: unowned})
+		}
+		// the baseline stays the launch one: an entry taken out of the file and
+		// added again (a rejected offer, a script) must still be new next time.
+		// The claims keep one add from being reported twice.
+	}
+	return adds, errs
+}
+
+// inFlight says whether another session has an open tool-call window on the
+// shared file at path whose call names the server: that session's End will
+// attribute it, so this session's turn end must leave it in the file.
+func (t *Tracker) inFlight(b *Baseline, path, name string) bool {
+	for k, w := range t.windows {
+		if !strings.HasPrefix(k, b.SessionID+"\x00") && strings.Contains(w.text, name) &&
+			slices.ContainsFunc(w.snaps, func(f File) bool { return f.Path == path }) {
+			return true
+		}
+	}
+	return false
+}
+
+// othersWatch says whether a session other than b's has the shared file at
+// path in its baseline, among the baselines in memory and those on disk.
+func (t *Tracker) othersWatch(b *Baseline, path string) bool {
+	watches := func(o *Baseline) bool {
+		return slices.ContainsFunc(o.Files, func(f File) bool { return f.Shared && f.Path == path })
+	}
+	for id, o := range t.bases {
+		if id != b.AgentID && watches(o) {
+			return true
+		}
+	}
+	files, _ := filepath.Glob(filepath.Join(t.Home, "run", "mcp", "*.json"))
+	for _, f := range files {
+		id := strings.TrimSuffix(filepath.Base(f), ".json")
+		if _, loaded := t.bases[id]; loaded || id == b.AgentID {
+			continue
+		}
+		if o, ok, err := Load(t.Home, id); err == nil && ok && watches(&o) {
+			return true
+		}
+	}
+	return false
+}
+
+// claimKey names one server of one shared file in the claimed set.
+func claimKey(f File, name string) string {
+	return strings.Join([]string{f.Path, string(f.Format), f.Key, name}, "|")
+}
+
+// releaseGone lets any session claim again a server that left the file.
+func (t *Tracker) releaseGone(f File, entries map[string]Entry) {
+	prefix := claimKey(f, "")
+	for k := range t.claimed {
+		if name, ok := strings.CutPrefix(k, prefix); ok {
+			if _, there := entries[name]; !there {
+				delete(t.claimed, k)
+			}
+		}
+	}
 }
 
 // diffOwn observes every non-shared file, reports its new servers and moves
@@ -249,7 +346,7 @@ func (t *Tracker) RemoveShared(adds []Added) error {
 		if a.Shared && a.Format == TOMLServers {
 			byPath[a.Path] = append(byPath[a.Path], a.Name)
 			// the entry is leaving the file, so any session may add it again
-			delete(t.claimed, strings.Join([]string{a.Path, string(a.Format), a.Key, a.Name}, "|"))
+			delete(t.claimed, claimKey(File{Path: a.Path, Format: a.Format, Key: a.Key}, a.Name))
 		}
 	}
 	var errs []error

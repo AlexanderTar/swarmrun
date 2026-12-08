@@ -179,6 +179,10 @@ func (s *Store) lock(fn func() error) error {
 	return fn()
 }
 
+// Validate says whether sv could be stored: a valid name that is not reserved,
+// and the fields its transport needs.
+func Validate(sv Server) error { return validate(sv) }
+
 func validate(sv Server) error {
 	if sv.Name == "" || !nameRe.MatchString(sv.Name) {
 		return fmt.Errorf("%w: name %q must be letters, digits, '.', '_' or '-'", ErrInvalid, sv.Name)

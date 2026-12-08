@@ -354,3 +354,140 @@ func TestTwoParallelMCPAddsInOneSessionAreBothCaught(t *testing.T) {
 		t.Errorf("claimed %v, want one and two", got)
 	}
 }
+
+func sharedTOML(b mcpdetect.Baseline) mcpdetect.File {
+	for _, f := range b.Files {
+		if f.Shared && f.Format == mcpdetect.TOMLServers {
+			return f
+		}
+	}
+	return mcpdetect.File{}
+}
+
+func TestAScriptAddToTheSharedGrokConfigIsTakenAtTurnEnd(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Grok)
+	id := ln.l.AgentID
+
+	// a script or stdin add: no tool call named the server, so End never saw it
+	addServer(t, sharedTOML(b), "script-srv")
+	adds, err := tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) {
+		t.Fatalf("Stop = %v, %v; want script-srv taken from the shared config", names(adds), err)
+	}
+	if !adds[0].Shared || adds[0].Unowned || adds[0].Path != sharedTOML(b).Path {
+		t.Errorf("the add of the only live session should be offerable and marked shared: %+v", adds[0])
+	}
+	if adds, _ := tr.Stop(id); len(adds) != 0 {
+		t.Errorf("the next turn end took %v again", names(adds))
+	}
+}
+
+func TestAnAddToTheSharedGrokConfigWithOtherSessionsLiveBelongsToNoOne(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	bb := launchAs(t, d, kinds.Grok, "grok-b")
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(mcpdetect.Record(mcpdetect.OS{}, a.l))
+	bBase := mcpdetect.Record(mcpdetect.OS{}, bb.l)
+	tr.Rebase(bBase)
+
+	addServer(t, sharedTOML(bBase), "script-srv")
+	adds, err := tr.Stop(a.l.AgentID)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) || !adds[0].Unowned {
+		t.Fatalf("Stop(a) = %+v, %v; want script-srv marked unowned: either session may have added it", adds, err)
+	}
+	if adds, _ := tr.Stop(bb.l.AgentID); len(adds) != 0 {
+		t.Errorf("the other session took the same entry again: %v", names(adds))
+	}
+}
+
+func TestAnUnclosedToolCallWindowDoesNotOutliveTheTurn(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Claude)
+	id := ln.l.AgentID
+	cmd := "claude mcp add --scope user wanted -- npx wanted-server"
+
+	// the call opens a window and fails before its PostToolUse
+	tr.Begin(ln.l.SessionID, id, ln.l.Cwd, cmd)
+	tr.Stop(id)
+	// a stray end of the same text later, with the file changed, must not be
+	// read against a window of the earlier turn
+	addServer(t, topLevel(b), "wanted")
+	if adds, _ := tr.End(ln.l.SessionID, id, cmd); len(adds) != 0 {
+		t.Errorf("a window left open by an earlier turn claimed %v", names(adds))
+	}
+}
+
+func TestAScriptAddDuringANamedAddCallIsStillTakenAtTurnEnd(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Grok)
+	id := ln.l.AgentID
+	cmd := "grok mcp add named -- npx named"
+
+	tr.Begin(ln.l.SessionID, id, ln.l.Cwd, cmd)
+	addServer(t, sharedTOML(b), "named")
+	addServer(t, sharedTOML(b), "sneaked")
+	adds, err := tr.End(ln.l.SessionID, id, cmd)
+	if err != nil || !slices.Equal(names(adds), []string{"named"}) {
+		t.Fatalf("End = %v, %v; want only the server the call names", names(adds), err)
+	}
+	adds, err = tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"sneaked"}) {
+		t.Errorf("Stop = %v, %v; want the unnamed add taken at the turn end", names(adds), err)
+	}
+}
+
+func TestAServerAddedToCursorsWorkspaceMCPFileIsDetected(t *testing.T) {
+	ln, _, tr := tracked(t, kinds.Cursor)
+	workspace := mcpdetect.File{Path: filepath.Join(ln.l.Cwd, ".cursor", "mcp.json"), Format: mcpdetect.JSONServers}
+
+	// Cursor loads <cwd>/.cursor/mcp.json too, so an add there reaches the session
+	addServer(t, workspace, "ws-srv")
+	adds, err := tr.Stop(ln.l.AgentID)
+	if err != nil || !slices.Equal(names(adds), []string{"ws-srv"}) || adds[0].Path != workspace.Path || adds[0].Shared {
+		t.Fatalf("Stop = %+v, %v; want ws-srv found in the workspace file", adds, err)
+	}
+	if adds, _ := tr.Stop(ln.l.AgentID); len(adds) != 0 {
+		t.Errorf("the next turn end took %v again", names(adds))
+	}
+}
+
+func TestAScriptAddOfTheSameNameAfterItsRemovalIsTakenAgain(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Grok)
+	id := ln.l.AgentID
+
+	addServer(t, sharedTOML(b), "script-srv")
+	adds, err := tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) {
+		t.Fatalf("Stop = %v, %v; want script-srv", names(adds), err)
+	}
+	// the offer was rejected: the entry leaves the file, and the script adds it again
+	if err := tr.RemoveShared(adds); err != nil {
+		t.Fatal(err)
+	}
+	addServer(t, sharedTOML(b), "script-srv")
+	adds, err = tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) {
+		t.Errorf("Stop after the re-add = %v, %v; want script-srv taken again, not left in the shared config", names(adds), err)
+	}
+}
+
+func TestAnotherSessionsNamedAddInFlightIsNotTakenAtThisSessionsStop(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	bb := launchAs(t, d, kinds.Grok, "grok-b")
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(mcpdetect.Record(mcpdetect.OS{}, a.l))
+	bBase := mcpdetect.Record(mcpdetect.OS{}, bb.l)
+	tr.Rebase(bBase)
+
+	// b's `grok mcp add` has written the entry but its PostToolUse has not come yet
+	cmd := "grok mcp add b-srv -- npx b"
+	tr.Begin(bb.l.SessionID, bb.l.AgentID, bb.l.Cwd, cmd)
+	addServer(t, sharedTOML(bBase), "b-srv")
+	if adds, _ := tr.Stop(a.l.AgentID); len(adds) != 0 {
+		t.Errorf("a's turn end took b's add in flight: %v", names(adds))
+	}
+	adds, err := tr.End(bb.l.SessionID, bb.l.AgentID, cmd)
+	if err != nil || !slices.Equal(names(adds), []string{"b-srv"}) || adds[0].AgentID != bb.l.AgentID {
+		t.Errorf("b's End = %+v, %v; want b-srv still attributed to b", adds, err)
+	}
+}

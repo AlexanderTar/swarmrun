@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -207,5 +210,97 @@ func TestMCPListShowsOnlySchemeAndHostOfAURL(t *testing.T) {
 		if strings.Contains(out, leak) {
 			t.Errorf("list output leaks %q:\n%s", leak, out)
 		}
+	}
+}
+
+// fakeOfferDaemon answers POST /api/mcp/offers as a daemon would for the given
+// session role, and keeps what it was sent.
+func fakeOfferDaemon(t *testing.T, home string, offered bool) (calls *[]map[string]any, session *string) {
+	t.Helper()
+	var got []map[string]any
+	var ses string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/mcp/offers" {
+			http.NotFound(w, r)
+			return
+		}
+		ses = r.Header.Get("X-Swarm-Session")
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, body)
+		json.NewEncoder(w).Encode(map[string]bool{"offered": offered})
+	}))
+	t.Cleanup(srv.Close)
+	writeToken(t, home, "tok")
+	t.Setenv("SWARM_URL", srv.URL)
+	return &got, &ses
+}
+
+func TestAWorkersMCPAddIsOfferedToTheDaemonAndNotStored(t *testing.T) {
+	home := t.TempDir()
+	calls, session := fakeOfferDaemon(t, home, true)
+	t.Setenv("SWARM_SESSION", "ses_worker")
+	t.Setenv("WORKER_TOKEN", "WORKERSECRET")
+
+	out := mustRun(t, home, "", "add", "w-srv", "--env", "WORKER_TOKEN", "--", "npx", "w-server")
+	mustRun(t, home, `{"command":"npx","args":["j"]}`, "add-json", "j-srv", "-")
+
+	if len(*calls) != 2 || *session != "ses_worker" {
+		t.Fatalf("daemon calls = %v from session %q; want both adds offered from ses_worker", *calls, *session)
+	}
+	if (*calls)[0]["name"] != "w-srv" || (*calls)[1]["name"] != "j-srv" {
+		t.Errorf("the offers do not carry the server names: %v", *calls)
+	}
+	if list, _ := mcpshare.Open(home).List(); len(list) != 0 {
+		t.Errorf("a worker's add reached the store: %+v", list)
+	}
+	if !strings.Contains(out, "w-srv") || strings.Contains(out, "WORKERSECRET") {
+		t.Errorf("output should say the server was offered, without secrets:\n%s", out)
+	}
+}
+
+func TestATopLevelOrchestratorsMCPAddStoresAsBefore(t *testing.T) {
+	home := t.TempDir()
+	calls, _ := fakeOfferDaemon(t, home, false) // the daemon says: not a worker, store it yourself
+	t.Setenv("SWARM_SESSION", "ses_orch")
+
+	mustRun(t, home, "", "add", "o-srv", "--", "npx", "o-server")
+
+	if len(*calls) != 1 {
+		t.Errorf("the session add asked the daemon %d times, want once", len(*calls))
+	}
+	if _, err := mcpshare.Open(home).Get("o-srv"); err != nil {
+		t.Errorf("a top-level orchestrator's add was not stored: %v", err)
+	}
+}
+
+func TestAnMCPAddWithNoSessionStoresWithoutTheDaemon(t *testing.T) {
+	home := t.TempDir()
+	calls, _ := fakeOfferDaemon(t, home, true)
+	t.Setenv("SWARM_SESSION", "")
+
+	mustRun(t, home, "", "add", "u-srv", "--", "npx", "u-server")
+
+	if len(*calls) != 0 {
+		t.Errorf("a terminal add called the daemon: %v", *calls)
+	}
+	if _, err := mcpshare.Open(home).Get("u-srv"); err != nil {
+		t.Errorf("the user's add was not stored: %v", err)
+	}
+}
+
+func TestAWorkersMCPAddFailsWhenTheDaemonCannotBeReached(t *testing.T) {
+	home := t.TempDir()
+	writeToken(t, home, "tok")
+	t.Setenv("SWARM_URL", "http://127.0.0.1:1")
+	t.Setenv("SWARM_SESSION", "ses_worker")
+
+	code, _, errOut := runMCPStore(t, home, "", "add", "w-srv", "--", "npx", "w-server")
+
+	if code == 0 {
+		t.Errorf("the add succeeded with no daemon to offer it to; stderr: %s", errOut)
+	}
+	if list, _ := mcpshare.Open(home).List(); len(list) != 0 {
+		t.Errorf("a worker's add was stored when the offer failed: %+v", list)
 	}
 }
