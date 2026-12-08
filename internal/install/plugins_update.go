@@ -45,6 +45,12 @@ var updateStrategies = map[Kind]updateStrategy{
 	KindGrok:   {defers: true, run: Plugins.updateGrok},
 }
 
+// HasUpdateStrategy reports whether Update knows how to refresh k's plugins.
+func HasUpdateStrategy(k Kind) bool {
+	_, ok := updateStrategies[k]
+	return ok
+}
+
 // Update refreshes the plugins already installed for each of kinds to their
 // newest version; first installs stay in Sync. live reports whether an agent of
 // a kind is running (nil means none is): a kind whose update rewrites files in

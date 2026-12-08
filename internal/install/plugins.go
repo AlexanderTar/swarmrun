@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -117,7 +118,13 @@ func (p Plugins) logf(format string, args ...any) {
 	}
 }
 
-// run executes one command, logs its argv and output, and returns the error.
+// logTailLines is how much of a command's output install.log keeps. `codex
+// plugin list` alone prints thousands of lines, and an hourly update would
+// multiply that.
+const logTailLines = 20
+
+// run executes one command with its own timeout and logs its argv, exit status
+// and the last logTailLines lines of output.
 func (p Plugins) run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	timeout := p.Timeout
 	if timeout <= 0 {
@@ -126,11 +133,27 @@ func (p Plugins) run(ctx context.Context, name string, args ...string) ([]byte, 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := p.Run(ctx, name, args...)
-	p.logf("$ %s %s\n%s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
-	if err != nil {
-		p.logf("  error: %v", err)
-	}
+	p.logf("$ %s %s\n%s\n%s", name, strings.Join(args, " "), exitLine(err), lastLines(out, logTailLines))
 	return out, err
+}
+
+// exitLine is a command's exit status. A failure also carries its message,
+// which for a real run holds the command's stderr (a timeout or a missing
+// binary has no exit status, only the message).
+func exitLine(err error) string {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return "exit 0"
+	case errors.As(err, &exit):
+		return fmt.Sprintf("exit %d: %s", exit.ExitCode(), lastLines([]byte(err.Error()), logTailLines))
+	}
+	return "error: " + lastLines([]byte(err.Error()), logTailLines)
+}
+
+func lastLines(out []byte, n int) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // Sync installs or updates every supported plugin for every installed agent. It is
