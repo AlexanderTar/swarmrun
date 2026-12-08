@@ -1013,6 +1013,96 @@ for (const width of [375, 390, 430]) {
   });
 }
 
+// At 200% root text (rem units double) the header must wrap or collapse: every control stays on screen and
+// reachable, none sits on top of another, and the page never scrolls sideways.
+for (const width of [390, 768, 1280]) {
+  test(`every header control stays on screen at 200% text at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    desktopOnly(testInfo, "viewport is set explicitly, one project is enough");
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/#/kanban");
+    const header = page.getByRole("banner");
+    await expect(header.getByRole("button", { name: "Account" })).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const controls = header.locator("button, [role=tab], input, [role=combobox], a[href]");
+    await expect(controls.first()).toBeVisible();
+    const boxes: { name: string; x: number; y: number; right: number; bottom: number }[] = [];
+    for (const handle of await controls.all()) {
+      const box = await handle.boundingBox();
+      if (!box) continue; // display:none (a control hidden at this width) is not a control on screen
+      const name =
+        (await handle.getAttribute("aria-label")) ??
+        ((await handle.textContent())?.trim() || "unnamed");
+      boxes.push({
+        name,
+        x: box.x,
+        y: box.y,
+        right: box.x + box.width,
+        bottom: box.y + box.height,
+      });
+    }
+    expect(boxes.length).toBeGreaterThan(5);
+    for (const b of boxes) {
+      expect(b.x, `${b.name} left edge`).toBeGreaterThanOrEqual(0);
+      expect(b.right, `${b.name} right edge vs ${width}px viewport`).toBeLessThanOrEqual(width);
+    }
+    for (const [i, a] of boxes.entries()) {
+      for (const b of boxes.slice(i + 1)) {
+        const overlaps =
+          a.x < b.right - 1 && b.x < a.right - 1 && a.y < b.bottom - 1 && b.y < a.bottom - 1;
+        expect(overlaps, `${a.name} overlaps ${b.name}`).toBe(false);
+      }
+    }
+    for (const name of ["Account", "New item"]) {
+      await expect(header.getByRole("button", { name })).toBeInViewport({ ratio: 1 });
+    }
+    await noHorizontalOverflow(page);
+  });
+}
+
+// At 200% and 390px the wrapped header puts Filters low on the page, so the popover opens upward. Its
+// fields must still be reachable: on screen, or scrollable into view inside the popover.
+test("every Filters field is reachable at 200% text at 390px", async ({ page }, testInfo) => {
+  desktopOnly(testInfo, "viewport is set explicitly, one project is enough");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/kanban");
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await page.getByRole("banner").getByRole("button", { name: "Filters" }).click();
+  const panel = page.getByRole("dialog", { name: "Filters" });
+  await expect(panel).toBeVisible();
+  const fields = panel.getByRole("combobox");
+  expect(await fields.count()).toBeGreaterThan(2);
+  for (const field of await fields.all()) {
+    await field.scrollIntoViewIfNeeded();
+    await expect(field).toBeInViewport({ ratio: 1 });
+  }
+});
+
+// DS "Text scales in rem and survives 200% zoom": the title and the filter labels grow with the controls
+// beside them instead of staying at a fixed pixel size.
+test("header title and field labels double at 200% root text", async ({ page }, testInfo) => {
+  desktopOnly(testInfo, "viewport is set explicitly, one project is enough");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/kanban");
+  const header = page.getByRole("banner");
+  const title = header.getByRole("heading", { level: 1 });
+  const label = header.locator("label").first();
+  await expect(label).toBeVisible();
+  const size = (loc: typeof title) =>
+    loc.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
+  const [titleBefore, labelBefore] = [await size(title), await size(label)];
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  expect(await size(title)).toBeCloseTo(titleBefore * 2, 1);
+  expect(await size(label)).toBeCloseTo(labelBefore * 2, 1);
+});
+
 // Below md every touch control is at least 44x44 (DS "Mobile / touch"). The tablet project is 768 wide,
 // which is md, so it is checked at 700 to stay below the breakpoint.
 test("touch targets are at least 44x44 below md", async ({ page }, testInfo) => {
