@@ -116,4 +116,7 @@ type Added struct {
 	Key     string
 	Shared  bool
 	AgentID string
+	// Unowned marks a shared-file add found at a turn end with other sessions
+	// live: any of them may have made it, so it is removed but never offered.
+	Unowned bool
 }

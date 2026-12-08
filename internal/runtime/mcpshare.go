@@ -24,13 +24,18 @@ import (
 // notification naming the server. A worker's add becomes an mcp_share request,
 // with no item, that the user approves or sends back. Either way a new entry
 // in Grok's shared config is taken out of that file first: it would otherwise
-// reach every other Grok agent unreviewed.
+// reach every other Grok agent unreviewed. An add that no session can be held
+// to is removed and only its name is logged.
 func (s *Store) shareMCPAdds(ctx context.Context, a Agent, adds []mcpdetect.Added) {
 	if err := s.mcpTracker().RemoveShared(adds); err != nil {
 		s.logf("mcp: clean the shared grok config: %v", err)
 	}
 	store := mcpshare.Open(s.Home)
 	for _, add := range adds {
+		if add.Unowned {
+			s.logf("mcp: removed %s from the shared grok config: another live session may have added it, so it is not offered", add.Name)
+			continue
+		}
 		sv, err := mcpshare.FromNative(a.Kind, add.Name, add.Entry)
 		if err != nil {
 			s.logf("mcp: %s added %s, which cannot be shared: %v", a.Name, add.Name, err)

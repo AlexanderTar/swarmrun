@@ -2,9 +2,11 @@ package runtime
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -333,5 +335,118 @@ func TestAnOfferWhoseRequestEndedWithoutADecisionIsCleanedUp(t *testing.T) {
 	left, _ := filepath.Glob(filepath.Join(s.Home, "mcp", "offers", "*"))
 	if len(left) != 1 || filepath.Base(left[0]) == ended+".json" {
 		t.Errorf("offer files after reconcile = %v, want only the still-open request's", left)
+	}
+}
+
+// scriptAddToGrokShared writes an entry into Grok's shared config the way a
+// script or stdin add does: no tool call names it.
+func scriptAddToGrokShared(t *testing.T, s *Store, name string) {
+	t.Helper()
+	raw, err := os.ReadFile(grokSharedConfig(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := "\n[mcp_servers." + name + "]\ncommand = \"added-cmd\"\n[mcp_servers." + name + ".env]\nAPI_TOKEN = \"" + addedSecret + "\"\n"
+	if err := os.WriteFile(grokSharedConfig(s), append(raw, extra...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func captureLog(s *Store) *[]string {
+	var lines []string
+	var mu sync.Mutex
+	s.Log = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}
+	return &lines
+}
+
+func TestAScriptAddToGroksSharedConfigWithOtherAgentsLiveIsRemovedAndLogged(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := grokStore(t)
+	s.RegisterRequestHandler(KindMCPShare, MCPShareHandler(s.Home))
+	writeGrokShared(t, s, "")
+	seedEpicWithTask(t, s)
+	orch, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: "EPIC-1", Kind: Grok, Model: "grok-4.7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleCoder, Kind: Grok, Model: "grok-4.7",
+		Name: "grok-worker", ParentAgentID: orch.ID, Brief: BriefInput{Objective: "build it"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := captureLog(s)
+	scriptAddToGrokShared(t, s, "script-srv")
+	ses, _ := s.LatestSession(ctx, w.ID)
+
+	s.MCPTurnEnd(ctx, ses.ID, w.ID)
+
+	shared, _ := os.ReadFile(grokSharedConfig(s))
+	if strings.Contains(string(shared), "script-srv") || !strings.Contains(string(shared), "swarm") {
+		t.Errorf("the shared grok config should hold only swarm after the turn end:\n%s", shared)
+	}
+	if got := openShareRequests(t, s); len(got) != 0 {
+		t.Errorf("an add that belongs to no session was offered: %+v", got)
+	}
+	if _, err := mcpshare.Open(s.Home).Get("script-srv"); err == nil {
+		t.Error("an unowned add was stored")
+	}
+	log := strings.Join(*logged, "\n")
+	if !strings.Contains(log, "script-srv") || strings.Contains(log, addedSecret) {
+		t.Errorf("the drop should log the server's name and never its secret; log:\n%s", log)
+	}
+}
+
+func TestAScriptAddToGroksSharedConfigByTheOnlyAgentIsStored(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := grokStore(t)
+	writeGrokShared(t, s, "")
+	seedEpicWithTask(t, s)
+	orch, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: "EPIC-1", Kind: Grok, Model: "grok-4.7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scriptAddToGrokShared(t, s, "script-srv")
+	ses, _ := s.LatestSession(ctx, orch.ID)
+
+	s.MCPTurnEnd(ctx, ses.ID, orch.ID)
+
+	if shared, _ := os.ReadFile(grokSharedConfig(s)); strings.Contains(string(shared), "script-srv") {
+		t.Errorf("the add stayed in the shared grok config:\n%s", shared)
+	}
+	if _, err := mcpshare.Open(s.Home).Get("script-srv"); err != nil {
+		t.Errorf("the only agent's add was not shared: %v", err)
+	}
+}
+
+func TestTheSweepRemovesAnUnnamedAddFromGroksSharedConfig(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := grokStore(t)
+	writeGrokShared(t, s, "")
+	seedEpicWithTask(t, s)
+	orch, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: "EPIC-1", Kind: Grok, Model: "grok-4.7"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	logged := captureLog(s)
+	scriptAddToGrokShared(t, s, "late-script-srv")
+	// the agent exits without a last Stop hook
+	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET state = 'crashed' WHERE agent_id = ?`, orch.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	s.sweepMCPAdds(ctx)
+
+	if shared, _ := os.ReadFile(grokSharedConfig(s)); strings.Contains(string(shared), "late-script-srv") {
+		t.Errorf("the sweep left the add in the shared grok config:\n%s", shared)
+	}
+	if _, err := mcpshare.Open(s.Home).Get("late-script-srv"); err != nil {
+		t.Errorf("the add of the only (finished) agent was not shared: %v (log: %v)", err, *logged)
 	}
 }
