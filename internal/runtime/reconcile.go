@@ -347,6 +347,7 @@ func (s *Store) Reconcile(ctx context.Context) error {
 	}
 	// A finished agent's last MCP adds, before its home is reclaimed below.
 	s.sweepMCPAdds(ctx)
+	s.sweepMCPOffers(ctx)
 	// resumableAgentIDs, not `live`: paused/interrupted sessions are not in
 	// liveSessionRows (LiveStates excludes them) but ARE resumable -- a
 	// paused codex session's thread store lives inside its (agent-keyed)

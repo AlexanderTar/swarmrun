@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/mcpdetect"
@@ -291,4 +292,46 @@ func TestAServerAddedToGroksSharedConfigIsRemovedThenStoredOrOffered(t *testing.
 	}
 	assertNoSecretOutsideTheSecretsFile(t, s)
 	_ = mcpdetect.Added{}
+}
+
+func TestAnOfferWhoseRequestEndedWithoutADecisionIsCleanedUp(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newRealConfigStore(t)
+	s.RegisterRequestHandler(KindMCPShare, MCPShareHandler(s.Home))
+	orch := startCodexOrchestrator(t, s)
+	w := startCodexWorker(t, s, orch)
+	ses, _ := s.LatestSession(ctx, w.ID)
+	addSecretServerToCodexConfig(t, s, w.ID, "gone-srv")
+	addSecretServerToCodexConfig(t, s, w.ID, "kept-srv")
+	s.MCPTurnEnd(ctx, ses.ID, w.ID)
+	open := openShareRequests(t, s)
+	if len(open) != 2 {
+		t.Fatalf("open share requests = %d, want 2", len(open))
+	}
+	// one request ends some other way than a decision (cancelled, expired, its agent deleted)
+	var ended string
+	for _, r := range open {
+		if strings.Contains(r.Prompt, "gone-srv") {
+			ended = r.ID
+		}
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE requests SET state = 'withdrawn' WHERE id = ?`, ended); err != nil {
+		t.Fatal(err)
+	}
+	// both files are old enough that no offer is still being written
+	old := time.Now().Add(-time.Hour)
+	all, _ := filepath.Glob(filepath.Join(s.Home, "mcp", "offers", "*"))
+	for _, f := range all {
+		if err := os.Chtimes(f, old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	left, _ := filepath.Glob(filepath.Join(s.Home, "mcp", "offers", "*"))
+	if len(left) != 1 || filepath.Base(left[0]) == ended+".json" {
+		t.Errorf("offer files after reconcile = %v, want only the still-open request's", left)
+	}
 }

@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
@@ -138,6 +141,33 @@ func MCPShareHandler(home string) RequestHandler {
 			return err
 		}
 		return removeOffer(path)
+	}
+}
+
+// sweepMCPOffers removes offer files whose request is no longer open. A
+// decision removes its own file; a request that ended some other way
+// (cancelled, expired, its agent deleted) would leave the secrets inside
+// behind for good.
+func (s *Store) sweepMCPOffers(ctx context.Context) {
+	files, _ := filepath.Glob(filepath.Join(s.Home, "mcp", "offers", "*.json"))
+	if len(files) == 0 {
+		return
+	}
+	open, err := s.queryIDs(ctx, `SELECT id FROM requests WHERE kind = ? AND state = 'open'`, string(KindMCPShare))
+	if err != nil {
+		s.logf("mcp offers: list open requests: %v", err)
+		return
+	}
+	for _, f := range files {
+		// file mtimes are real time, not the store's clock; a file this young may be one offerMCPServer wrote just before it inserts the request
+		if fi, err := os.Stat(f); err != nil || time.Since(fi.ModTime()) < time.Minute {
+			continue
+		}
+		if !slices.Contains(open, strings.TrimSuffix(filepath.Base(f), ".json")) {
+			if err := removeOffer(f); err != nil {
+				s.logf("mcp offers: remove %s: %v", filepath.Base(f), err)
+			}
+		}
 	}
 }
 
