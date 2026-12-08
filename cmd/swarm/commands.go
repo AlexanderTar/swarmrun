@@ -179,6 +179,7 @@ func newDoctor(home, daemonURL string) install.Doctor {
 		Session: sessionLookup(home),
 		Tunnel:  tunnelProbe(home, daemonURL),
 		LAN:     lanProbe(home, daemonURL),
+		Now:     time.Now,
 	}
 }
 
