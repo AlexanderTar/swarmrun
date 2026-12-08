@@ -2,6 +2,7 @@ package adapter
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -452,5 +453,44 @@ func TestGrokLaunchWithNoSharedServersWritesNoProjectConfig(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.Cwd, ".grok")); !os.IsNotExist(err) {
 		t.Errorf("an agent with no shared servers should leave its folder alone: %v", err)
+	}
+}
+
+// A config file that does not parse is skipped with a log line, and that line
+// must not echo the file's content (a decode error can quote it).
+func TestUnparseableAgentConfigIsLoggedWithoutItsContent(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	var logs []string
+	d.Log = func(f string, a ...any) { logs = append(logs, fmt.Sprintf(f, a...)) }
+	bad := "api_token = \"" + sharedHdrSecret + "\"\n[[[broken\n"
+
+	cs := codexSpec(t)
+	home := CodexHomeDir(d.Home, cs.AgentID)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newCodex(d).Launch(cs); err != nil {
+		t.Fatal(err)
+	}
+	gs := grokSpec(t)
+	if err := os.MkdirAll(filepath.Join(gs.Cwd, ".grok"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gs.Cwd, ".grok", "config.toml"), []byte(bad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newGrok(d).Launch(gs); err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(logs, "\n")
+	if !strings.Contains(joined, "shared MCP servers") {
+		t.Fatalf("the skipped merge should be logged: %q", joined)
+	}
+	if strings.Contains(joined, sharedHdrSecret) || strings.Contains(joined, sharedEnvSecret) {
+		t.Errorf("a secret reached the log: %s", joined)
 	}
 }
