@@ -1,5 +1,8 @@
 # Vendored: expo-design-system
 - Source: https://github.com/expo/skills@efa52f0a9d2176db75992736281c77da1b714fa3, path plugins/expo/skills/expo-design-system
+- Pin: git https://github.com/expo/skills@efa52f0a9d2176db75992736281c77da1b714fa3 plugins/expo/skills/expo-design-system
+- Pin: git https://github.com/expo/skills@efa52f0a9d2176db75992736281c77da1b714fa3 LICENSE LICENSE
+- Patches: vendor-patches/expo-design-system/0001-remove-feedback-section.patch
 - License: MIT (see LICENSE). Copyright: 650 Industries, Inc. (aka Expo).
 - Vendored on: 2026-09-24
 - Changes:
