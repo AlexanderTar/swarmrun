@@ -139,6 +139,8 @@ func TestTDDGateRules(t *testing.T) {
 		{name: "green before red", ev: []Verify{gGreen(0), gRed(0)}, want: tddMissingCopy},
 		{name: "red without a note", ev: []Verify{{Cmd: "go test ./x", Phase: "red"}, gGreen(0)},
 			want: `TDD evidence is incomplete: add the test command as "cmd", and on the failing run a "note" quoting the failure message.`},
+		{name: "tagged pairs on a task without units count", ev: []Verify{gRed(1), gRed(2), gGreen(1), gGreen(2)}},
+		{name: "a tagged green needs a red of its own tag on a task without units", ev: []Verify{gRed(1), gGreen(2)}, want: tddMissingCopy},
 		{name: "exempt task needs nothing", item: items.Item{TddExempt: "docs"}},
 		{name: "check task needs nothing", item: items.Item{Proof: items.ProofCheck}},
 		{name: "render task needs a render entry", item: items.Item{Proof: items.ProofRender},

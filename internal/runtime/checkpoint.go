@@ -51,6 +51,10 @@ func progressNextFor(kind AgentKind) string {
 
 const tddMissingCopy = `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round.`
 
+// tddTaggedNoUnitsCopy follows tddMissingCopy when a task with no units got
+// "unit"-tagged evidence but no tag holds a red-before-green pair.
+const tddTaggedNoUnitsCopy = ` This task has no units, but its evidence carries "unit" tags: each tag counts on its own, so a tag needs its own red run before its green run (or leave "unit" off).`
+
 const tddIncompleteTail = `add the test command as "cmd", and on the failing run a "note" quoting the failure message.`
 const pausedTool = "paused: finish your handoff and stop."
 
@@ -1302,6 +1306,11 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 		}
 	}
 	needPair := !batched && proofOf(0) == items.ProofTest || len(pairs) > 0
+	if !batched && len(pairs) == 0 && needPair {
+		// A task with no units has no unit space to pin evidence to: any tag's
+		// own pair counts, as it does for a package-wide fix-round finding.
+		packageWide = true
+	}
 	if batched && len(pairs) == 0 && packageWide && len(testUnits) > 0 {
 		needPair = true
 	}
@@ -1313,7 +1322,11 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 		case len(missing) > 0:
 			return tddMissingUnitsError(missing)
 		case !ok:
-			return &items.Error{Code: items.CodeBadRequest, Message: tddMissingCopy}
+			msg := tddMissingCopy
+			if !batched && slices.ContainsFunc(entries, func(v Verify) bool { return v.Unit != 0 }) {
+				msg += tddTaggedNoUnitsCopy
+			}
+			return &items.Error{Code: items.CodeBadRequest, Message: msg}
 		}
 	}
 	var noRender, noPath []int
