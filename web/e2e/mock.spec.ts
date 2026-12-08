@@ -1063,6 +1063,25 @@ for (const width of [390, 768, 1280]) {
   });
 }
 
+// DS "Text scales in rem and survives 200% zoom": the title and the filter labels grow with the controls
+// beside them instead of staying at a fixed pixel size.
+test("header title and field labels double at 200% root text", async ({ page }, testInfo) => {
+  desktopOnly(testInfo, "viewport is set explicitly, one project is enough");
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/#/kanban");
+  const header = page.getByRole("banner");
+  const title = header.getByRole("heading", { level: 1 });
+  const label = header.locator("label").first();
+  await expect(label).toBeVisible();
+  const size = (loc: typeof title) => loc.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const [titleBefore, labelBefore] = [await size(title), await size(label)];
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  expect(await size(title)).toBeCloseTo(titleBefore * 2, 1);
+  expect(await size(label)).toBeCloseTo(labelBefore * 2, 1);
+});
+
 // Below md every touch control is at least 44x44 (DS "Mobile / touch"). The tablet project is 768 wide,
 // which is md, so it is checked at 700 to stay below the breakpoint.
 test("touch targets are at least 44x44 below md", async ({ page }, testInfo) => {
