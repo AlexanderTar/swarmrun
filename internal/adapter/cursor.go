@@ -83,7 +83,7 @@ func (c *Cursor) setupEnv(s Spec) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(filepath.Join(cursorHome, "mcp.json"), mcpCfg, 0o644); err != nil {
+	if err := writeSecretFile(filepath.Join(cursorHome, "mcp.json"), mcpCfg); err != nil {
 		return nil, err
 	}
 	if s.Instructions != "" && s.Cwd != "" {
