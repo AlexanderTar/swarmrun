@@ -1247,6 +1247,16 @@ func rewriteClaudeQuestion(raw []byte, np runtime.NativePrompt) (json.RawMessage
 	if q == nil {
 		return nil, false
 	}
+	// Claude's AskUserQuestion takes at most 4 options. A prompt stored before the cap of 3 agent options can
+	// carry 5: drop "Request changes", since the free-text "Other" Claude adds reaches the same decision.
+	if len(np.Options) > 4 {
+		if i := slices.Index(np.Options, "Request changes"); i >= 0 {
+			np.Options = slices.Delete(slices.Clone(np.Options), i, i+1)
+			if i < len(np.Descriptions) {
+				np.Descriptions = slices.Delete(slices.Clone(np.Descriptions), i, i+1)
+			}
+		}
+	}
 	want := make([]any, len(np.Options))
 	same := q["multiSelect"] != true
 	have, _ := q["options"].([]any)

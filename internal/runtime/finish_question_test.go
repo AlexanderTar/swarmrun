@@ -532,23 +532,27 @@ func TestIntegratedWithoutFinishOptionsLeavesBindingUnchanged(t *testing.T) {
 
 func TestIntegratedRefusesInvalidFinishOptions(t *testing.T) {
 	t.Parallel()
-	const shape = "finish_options needs 1–4 options with unique labels of 1–80 characters."
-	five := []FinishOption{{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}}
-	for name, c := range map[string]struct {
-		opts []FinishOption
-		msg  string
-	}{
-		"five":      {five, shape},
-		"empty":     {[]FinishOption{{Label: ""}}, shape},
-		"long":      {[]FinishOption{{Label: strings.Repeat("x", 81)}}, shape},
-		"duplicate": {[]FinishOption{{Label: "a"}, {Label: "a"}}, shape},
-		"reserved":  {[]FinishOption{{Label: "Request changes"}}, "\"Request changes\" is added by Swarm; don't send it as an option."},
-		"longdesc":  {[]FinishOption{{Label: "a", Description: strings.Repeat("x", 301)}}, shape},
+	four := []FinishOption{{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}}
+	five := append(four[:4:4], FinishOption{Label: "e"})
+	for name, opts := range map[string][]FinishOption{
+		"four":      four,
+		"five":      five,
+		"empty":     {{Label: ""}},
+		"long":      {{Label: strings.Repeat("x", 81)}},
+		"duplicate": {{Label: "a"}, {Label: "a"}},
+		"reserved":  {{Label: "Request changes"}},
+		"longdesc":  {{Label: "a", Description: strings.Repeat("x", 301)}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, _, err := finishOptionsFixture(t, c.opts)
-			if err == nil || err.Error() != c.msg {
-				t.Fatalf("err = %v, want %q", err, c.msg)
+			s, key, err := finishOptionsFixture(t, opts)
+			var ie *items.Error
+			if !errors.As(err, &ie) || ie.Code != items.CodeBadRequest {
+				t.Fatalf("err = %v, want a bad-request refusal", err)
+			}
+			var stored int
+			mustQueryRow(t, s, &stored, `SELECT COUNT(*) FROM checkpoints WHERE item_id = ? AND kind = 'integrated'`, mustItemID(t, s, key))
+			if stored != 0 || openAccepts(t, s, key) != 0 {
+				t.Fatalf("a refused integrated stored %d checkpoints and opened %d finish requests, want none", stored, openAccepts(t, s, key))
 			}
 		})
 	}

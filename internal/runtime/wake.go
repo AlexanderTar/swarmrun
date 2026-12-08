@@ -851,14 +851,15 @@ func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 // quotaWakePending reports whether a quota-reset wake has anything to give
 // sessionID (BUG-37, chore-43 decision 6): unacked inbox messages, an open
 // request the agent raised, or no turn-ending checkpoint yet this session --
-// a session mid-task may have stalled on the limit, so it is woken. One whose
+// (a request the user deferred is not one: BUG-224) a session mid-task may have stalled on the limit, so it is woken. One whose
 // latest checkpoint is blocked/handoff/completed/failed/integrated, with an
 // empty inbox and no open requests, is idle by choice and is not.
 func (s *Store) quotaWakePending(ctx context.Context, agentID, sessionID string) (bool, error) {
 	var pending bool
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		EXISTS (SELECT 1 FROM messages WHERE to_agent_id = ?1 AND state != 'acked')
-		OR EXISTS (SELECT 1 FROM requests WHERE agent_id = ?1 AND state = 'open')
+		OR EXISTS (SELECT 1 FROM requests WHERE agent_id = ?1 AND state = 'open'
+			AND json_extract(binding_json, '$.deferred_at') IS NULL)
 		OR COALESCE((SELECT kind FROM checkpoints WHERE session_id = ?2
 			ORDER BY created_at DESC, rowid DESC LIMIT 1), '')
 			NOT IN ('blocked', 'handoff', 'completed', 'failed', 'integrated')`,

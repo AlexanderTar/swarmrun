@@ -1462,7 +1462,7 @@ func TestSwarmCheckpointFinishingSurface(t *testing.T) {
 	if err := json.Unmarshal(defs["swarm_ask"].Schema, &ask); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"approve", "request_changes", "auto_merge", "manual_merge", "merge_locally"}; !slices.Equal(ask.Properties.Decision.Enum, want) {
+	if want := []string{"approve", "request_changes", "auto_merge", "manual_merge", "merge_locally", "defer"}; !slices.Equal(ask.Properties.Decision.Enum, want) {
 		t.Fatalf("decision enum = %v", ask.Properties.Decision.Enum)
 	}
 }

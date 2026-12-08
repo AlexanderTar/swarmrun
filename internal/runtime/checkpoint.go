@@ -137,7 +137,7 @@ type CheckpointInput struct {
 	// Waive records waivers on the root before the integrated checks run
 	// (integrated only; an empty Reason removes the gate's waiver).
 	Waive []Waiver
-	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–4);
+	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–3);
 	// the accept request offers them plus "Request changes".
 	FinishOptions []FinishOption
 }
@@ -154,15 +154,16 @@ type FinishOption struct {
 	Description string `json:"description"`
 }
 
-// validateFinishOptions enforces 1–4 unique labels of 1–80 runes, descriptions up to 300,
-// and never the daemon's own "Request changes".
+// validateFinishOptions enforces 1–3 unique labels of 1–80 runes, descriptions up to 300,
+// and never the daemon's own "Request changes". Three is the cap for every agent kind: the prompt adds
+// "Request changes", and Claude's AskUserQuestion takes at most 4 options (BUG-190).
 func validateFinishOptions(opts []FinishOption) error {
 	if len(opts) == 0 {
 		return nil
 	}
 	bad := &items.Error{Code: items.CodeBadRequest,
-		Message: "finish_options needs 1–4 options with unique labels of 1–80 characters."}
-	if len(opts) > 4 {
+		Message: "finish_options needs 1–3 options with unique labels of 1–80 characters."}
+	if len(opts) > 3 {
 		return bad
 	}
 	seen := map[string]bool{}
@@ -2197,9 +2198,12 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			// CHORE-64: work that changed no repo has no PR or merge to offer; the orchestrator says how it finishes.
 			if len(in.Git) == 0 && len(in.FinishOptions) == 0 {
 				return &items.Error{Code: items.CodeBadRequest, Message: "An integrated checkpoint with no git needs " +
-					"finish_options: 1–4 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
+					"finish_options: 1–3 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
 			}
 			if err := validateFinishOptions(in.FinishOptions); err != nil {
+				return err
+			}
+			if err := s.refuseOpenChild(ctx, tx, it, in.Git); err != nil {
 				return err
 			}
 			if len(in.Waive) > 0 {
@@ -2826,4 +2830,46 @@ func optionsJSON(opts []FinishOption) string {
 	}
 	b, _ := json.Marshal(opts)
 	return string(b)
+}
+
+// refuseOpenChild refuses an integrated checkpoint on a root that still has an open child task (BUG-209).
+// Reconcile opens the finish request only once every child is done or cancelled and the integrated checkpoint is newer
+// than the last child change, so a checkpoint written earlier can never open one: accepting it would only mislead.
+// A draft follow-up under a Done root is exempt only while the checkpoint changes nothing: when it carries new
+// work the root reopens and the draft would keep the finish request closed, so it is refused like any open child.
+func (s *Store) refuseOpenChild(ctx context.Context, tx *sql.Tx, it items.Item, git []GitRef) error {
+	if it.Type != items.Epic && it.Type != items.Bug && it.Type != items.Chore {
+		return nil
+	}
+	q := `SELECT key, status FROM items WHERE parent_id = ? AND archived_at IS NULL AND status NOT IN ('done', 'cancelled')`
+	if it.Status == items.Done {
+		reopens, err := s.integratesNewWork(ctx, tx, it.ID, "", git)
+		if err != nil {
+			return err
+		}
+		if !reopens {
+			q += ` AND status != 'draft'`
+		}
+	}
+	rows, err := tx.QueryContext(ctx, q+` ORDER BY created_at, rowid`, it.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var open []string
+	for rows.Next() {
+		var key, status string
+		if err := rows.Scan(&key, &status); err != nil {
+			return err
+		}
+		open = append(open, fmt.Sprintf("%s (%s)", key, strings.ReplaceAll(status, "_", " ")))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("Can't integrate %s yet: %s still open. "+
+		"Finish or cancel it, then write integrated; the finish question opens then.", it.Key, strings.Join(open, ", "))}
 }

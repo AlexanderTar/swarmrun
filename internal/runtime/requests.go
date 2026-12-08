@@ -47,7 +47,7 @@ type AskInput struct {
 	Kind    string // "question" | "approval" | "confirm_repos" | "native_prompt" | "native_answer"
 	Prompt  string
 	Options []string
-	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–4); the user's native
+	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–3); the user's native
 	// prompt offers them plus "Request changes". Choice is native_answer's pick.
 	ApprovalOptions []FinishOption
 	Choice          string
@@ -615,7 +615,10 @@ func (s *Store) relayRequestTx(ctx context.Context, tx *sql.Tx, id string) error
 			delete(payload, "question")
 			delete(payload, "native_prompt")
 			payload["next"] = PrintNext
-			if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
+			if s.deferredTx(ctx, tx, req.ID) {
+				// BUG-224: the user said they'd decide later. A reminder to print, with no question after it.
+				payload["next"] = DeferredPrintNext
+			} else if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
 				return err
 			}
 		}
@@ -685,7 +688,8 @@ func (s *Store) routeAcceptTx(ctx context.Context, tx *sql.Tx, id string) error 
 // relayed again: swarm_sync redelivers it. Skipped entirely: permission
 // prompts (their pane is gone) and ref-bound question rows (the shadow of an
 // approval relayed on its own; msg_ refs keep question_unanswered). n is
-// how many requests still wait on the user.
+// how many requests the agent is told about: a request the user deferred (BUG-224)
+// is left out on a same-session wake and counted in a fresh session.
 //
 // since is the quota-reset cutoff a caller is retrying against (zero for the
 // session-start caller, which has no such notion). checkQuotaResets calls
@@ -760,7 +764,8 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		args = append(args, a.ID, visible, visible)
 		rows, err := tx.QueryContext(ctx, `SELECT r.id,
 			EXISTS (SELECT 1 FROM messages m WHERE m.to_agent_id = r.agent_id AND m.request_id = r.id
-				AND m.kind = 'relay' AND (`+pendingCond+`))
+				AND m.kind = 'relay' AND (`+pendingCond+`)),
+			json_extract(r.binding_json, '$.deferred_at') IS NOT NULL
 			FROM requests r
 			WHERE r.agent_id = ? AND r.state = 'open' AND r.kind <> 'prompt'
 			  AND NOT (r.kind = 'question' AND json_extract(r.binding_json, '$.ref') IS NOT NULL)
@@ -774,10 +779,15 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		var relay []string
 		for rows.Next() {
 			var id string
-			var pending bool
-			if err := rows.Scan(&id, &pending); err != nil {
+			var pending, deferred bool
+			if err := rows.Scan(&id, &pending, &deferred); err != nil {
 				rows.Close()
 				return err
+			}
+			// BUG-224: a deferred request stays open for the board; only a fresh session hears of it again, so
+			// a wake neither relays it nor counts it among the requests the agent should ask.
+			if deferred && !fresh {
+				continue
 			}
 			n++
 			if !pending {
