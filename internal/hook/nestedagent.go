@@ -46,6 +46,41 @@ func isClaudeCommand(cmd string) bool {
 	return newShellScan(cmd, 0).blocked()
 }
 
+// agentCLI is the allowlist for one agent CLI: the word right after its name
+// that cannot start an agent turn (plugin and settings management, version
+// and help). Every other form, bare name included, can start one and is
+// blocked, so a new subcommand or flag stays blocked until it is listed here.
+type agentCLI struct {
+	subs map[string]bool
+}
+
+// mcpAdmin lists the `mcp` subcommands that only edit or inspect the MCP
+// registrations. `mcp serve` and any word it cannot read (an expansion, an
+// option before the subcommand, a bare `mcp` an xargs may append to) stay
+// blocked.
+var mcpAdmin = map[string]bool{
+	"add": true, "add-json": true, "add-from-claude-desktop": true, "list": true,
+	"list-tools": true, "get": true, "remove": true, "login": true,
+	"logout": true, "enable": true, "disable": true, "doctor": true,
+	"--help": true, "-h": true,
+}
+
+var agentCLIs = map[string]agentCLI{
+	"claude": {subs: map[string]bool{
+		"plugin": true, "plugins": true, "mcp": true, "config": true,
+		"doctor": true, "--version": true, "-v": true, "--help": true, "-h": true,
+	}},
+}
+
+// startsAgent judges the words after the CLI's name. Only the first word
+// counts: an option before the subcommand (`--debug plugin list`) is not read.
+func (c agentCLI) startsAgent(args []string) bool {
+	if len(args) == 0 || !c.subs[args[0]] {
+		return true
+	}
+	return args[0] == "mcp" && (len(args) < 2 || !mcpAdmin[args[1]])
+}
+
 // maxShellDepth bounds nested code strings; deeper input is blocked.
 const maxShellDepth = 8
 
@@ -856,8 +891,8 @@ func (p *shellScan) checkCommand(words []string) bool {
 			continue
 		}
 		base := path.Base(w)
-		if base == "claude" {
-			return true
+		if cli, ok := agentCLIs[base]; ok {
+			return cli.startsAgent(words[i+1:])
 		}
 		// ./script runs a file this line wrote.
 		if strings.Contains(w, "/") && p.runsWritten(w) {

@@ -614,3 +614,80 @@ func TestIsClaudeCommandAllowsWrittenScriptRunData(t *testing.T) {
 		}
 	}
 }
+
+// Subcommands that only manage plugins, MCP registrations or settings never
+// start an agent turn, so a command line that runs them is not a nested agent.
+func TestIsClaudeCommandAllowsNonAgentSubcommands(t *testing.T) {
+	for _, s := range []string{
+		"claude plugin list --json",
+		"claude plugin update superpowers@superpowers-marketplace",
+		"claude plugins list",
+		"claude plugin marketplace update superpowers-marketplace",
+		"claude mcp add --transport http x https://e",
+		"claude mcp list",
+		"claude mcp get x",
+		"claude mcp remove x",
+		"claude mcp add-json x '{\"command\":\"x\"}'",
+		"claude config list",
+		"claude doctor",
+		"claude --version",
+		"claude -v",
+		"claude --help",
+		"claude -h",
+		"/usr/local/bin/claude plugin list",
+		"env X=1 claude plugin list",
+		"sudo -u root claude mcp list",
+		"nohup claude plugin update x &",
+		"cd /tmp && claude plugin list --json | jq .",
+		"claude plugin list && claude mcp list",
+		"(claude --version)",
+		"x=$(claude --version)",
+		"sh -c 'claude plugin list'",
+		"xargs claude plugin update",
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (not an agent turn)", s)
+		}
+	}
+}
+
+// The word right after the name decides: anything but a listed subcommand
+// can start a session, and so can a listed one that an expansion, an option
+// before it or a later command changes.
+func TestIsClaudeCommandBlocksAgentStartingForms(t *testing.T) {
+	for _, s := range []string{
+		"claude",
+		"claude -p x",
+		"claude --print x",
+		"claude chat",
+		"claude --debug plugin list",
+		"claude -p plugin",
+		"claude --model opus plugin list",
+		"claude mcp serve",
+		"claude mcp",
+		"claude mcp $(echo serve)",
+		"claude mcp --scope user serve",
+		"claude plugin$(echo)",
+		"claude $SUB list",
+		"claude \"\" plugin",
+		"claude $(echo plugin) list",
+		"claude update",
+		"claude --version; claude -p x",
+		"claude plugin list | claude -p x",
+		"claude plugin list && claude",
+		"sh -c 'claude -p x'",
+		"sh -c 'claude plugin list; claude -p x'",
+		"env X=1 claude -p x",
+		"sudo claude",
+		"xargs claude mcp",
+		`find . -exec claude mcp {} \;`,
+		"echo claude plugin list | sh -c 'claude'",
+		"claude --resume",
+		"claude -c",
+		"claude --continue",
+	} {
+		if !isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", s)
+		}
+	}
+}
