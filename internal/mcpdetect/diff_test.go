@@ -323,3 +323,34 @@ func TestASharedServerRemovedAndAddedAgainCanBeClaimedAgain(t *testing.T) {
 		t.Errorf("the same server added again claimed %v, want it claimed again", got)
 	}
 }
+
+func TestTwoParallelMCPAddsInOneSessionAreBothCaught(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	base := mcpdetect.Record(mcpdetect.OS{}, a.l)
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(base)
+	var shared mcpdetect.File
+	for _, f := range base.Files {
+		if f.Shared {
+			shared = f
+		}
+	}
+	first, second := "grok mcp add one -- npx one", "grok mcp add two -- npx two"
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, first)
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, second)
+	addServer(t, shared, "one")
+	addServer(t, shared, "two")
+	var got []string
+	for _, c := range []string{first, second} {
+		adds, err := tr.End(a.l.SessionID, a.l.AgentID, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, names(adds)...)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, []string{"one", "two"}) {
+		t.Errorf("claimed %v, want one and two", got)
+	}
+}

@@ -25,7 +25,7 @@ type Tracker struct {
 
 	mu      sync.Mutex
 	bases   map[string]*Baseline // by agent id, loaded from disk on first use
-	windows map[string]*window   // by session id: an open prefiltered tool call
+	windows map[string]*window   // by session id and call text: an open prefiltered tool call
 	claimed map[string]bool      // shared-file adds some session already took, while the server stays in the file
 }
 
@@ -118,8 +118,12 @@ func (t *Tracker) Begin(sessionID, agentID, cwd, text string) {
 			b.Files[i] = cur
 		}
 	}
-	t.windows[sessionID] = w
+	t.windows[windowKey(sessionID, text)] = w
 }
+
+// windowKey names an open call: a session's parallel calls each keep their own
+// window, and End finds the one whose text it was given.
+func windowKey(sessionID, text string) string { return sessionID + "\x00" + text }
 
 // userClaude is the path of the user's ~/.claude.json among a baseline's files.
 func userClaude(b *Baseline) string {
@@ -141,11 +145,11 @@ func userClaude(b *Baseline) string {
 func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	w := t.windows[sessionID]
-	if w == nil || w.text != text {
+	w := t.windows[windowKey(sessionID, text)]
+	if w == nil {
 		return nil, nil
 	}
-	delete(t.windows, sessionID)
+	delete(t.windows, windowKey(sessionID, text))
 	b := t.base(agentID)
 	if b == nil || b.SessionID != sessionID {
 		return nil, nil
