@@ -20,8 +20,12 @@ import (
 // function definition anywhere in the line, no $_, and none of printf -v,
 // rg --pre, alias, function or trap. A word with an expansion ($x, $( ),
 // backticks, <( ), a backslash or an unclosed quote is never data. Anything
-// the scanner cannot read returns cmd unchanged, so the guard blocks it.
+// outside plainDataLine, or that the scanner cannot read, returns cmd
+// unchanged, so the guard blocks it.
 func maskData(cmd string) string {
+	if !plainDataLine(cmd) {
+		return cmd
+	}
 	d := &dataScan{s: cmd}
 	if !d.run() {
 		return cmd
@@ -219,6 +223,8 @@ func skipBacktick(s string, p int) (int, bool) {
 		switch s[p] {
 		case '`':
 			return p + 1, true
+		case '#': // a comment in it may hold the closing backtick
+			return 0, false
 		case '\\':
 			p++
 		}
@@ -357,7 +363,7 @@ func (d *dataScan) skipSubst(p int) (int, bool) {
 				_, p = hereBody(d.s, p, h)
 			}
 			pending = nil
-		case c == '#' && atWordStart(d.s, p):
+		case c == '#':
 			// The scanner does not read comments, so a ) or heredoc marker in
 			// one would desync it from the shell. Unreadable stays blocked.
 			return 0, false
@@ -426,6 +432,14 @@ func hereDelim(s string, p int) (h dataHeredoc, end int, ok bool) {
 			}
 			b.WriteByte(s[p+1])
 			p += 2
+		case '$':
+			// $'..' and $".." drop the $ and the quotes; the blank or escape
+			// they hide is not read here, so the line is unreadable.
+			if p+1 < len(s) && (s[p+1] == '\'' || s[p+1] == '"') {
+				return h, len(s), false
+			}
+			b.WriteByte(c)
+			p++
 		default:
 			b.WriteByte(c)
 			p++

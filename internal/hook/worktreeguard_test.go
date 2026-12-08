@@ -275,6 +275,23 @@ var worktreeStaysBlocked = []string{
 	// A case pattern's ) also closes a substitution early for a scanner
 	// that does not know case.
 	"echo $(case x in x) git worktree remove " + tWT + " ;; esac)",
+	// $'E' and $"E" are quote removal for the shell: the delimiter is E, so
+	// the line after it runs. A reader that keeps the $ never sees the end.
+	"cat <<$'E'\nx\nE\ngit worktree remove " + tWT + "\n$E",
+	"cat <<$\"E\"\nx\nE\ngit worktree remove " + tWT + "\n$E",
+	"cat <<$'E F'\nx\nE F\ngit worktree remove " + tWT + "\n$E F",
+	"cat <<$\"E F\"\nx\nE F\ngit worktree remove " + tWT + "\n$E F",
+	// A shell function or alias a sourced file or eval defines can make grep
+	// or cat run its argument.
+	"source /tmp/defs.sh; grep git worktree remove " + tWT,
+	". /tmp/defs.sh; cat git worktree remove " + tWT,
+	"eval \"$DEFS\"; echo git worktree remove " + tWT,
+	"PATH=/tmp/p grep git worktree remove " + tWT,
+	"export PATH=/tmp/p; echo git worktree remove " + tWT,
+	"shopt -s expand_aliases; alias echo=sh; echo git worktree remove " + tWT,
+	// Arithmetic text is not a comment and a substitution in it still runs.
+	"echo $(( 1 # $(git worktree remove " + tWT + ") ))",
+	"[[ x = x # ]] && git worktree remove " + tWT,
 }
 
 func TestBlocksWorktreeMutationKeepsWhatTheTextMatchBlocked(t *testing.T) {
@@ -310,5 +327,45 @@ func TestBlocksWorktreeMutationSurvivesUnterminatedInput(t *testing.T) {
 		if !blocksWorktreeMutation(s, tDir) {
 			t.Errorf("blocksWorktreeMutation(%q) = false, want true (unreadable input stays blocked)", s)
 		}
+	}
+}
+
+// Outside the small grammar maskData reads (plain words, quoted strings,
+// plain heredocs) nothing is masked, so the verdict is exactly the old text
+// match. Each token below is outside it; every generated command holds one.
+func TestBlocksWorktreeMutationOutsideTheGrammarIsTheOldVerdict(t *testing.T) {
+	exotic := []string{
+		"$'x'", "$\"x\"", "((1))", "[[ 1 ]]", "true \r# x", "x\ty", "echo \\# x",
+		"eval true", "source f", ". f", "alias a=b", "hash -r", "enable -n x", "trap : EXIT",
+		"coproc cat", "function f { :; }", "PATH=/x", "env true", "xargs true", "sh -c true",
+		"bash -c true", "case x in x) ;; esac", "echo $_", "echo ${_}",
+		"cat <<'E F'\nb\nE F", "cat <<E\\ F\nb\nE F", "cat <<$'E'\nb\nE", "cat <<$\"E\"\nb\nE",
+		"cat <<-'E.F'\nb\nE.F",
+	}
+	data := []string{
+		"echo 'git worktree remove " + tWT + "'",
+		"git commit -m \"git worktree add " + tWT + "\"",
+		"grep -n 'git worktree remove' " + tWT,
+		"# git worktree remove " + tWT,
+		"cat <<'EOF'\ngit worktree remove " + tWT + "\nEOF",
+		"git worktree list " + tWT,
+		"ls " + tWT,
+	}
+	seps := []string{"\n", "; ", " && ", " ; # c\n"}
+	n := 0
+	for _, d := range data {
+		for _, x := range exotic {
+			for _, sep := range seps {
+				for _, cmd := range []string{d + sep + x, x + sep + d, x + sep + d + sep + x} {
+					n++
+					if got, want := blocksWorktreeMutation(cmd, tDir), baseBlocksWorktreeMutation(cmd, tDir); got != want {
+						t.Errorf("blocksWorktreeMutation(%q) = %v, the old text match says %v", cmd, got, want)
+					}
+				}
+			}
+		}
+	}
+	if n < 500 {
+		t.Fatalf("generated only %d commands", n)
 	}
 }
