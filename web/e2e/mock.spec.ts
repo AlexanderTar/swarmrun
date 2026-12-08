@@ -1073,7 +1073,8 @@ test("header title and field labels double at 200% root text", async ({ page }, 
   const title = header.getByRole("heading", { level: 1 });
   const label = header.locator("label").first();
   await expect(label).toBeVisible();
-  const size = (loc: typeof title) => loc.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const size = (loc: typeof title) =>
+    loc.evaluate((el) => Number.parseFloat(getComputedStyle(el).fontSize));
   const [titleBefore, labelBefore] = [await size(title), await size(label)];
   await page.evaluate(() => {
     document.documentElement.style.fontSize = "200%";
