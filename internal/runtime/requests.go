@@ -688,7 +688,8 @@ func (s *Store) routeAcceptTx(ctx context.Context, tx *sql.Tx, id string) error 
 // relayed again: swarm_sync redelivers it. Skipped entirely: permission
 // prompts (their pane is gone) and ref-bound question rows (the shadow of an
 // approval relayed on its own; msg_ refs keep question_unanswered). n is
-// how many requests still wait on the user.
+// how many requests the agent is told about: a request the user deferred (BUG-224)
+// is left out on a same-session wake and counted in a fresh session.
 //
 // since is the quota-reset cutoff a caller is retrying against (zero for the
 // session-start caller, which has no such notion). checkQuotaResets calls
@@ -783,9 +784,13 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 				rows.Close()
 				return err
 			}
+			// BUG-224: a deferred request stays open for the board; only a fresh session hears of it again, so
+			// a wake neither relays it nor counts it among the requests the agent should ask.
+			if deferred && !fresh {
+				continue
+			}
 			n++
-			// BUG-224: a deferred request stays open for the board; only a fresh session hears of it again.
-			if !pending && (fresh || !deferred) {
+			if !pending {
 				relay = append(relay, id)
 			}
 		}

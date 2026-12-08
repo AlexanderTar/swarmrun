@@ -65,8 +65,8 @@ func TestDeferredFinishRequestStaysOpenAndQuietOnWake(t *testing.T) {
 		t.Fatalf("deferred request state = %q, want open", got.State)
 	}
 	n, err := s.resurfaceOpenRequests(ctx, a, ses, false, time.Time{})
-	if err != nil || n != 1 {
-		t.Fatalf("wake: n = %d (err %v), want the deferred request still counted open", n, err)
+	if err != nil || n != 0 {
+		t.Fatalf("wake: n = %d (err %v), want no request for the agent to ask", n, err)
 	}
 	if after, _ := requestRelays(t, s, req.AgentID, req.ID); len(after) != len(before) {
 		t.Fatalf("a wake relayed a deferred request: %v then %v", before, after)
@@ -207,5 +207,42 @@ func TestDeferRefusedWhenUserPickedAnOption(t *testing.T) {
 	mustQueryRow(t, s, &deferred, `SELECT json_extract(binding_json, '$.deferred_at') IS NOT NULL FROM requests WHERE id = ?`, req.ID)
 	if deferred {
 		t.Fatal("a refused defer marked the request deferred")
+	}
+}
+
+// A quota-reset wake must not tell an agent to re-ask a finish question the user deferred. An undeferred open
+// request still wakes the idle orchestrator with the reminder; a deferred one does not wake it at all.
+func TestQuotaWakeDoesNotReaskDeferredFinishRequest(t *testing.T) {
+	t.Parallel()
+	for name, deferIt := range map[string]bool{"undeferred is reminded": false, "deferred stays quiet": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, tm, _ := newStore(t)
+			ctx := context.Background()
+			ses, req := openAcceptWithOptions(t, s)
+			p, _ := relayFor(t, s, req.AgentID, req.ID)
+			hookSimulate(t, s, ses, decodeNP(t, p), "Stop asking me, I'll decide on the board")
+			mustExec(t, s.DB, `UPDATE messages SET state = 'acked' WHERE request_id = ?`, req.ID)
+			if deferIt {
+				if _, err := s.Ask(ctx, ses, AskInput{Kind: "native_answer", Ref: req.ID, Decision: "defer"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, err := s.AgentByID(ctx, req.AgentID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			panes(tm, Pane{Session: a.Name, Command: "swarm-fake-agent"})
+			tm.captures[a.Name] = []string{"─────\n❯ \n─────\n"} // idle
+			mustExec(t, s.DB, `UPDATE sessions SET waiting = 1 WHERE id = ?`, ses)
+
+			if _, err := s.WakeOnQuotaReset(ctx, Fake, tm.clk.Now().Add(-2*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
+			reminded := strings.Contains(strings.Join(tm.pasted, "\n"), "still wait on your user")
+			if reminded == deferIt {
+				t.Fatalf("deferred = %v, wake pasted %q: reminded = %v", deferIt, tm.pasted, reminded)
+			}
+		})
 	}
 }
