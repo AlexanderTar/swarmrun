@@ -157,7 +157,7 @@ func TestALaunchBehindAPluginUpdateSaysSoInTheLog(t *testing.T) {
 			}
 			var waitLines []string
 			for _, l := range logs {
-				if strings.Contains(strings.ToLower(l), "plugin") {
+				if strings.HasPrefix(l, "start session ") && strings.Contains(strings.ToLower(l), "plugin") {
 					waitLines = append(waitLines, l)
 				}
 			}
