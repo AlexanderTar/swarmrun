@@ -414,6 +414,7 @@ type Store struct {
 	Settings *settings.Store
 	Catalog  *catalog.Service
 	Home     string // SWARM_HOME
+	UserHome string // the user's home: where agents' own config (~/.claude.json) lives
 	// PluginsWait and PluginsAfter are the test seams of the launch's plugins.lock
 	// hold (pluginlock.go): how it sleeps while an update runs, and how it
 	// schedules the release when no first hook comes. Nil means real time.

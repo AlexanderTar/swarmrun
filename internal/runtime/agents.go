@@ -1750,6 +1750,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	if err != nil {
 		return Session{}, err
 	}
+	s.recordMCPBaseline(a, ses.ID, cwd)
 
 	var lastStdout string
 	for _, cmd := range l.PreRun {
