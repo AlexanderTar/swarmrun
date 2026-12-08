@@ -35,14 +35,29 @@ const worktreeGuardWorker = "[swarm] ~/.swarm/worktrees belongs to the daemon, n
 // blocksWorktreeMutation reports whether cmd mutates a worktree under
 // worktreesDir. worktreesDir empty disables the check.
 //
-// The directory must appear *after* the remove/add verb, not merely somewhere
-// in the command: `git -C ~/.swarm/worktrees/x commit -m "worktree add fix"`
-// contains both the directory and a matching verb, and blocking a legitimate
-// commit would be worse than the leak this guard prevents.
+// The regex decides, as it always has: a `git ... worktree ... remove|add`
+// with the directory after the verb. The directory must come after the verb,
+// not merely appear somewhere in the command: `git -C ~/.swarm/worktrees/x
+// commit -m "worktree add fix"` has both and is a legitimate commit. The one
+// change is that maskData first blanks the text proven to be data (arguments
+// of echo, printf, grep, rg and cat, commit messages, comments, heredoc bodies
+// of those commands), so a mention in them no longer matches. The directory is
+// then searched in the original text, so nothing the old match blocked is
+// allowed by moving the directory into data.
+//
+// Known limits. Harmless but still blocked: a mention inside an sh -c or eval
+// string, a $( ) or backtick substitution (only the commit-message heredoc
+// wrapper is read), a trap action, or a git log --grep; anything on a line with
+// a pipe, an output redirect (a heredoc written to a file too), a ( ) group or
+// a function definition, because there the output of a data command may reach
+// a shell. Not covered, so a mutation could pass: a name that something else
+// redefines (a PATH script named echo or grep, a DEBUG trap that reads
+// $BASH_COMMAND), and a shell where # does not start a comment. The words
+// alias, function, trap and coproc and a $_ turn the masking off.
 func blocksWorktreeMutation(cmd, worktreesDir string) bool {
 	if worktreesDir == "" {
 		return false
 	}
-	m := swarmWorktreeMutation.FindStringIndex(cmd)
+	m := swarmWorktreeMutation.FindStringIndex(maskData(cmd))
 	return m != nil && strings.Contains(cmd[m[1]:], worktreesDir)
 }
