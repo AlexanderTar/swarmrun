@@ -111,7 +111,7 @@ func TestBlocksWorktreeMutationAllowsDataMentions(t *testing.T) {
 		`grep -rn "git worktree remove" /Users/x/.swarm/worktrees/docs 2>/dev/null`,
 		`echo "git worktree remove /Users/x/.swarm/worktrees/repo--slug"`,
 		`echo 'run: git worktree add /Users/x/.swarm/worktrees/y main'`,
-		`printf '%s\n' git worktree remove /Users/x/.swarm/worktrees/a`,
+		`printf '%s ' git worktree remove /Users/x/.swarm/worktrees/a`,
 		`cat git-worktree-remove.md /Users/x/.swarm/worktrees/notes`,
 		`git commit -m "docs: git worktree remove /Users/x/.swarm/worktrees/old"`,
 		`git commit -m 'fix; git worktree add /Users/x/.swarm/worktrees/y'`,
