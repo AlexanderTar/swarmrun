@@ -1063,6 +1063,26 @@ for (const width of [390, 768, 1280]) {
   });
 }
 
+// At 200% and 390px the wrapped header puts Filters low on the page, so the popover opens upward. Its
+// fields must still be reachable: on screen, or scrollable into view inside the popover.
+test("every Filters field is reachable at 200% text at 390px", async ({ page }, testInfo) => {
+  desktopOnly(testInfo, "viewport is set explicitly, one project is enough");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/kanban");
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await page.getByRole("banner").getByRole("button", { name: "Filters" }).click();
+  const panel = page.getByRole("dialog", { name: "Filters" });
+  await expect(panel).toBeVisible();
+  const fields = panel.getByRole("combobox");
+  expect(await fields.count()).toBeGreaterThan(2);
+  for (const field of await fields.all()) {
+    await field.scrollIntoViewIfNeeded();
+    await expect(field).toBeInViewport({ ratio: 1 });
+  }
+});
+
 // DS "Text scales in rem and survives 200% zoom": the title and the filter labels grow with the controls
 // beside them instead of staying at a fixed pixel size.
 test("header title and field labels double at 200% root text", async ({ page }, testInfo) => {

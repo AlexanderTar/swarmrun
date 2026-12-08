@@ -174,7 +174,7 @@ function FiltersPopover(p: HeaderProps) {
         align="end"
         collisionPadding={16}
         aria-label={C.filters}
-        className="flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3"
+        className="flex max-h-(--radix-popover-content-available-height) w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto"
       >
         <TypeStatus url={p.url} setUrl={p.setUrl} fieldClass={stacked} triggerClass={full} />
         {p.url.view === "kanban" && (
