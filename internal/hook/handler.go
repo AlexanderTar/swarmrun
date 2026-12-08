@@ -740,6 +740,10 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 	if err != nil {
 		return nil, err
 	}
+	// servers the agent adds to its own MCP config are shared (runtime/mcpdetect.go)
+	if h.RT != nil && !d.Block {
+		h.detectMCP(ctx, s, ev, in)
+	}
 	// an open tool call is what marks a worker busy, not stuck (runtime/busy.go);
 	// a denied PreToolUse never runs, and a turn end or new prompt closes any
 	// call whose PostToolUse was lost
@@ -1279,4 +1283,19 @@ func rewriteClaudeQuestion(raw []byte, np runtime.NativePrompt) (json.RawMessage
 	q["header"], q["question"], q["options"], q["multiSelect"] = np.Header, np.Question, want, false
 	out, err := json.Marshal(input)
 	return out, err == nil
+}
+
+// detectMCP feeds a session's tool and turn hooks to the MCP add detector. A
+// swarm tool's own calls are skipped: they never touch an agent's MCP config.
+func (h *Handler) detectMCP(ctx context.Context, s *sessionRow, ev string, in adapter.HookInput) {
+	text := in.Command + "\n" + string(in.RawToolInput)
+	switch {
+	case in.IsSwarmTool:
+	case ev == "PreToolUse":
+		h.RT.MCPToolBegin(ctx, s.ID, s.AgentID, in.Cwd, text)
+	case ev == "PostToolUse":
+		h.RT.MCPToolEnd(ctx, s.ID, s.AgentID, text)
+	case endsTurn(ev):
+		h.RT.MCPTurnEnd(ctx, s.ID, s.AgentID)
+	}
 }

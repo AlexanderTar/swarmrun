@@ -279,7 +279,7 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	adDeps := adapter.Deps{Home: cfg.Home, UserHome: userHome, Bin: selfPath(), Run: execx.Run,
 		RunEnv: execx.RunEnv, Start: execx.Start, StartEnv: execx.StartEnv, Now: now, Log: cfg.Log}
 	rt := &runtime.Store{DB: d, Events: ev, Items: it, Repos: rp, Settings: st, Catalog: cat,
-		Home: cfg.Home, Now: now, BootedAt: now(), Log: cfg.Log, Tmux: spawner, Worktree: wt, Notify: nt,
+		Home: cfg.Home, UserHome: userHome, Now: now, BootedAt: now(), Log: cfg.Log, Tmux: spawner, Worktree: wt, Notify: nt,
 		Bin: selfPath(), DaemonURL: fmt.Sprintf("http://127.0.0.1:%d", cfg.Port),
 		OSEnv: os.Getenv, BaseEnv: plat.baseEnv,
 		// The two strings `swarm attach` and the Ghostty fallback need, so
@@ -311,6 +311,8 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 			defer cancel()
 			su.WatchRun(wctx)
 		}, time.Now))
+	// A worker's MCP server add waits as an mcp_share request; approving it shares the server.
+	rt.RegisterRequestHandler(runtime.KindMCPShare, runtime.MCPShareHandler(cfg.Home))
 	wt.OnRetained = rt.OnWorktreeRetained               // the §17.5 "Worktree kept" notification
 	it.RequestPayload = rt.RequestPayload               // R5: full Request on request.*
 	it.RequestOpened = rt.OnRequestOpened               // §17.5 for the daemon-opened accept requests

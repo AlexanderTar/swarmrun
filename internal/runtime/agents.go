@@ -1741,6 +1741,9 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		}
 	}
 
+	// Codex and Grok rewrite their config wholesale below: take any server the
+	// agent added to it since its last turn first.
+	s.captureMCPAdds(ctx, a)
 	var l adapter.Launch
 	if resume {
 		l, err = ad.Resume(spec)
@@ -1750,6 +1753,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	if err != nil {
 		return Session{}, err
 	}
+	s.recordMCPBaseline(a, ses.ID, cwd)
 
 	var lastStdout string
 	for _, cmd := range l.PreRun {
