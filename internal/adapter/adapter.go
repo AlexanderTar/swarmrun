@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
@@ -317,6 +319,53 @@ func writeSecretFile(path string, data []byte) error {
 	return mcpshare.WriteSecretFile(path, data)
 }
 
+// sharedServers is the user's enabled shared MCP servers in kind's native
+// schema, secrets resolved (mcpshare.Render). A broken entry or an unreadable
+// store is logged (server names only, never a value) and skipped: shared
+// servers never stop an agent from launching. Append the swarm entry last, and
+// write the result only with writeSecretFile.
+func (d Deps) sharedServers(kind kinds.AgentKind) mcpshare.Servers {
+	servers, err := mcpshare.Open(d.Home).Render(kind)
+	if err != nil {
+		d.Log("%s: shared MCP servers: %v", kind, err)
+	}
+	return servers
+}
+
+// writeTOMLMCP makes the [mcp_servers] tables of the TOML file at cfg (codex's
+// config.toml, grok's per-launch project config) exactly the shared servers,
+// so a server removed since the last launch does not linger, and keeps every
+// other key. It writes 0600, even over a 0644 copy, and does nothing when
+// there is nothing to add and nothing to drop.
+func writeTOMLMCP(cfg string, servers mcpshare.Servers) error {
+	raw, err := os.ReadFile(cfg)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var doc map[string]any
+	if len(raw) > 0 {
+		if err := toml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("%s does not parse: %w", filepath.Base(cfg), err)
+		}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	if _, had := doc["mcp_servers"]; !had && len(servers) == 0 {
+		return nil
+	}
+	if len(servers) == 0 {
+		delete(doc, "mcp_servers")
+	} else {
+		doc["mcp_servers"] = servers.Map()
+	}
+	out, err := toml.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	return writeSecretFile(cfg, out)
+}
+
 // registry is filled by each adapter's own file through register() in an init
 // function. It exists so each adapter task adds exactly one file and never edits
 // this one. Two implementers staging explicit paths into one shared file is how
@@ -358,7 +407,7 @@ func (d Deps) writeLaunchFile(sessionID, name string, body []byte) (string, erro
 		return "", err
 	}
 	p := filepath.Join(dir, name)
-	return p, os.WriteFile(p, body, 0o600)
+	return p, writeSecretFile(p, body)
 }
 
 var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)

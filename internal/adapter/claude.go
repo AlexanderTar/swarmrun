@@ -15,6 +15,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Claude struct{ base }
@@ -117,15 +118,13 @@ func (c *Claude) settingsJSON(s Spec) ([]byte, error) {
 //   - -- <kickoff>: the initial prompt, as a trailing positional after "--"
 //     so it is never parsed as a flag.
 func (c *Claude) flags(s Spec) ([]string, error) {
-	mcp, err := json.Marshal(map[string]any{
-		"mcpServers": map[string]any{
-			"swarm": map[string]any{
-				"type":    "stdio",
-				"command": s.Bin,
-				"args":    []string{"mcp"},
-			},
-		},
-	})
+	// The user's shared servers first, swarm last (see sharedServers).
+	servers := append(c.d.sharedServers(kinds.Claude), mcpshare.Entry{Name: "swarm", Config: map[string]any{
+		"type":    "stdio",
+		"command": s.Bin,
+		"args":    []string{"mcp"},
+	}})
+	mcp, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +201,7 @@ func writeProjectSwarmConfig(cwd, swarmHome, userHome, role string, mcp []byte) 
 	if cwd == "" {
 		return nil
 	}
-	if err := os.WriteFile(filepath.Join(cwd, ".mcp.json"), mcp, 0o600); err != nil {
+	if err := writeSecretFile(filepath.Join(cwd, ".mcp.json"), mcp); err != nil {
 		return err
 	}
 	skillsHome, err := install.SkillsHome(swarmHome)

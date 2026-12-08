@@ -108,10 +108,24 @@ func (g *Grok) refreshPlugins() error {
 	return nil
 }
 
+// writeSharedMCP puts the user's shared MCP servers in <cwd>/.grok/config.toml,
+// grok's project scope, which Swarm already trusts (--trust). The shared grok
+// home's config.toml keeps only swarm, so shared servers never reach another
+// grok agent through it. Best-effort: a failure is logged, never fatal.
+func (g *Grok) writeSharedMCP(s Spec) {
+	if s.Cwd == "" {
+		return
+	}
+	if err := writeTOMLMCP(filepath.Join(s.Cwd, ".grok", "config.toml"), g.d.sharedServers(kinds.Grok)); err != nil {
+		g.d.Log("grok: shared MCP servers: %v", err)
+	}
+}
+
 func (g *Grok) Launch(s Spec) (Launch, error) {
 	if err := g.refreshPlugins(); err != nil {
 		return Launch{}, err
 	}
+	g.writeSharedMCP(s)
 	id := newUUIDv4()
 	g.mu.Lock()
 	g.minted[s.Cwd] = id
@@ -128,6 +142,7 @@ func (g *Grok) Resume(s Spec) (Launch, error) {
 	if err := g.refreshPlugins(); err != nil {
 		return Launch{}, err
 	}
+	g.writeSharedMCP(s)
 	return Launch{Argv: g.flags(s, "--resume", s.ProviderSessionID), Env: g.launchEnv(s)}, nil
 }
 

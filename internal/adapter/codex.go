@@ -212,6 +212,11 @@ func (c *Codex) setupEnv(s Spec) (map[string]string, error) {
 	if err := writeCodexTrust(codexHome, s.Cwd); err != nil {
 		c.d.Log("codex: pre-trust %s: %v", s.Cwd, err)
 	}
+	// The shared servers go in config.toml (0600), never in -c argv, where ps
+	// would show their secrets. Best-effort like the trust above.
+	if err := writeTOMLMCP(filepath.Join(codexHome, "config.toml"), c.d.sharedServers(kinds.Codex)); err != nil {
+		c.d.Log("codex: shared MCP servers: %v", err)
+	}
 	return map[string]string{"CODEX_HOME": codexHome}, nil
 }
 
