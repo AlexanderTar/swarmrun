@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
@@ -33,23 +35,41 @@ func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.D
 			log("plugin updates: install.log: %v", err)
 		}
 		u := &install.PluginUpdater{Home: home, Installed: install.InstalledKinds(exec.LookPath),
-			Update: p.Update, Live: func(k install.Kind) bool { return liveKind(ctx, d, k) },
+			Update: p.Update, Live: func(k install.Kind) bool { return liveKind(ctx, d, home, k) },
 			Versions: p.Versions, Now: time.Now, Log: log}
 		u.Loop(ctx)
 	}
 }
 
 // liveKind reports whether an agent of kind k has a session that is starting,
-// running or stopping: one whose plugin files must not change under it.
-func liveKind(ctx context.Context, d *db.DB, k install.Kind) bool {
+// running or stopping and reads plugin files an update of k would rewrite. A
+// codex agent reads its own snapshot (internal/adapter), so only one launched
+// before snapshots existed, whose plugins are still a link to ~/.codex/plugins,
+// counts.
+func liveKind(ctx context.Context, d *db.DB, home string, k install.Kind) bool {
 	marks := make([]string, len(runtime.LiveStates))
 	args := []any{string(k)}
 	for i, s := range runtime.LiveStates {
 		marks[i] = "?"
 		args = append(args, string(s))
 	}
-	var n int
-	err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM sessions s JOIN agents a ON a.id = s.agent_id
-		WHERE a.kind = ? AND s.state IN (`+strings.Join(marks, ",")+`)`, args...).Scan(&n)
-	return err != nil || n > 0 // when unsure, treat the kind as live and defer
+	rows, err := d.QueryContext(ctx, `SELECT DISTINCT a.id FROM sessions s JOIN agents a ON a.id = s.agent_id
+		WHERE a.kind = ? AND s.state IN (`+strings.Join(marks, ",")+`)`, args...)
+	if err != nil {
+		return true // when unsure, treat the kind as live and defer
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return true
+		}
+		if k != install.KindCodex {
+			return true
+		}
+		if fi, err := os.Lstat(filepath.Join(adapter.CodexHomeDir(home, id), "plugins")); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return rows.Err() != nil
 }

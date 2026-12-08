@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 )
@@ -73,8 +75,54 @@ func TestLiveKindIsTrueOnlyWhileAnAgentOfThatKindRuns(t *testing.T) {
 		install.KindClaude: true, install.KindCodex: false, install.KindCursor: false,
 		install.KindMuse: true, install.KindAgy: false, install.KindGrok: false,
 	} {
-		if got := liveKind(ctx, d, k); got != want {
+		if got := liveKind(ctx, d, t.TempDir(), k); got != want {
 			t.Errorf("liveKind(%s) = %v, want %v", k, got, want)
 		}
+	}
+}
+
+// A codex agent started before snapshots existed still reads ~/.codex/plugins
+// through a link, so the update must wait for it; one on a snapshot never does.
+func TestLiveKindCodexOnlyCountsAgentsStillReadingTheSharedPlugins(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	d, err := db.Open(ctx, filepath.Join(home, "swarm.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	rows := []string{`INSERT INTO items (id, key, type, root_id, title, status, created_at, updated_at) VALUES ('itm_1', 'EPIC-1', 'epic', 'itm_1', 'e', 'in_progress', 1, 2)`}
+	for _, id := range []string{"snap", "link"} {
+		rows = append(rows,
+			`INSERT INTO agents (id, name, kind, model, role, item_id, root_item_id, brief, state, created_at) VALUES ('agt_`+id+`', 'n`+id+`', 'codex', 'm', 'coder', 'itm_1', 'itm_1', 'b', 'active', 3)`,
+			`INSERT INTO sessions (id, agent_id, attempt, generation, token_hash, tmux_name, cwd, state, cwd_kind, started_at) VALUES ('ses_`+id+`', 'agt_`+id+`', 1, 1, 'h`+id+`', 't', '/', 'running', 'neutral', 4)`)
+	}
+	for _, q := range rows {
+		if _, err := d.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shared := t.TempDir()
+	snapHome := adapter.CodexHomeDir(home, "agt_snap")
+	linkHome := adapter.CodexHomeDir(home, "agt_link")
+	for _, h := range []string{snapHome, linkHome} {
+		if err := os.MkdirAll(h, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(snapHome, "plugins"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(shared, filepath.Join(linkHome, "plugins")); err != nil {
+		t.Fatal(err)
+	}
+	if !liveKind(ctx, d, home, install.KindCodex) {
+		t.Fatal("a codex agent reading the shared plugins is not live for the update")
+	}
+	if _, err := d.ExecContext(ctx, `UPDATE sessions SET state = 'completed' WHERE id = 'ses_link'`); err != nil {
+		t.Fatal(err)
+	}
+	if liveKind(ctx, d, home, install.KindCodex) {
+		t.Fatal("a codex agent on its own plugin snapshot held the update back")
 	}
 }

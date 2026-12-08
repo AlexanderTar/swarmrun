@@ -4422,3 +4422,32 @@ func TestLeaderBusyKeepsAnIdlePaneFromWaiting(t *testing.T) {
 		t.Fatal("an idle pane and an idle leader is waiting")
 	}
 }
+
+// The plugin snapshot of a codex agent is hard-linked to ~/.codex/plugins, so
+// removing a dead agent's home must take the snapshot and nothing of the user's
+// own plugin files.
+func TestReclaimCodexHomesRemovesAPluginSnapshotButNotTheUsersPlugins(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	userPlugin := filepath.Join(t.TempDir(), "superpowers", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(userPlugin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPlugin, []byte("skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(adapter.CodexHomeDir(home, "ag_dead"), "plugins", "superpowers")
+	if err := os.MkdirAll(snap, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(userPlugin, filepath.Join(snap, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	reclaimCodexHomes(home, nil, s0Now(t), func(string, ...any) {})
+	if _, err := os.Stat(adapter.CodexHomeDir(home, "ag_dead")); !os.IsNotExist(err) {
+		t.Fatalf("the dead agent's home, snapshot included, is still there: %v", err)
+	}
+	if got, err := os.ReadFile(userPlugin); err != nil || string(got) != "skill" {
+		t.Fatalf("the user's plugin file is %q, %v after the reclaim", got, err)
+	}
+}
