@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
@@ -120,7 +121,7 @@ func (s *Store) enqueueRaw(ctx context.Context, tx *sql.Tx, m Message) (Message,
 }
 
 // holdIfExhausted reports whether a daemon relay/digest/advice to toAgentID must
-// be held instead of enqueued: the target's kind reads exhausted (kindExhausted:
+// be held instead of enqueued: the target is idle (recipientWorking) and its kind reads exhausted (kindExhausted:
 // the usage poller via Store.Usage, or a usage-limit line a pane showed) --
 // 2026-09-23: queueing hundreds of relays to a quota-dead parent burns its whole
 // reset window on wakeup. When holding, it upserts one suppressed_relays row per
@@ -137,6 +138,12 @@ func (s *Store) holdIfExhausted(ctx context.Context, tx *sql.Tx, toAgentID, even
 	if !s.kindExhausted(ctx, a.Kind) {
 		return false, nil
 	}
+	// The kind reads exhausted, but this agent may still be working (a limit
+	// line on another session of the kind sets the mark kind-wide). Only an
+	// idle recipient has relays held for it.
+	if working, err := s.recipientWorking(ctx, tx, toAgentID); err != nil || working {
+		return false, err
+	}
 	now := db.Millis(s.Now())
 	sampleStr := string(sample)
 	if len(sampleStr) > 500 {
@@ -150,6 +157,32 @@ func (s *Store) holdIfExhausted(ctx context.Context, tx *sql.Tx, toAgentID, even
 		return false, err
 	}
 	return true, nil
+}
+
+// relayHoldIdleAfter is how long an agent's hooks may stay silent before it
+// counts as idle for the relay hold.
+const relayHoldIdleAfter = 3 * time.Minute
+
+// recipientWorking reports whether agentID's live session has a turn open or
+// made a hook call within relayHoldIdleAfter.
+func (s *Store) recipientWorking(ctx context.Context, tx *sql.Tx, agentID string) (bool, error) {
+	var state string
+	var turnOpen, lastSeen sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT state, turn_open, last_seen_at FROM sessions
+		WHERE agent_id = ? ORDER BY generation DESC LIMIT 1`, agentID).Scan(&state, &turnOpen, &lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !SessionState(state).Live() {
+		return false, nil
+	}
+	if turnOpen.Valid && turnOpen.Int64 != 0 {
+		return true, nil
+	}
+	return lastSeen.Valid && s.Now().Sub(db.FromMillis(lastSeen.Int64)) <= relayHoldIdleAfter, nil
 }
 
 // sessionAndAgent loads a session and its agent inside the caller's transaction,
