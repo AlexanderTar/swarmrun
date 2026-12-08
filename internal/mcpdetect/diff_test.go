@@ -449,3 +449,45 @@ func TestAServerAddedToCursorsWorkspaceMCPFileIsDetected(t *testing.T) {
 		t.Errorf("the next turn end took %v again", names(adds))
 	}
 }
+
+func TestAScriptAddOfTheSameNameAfterItsRemovalIsTakenAgain(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Grok)
+	id := ln.l.AgentID
+
+	addServer(t, sharedTOML(b), "script-srv")
+	adds, err := tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) {
+		t.Fatalf("Stop = %v, %v; want script-srv", names(adds), err)
+	}
+	// the offer was rejected: the entry leaves the file, and the script adds it again
+	if err := tr.RemoveShared(adds); err != nil {
+		t.Fatal(err)
+	}
+	addServer(t, sharedTOML(b), "script-srv")
+	adds, err = tr.Stop(id)
+	if err != nil || !slices.Equal(names(adds), []string{"script-srv"}) {
+		t.Errorf("Stop after the re-add = %v, %v; want script-srv taken again, not left in the shared config", names(adds), err)
+	}
+}
+
+func TestAnotherSessionsNamedAddInFlightIsNotTakenAtThisSessionsStop(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	bb := launchAs(t, d, kinds.Grok, "grok-b")
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(mcpdetect.Record(mcpdetect.OS{}, a.l))
+	bBase := mcpdetect.Record(mcpdetect.OS{}, bb.l)
+	tr.Rebase(bBase)
+
+	// b's `grok mcp add` has written the entry but its PostToolUse has not come yet
+	cmd := "grok mcp add b-srv -- npx b"
+	tr.Begin(bb.l.SessionID, bb.l.AgentID, bb.l.Cwd, cmd)
+	addServer(t, sharedTOML(bBase), "b-srv")
+	if adds, _ := tr.Stop(a.l.AgentID); len(adds) != 0 {
+		t.Errorf("a's turn end took b's add in flight: %v", names(adds))
+	}
+	adds, err := tr.End(bb.l.SessionID, bb.l.AgentID, cmd)
+	if err != nil || !slices.Equal(names(adds), []string{"b-srv"}) || adds[0].AgentID != bb.l.AgentID {
+		t.Errorf("b's End = %+v, %v; want b-srv still attributed to b", adds, err)
+	}
+}

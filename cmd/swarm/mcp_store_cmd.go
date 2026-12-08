@@ -89,7 +89,11 @@ func cmdMCPStore(args []string, home string, stdin io.Reader, stdout, stderr io.
 // mcpAdd stores sv. Inside an agent session (SWARM_SESSION) the daemon decides
 // first: a worker's server becomes an offer the user approves, and only a
 // top-level orchestrator's add (offered false) is stored here. A terminal has no
-// session and stores directly.
+// session and stores directly. Inside a session the daemon must be reachable,
+// for a top-level orchestrator too: the CLI cannot tell a worker from an
+// orchestrator without asking, and falling back to storing would let a worker
+// skip the offer. SWARM_SESSION is a policy guard, not a security boundary: a
+// worker that unsets it can still store, as it can edit the store's files.
 func mcpAdd(st *mcpshare.Store, home string, sv mcpshare.Server, stdout, stderr io.Writer) int {
 	if os.Getenv("SWARM_SESSION") != "" {
 		c, err := newClient(home, defaultURL())

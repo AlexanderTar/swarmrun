@@ -221,11 +221,11 @@ func (t *Tracker) Stop(agentID string) ([]Added, error) {
 func (t *Tracker) diffSharedTOML(b *Baseline) ([]Added, []error) {
 	var adds []Added
 	var errs []error
-	for i, f := range b.Files {
+	for _, f := range b.Files {
 		if !f.Shared || f.Format != TOMLServers {
 			continue
 		}
-		cur, entries, err := Observe(t.FS, f)
+		_, entries, err := Observe(t.FS, f)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -233,7 +233,7 @@ func (t *Tracker) diffSharedTOML(b *Baseline) ([]Added, []error) {
 		t.releaseGone(f, entries)
 		unowned := t.othersWatch(b, f.Path)
 		for name, e := range entries {
-			if _, had := f.Servers[name]; had || name == "swarm" {
+			if _, had := f.Servers[name]; had || name == "swarm" || t.inFlight(b, f.Path, name) {
 				continue
 			}
 			key := claimKey(f, name)
@@ -243,9 +243,24 @@ func (t *Tracker) diffSharedTOML(b *Baseline) ([]Added, []error) {
 			t.claimed[key] = true
 			adds = append(adds, Added{Name: name, Entry: e, Path: f.Path, Format: f.Format, Key: f.Key, Shared: true, AgentID: b.AgentID, Unowned: unowned})
 		}
-		b.Files[i] = cur
+		// the baseline stays the launch one: an entry taken out of the file and
+		// added again (a rejected offer, a script) must still be new next time.
+		// The claims keep one add from being reported twice.
 	}
 	return adds, errs
+}
+
+// inFlight says whether another session has an open tool-call window on the
+// shared file at path whose call names the server: that session's End will
+// attribute it, so this session's turn end must leave it in the file.
+func (t *Tracker) inFlight(b *Baseline, path, name string) bool {
+	for k, w := range t.windows {
+		if !strings.HasPrefix(k, b.SessionID+"\x00") && strings.Contains(w.text, name) &&
+			slices.ContainsFunc(w.snaps, func(f File) bool { return f.Path == path }) {
+			return true
+		}
+	}
+	return false
 }
 
 // othersWatch says whether a session other than b's has the shared file at
