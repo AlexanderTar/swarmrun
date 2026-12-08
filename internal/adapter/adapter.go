@@ -317,6 +317,19 @@ func writeSecretFile(path string, data []byte) error {
 	return mcpshare.WriteSecretFile(path, data)
 }
 
+// sharedServers is the user's enabled shared MCP servers in kind's native
+// schema, secrets resolved (mcpshare.Render). A broken entry or an unreadable
+// store is logged (server names only, never a value) and skipped: shared
+// servers never stop an agent from launching. Append the swarm entry last, and
+// write the result only with writeSecretFile.
+func (d Deps) sharedServers(kind kinds.AgentKind) mcpshare.Servers {
+	servers, err := mcpshare.Open(d.Home).Render(kind)
+	if err != nil {
+		d.Log("%s: shared MCP servers: %v", kind, err)
+	}
+	return servers
+}
+
 // registry is filled by each adapter's own file through register() in an init
 // function. It exists so each adapter task adds exactly one file and never edits
 // this one. Two implementers staging explicit paths into one shared file is how
@@ -358,7 +371,7 @@ func (d Deps) writeLaunchFile(sessionID, name string, body []byte) (string, erro
 		return "", err
 	}
 	p := filepath.Join(dir, name)
-	return p, os.WriteFile(p, body, 0o600)
+	return p, writeSecretFile(p, body)
 }
 
 var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)

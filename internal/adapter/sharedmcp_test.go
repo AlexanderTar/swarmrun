@@ -1,0 +1,228 @@
+package adapter
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
+	"github.com/pelletier/go-toml/v2"
+)
+
+// Values that must never reach argv, the launch env or a log line.
+const (
+	sharedEnvSecret = "env-secret-9f3a1c"
+	sharedHdrSecret = "hdr-secret-77c1e0"
+)
+
+// putSharedServers fills d's shared MCP store: a stdio server with a secret
+// env value, an http server with an Authorization header, and a disabled one.
+func putSharedServers(t *testing.T, d Deps) {
+	t.Helper()
+	st := mcpshare.Open(d.Home)
+	for _, sv := range []mcpshare.Server{
+		{Name: "files", Transport: "stdio", Command: "npx", Args: []string{"-y", "pkg"},
+			Env: map[string]string{"LOG_LEVEL": "debug", "API_TOKEN": sharedEnvSecret}, Enabled: true},
+		{Name: "granola", Transport: "http", URL: "https://mcp.example.com/mcp",
+			Headers: map[string]string{"Authorization": "Bearer " + sharedHdrSecret}, Enabled: true},
+		{Name: "off", Transport: "stdio", Command: "never", Enabled: false},
+	} {
+		if err := st.Put(sv); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// assertNoSharedSecret fails when a shared secret appears in a launch's argv
+// or env: a process listing (ps) shows both.
+func assertNoSharedSecret(t *testing.T, l Launch) {
+	t.Helper()
+	all := append(slices.Clone(l.Argv), mapPairs(l.Env)...)
+	for _, v := range all {
+		for _, secret := range []string{sharedEnvSecret, sharedHdrSecret} {
+			if strings.Contains(v, secret) {
+				t.Errorf("a shared secret is in the launch command line or env: %.60q", v)
+			}
+		}
+	}
+}
+
+func mapPairs(m map[string]string) []string {
+	var out []string
+	for k, v := range m {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+// jsonObjectKeys is the key order of the object at doc[key].
+func jsonObjectKeys(t *testing.T, raw []byte, key string) []string {
+	t.Helper()
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("not JSON: %v", err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(doc[key])))
+	if _, err := dec.Token(); err != nil {
+		t.Fatalf("%s is not an object: %v", key, err)
+	}
+	var keys []string
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, k.(string))
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return keys
+}
+
+func argAfter(argv []string, flag string) string {
+	if i := slices.Index(argv, flag); i >= 0 && i+1 < len(argv) {
+		return argv[i+1]
+	}
+	return ""
+}
+
+func TestClaudeLaunchFilesHoldSharedServersWithSwarmLast(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := claudeSpec(t, d)
+	stale := filepath.Join(s.Cwd, ".mcp.json")
+	if err := os.WriteFile(stale, []byte(`{"mcpServers":{}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newClaude(d).Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoSharedSecret(t, l)
+	launchFile := argAfter(l.Argv, "--mcp-config")
+	for _, path := range []string{launchFile, stale} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := jsonObjectKeys(t, raw, "mcpServers"); !reflect.DeepEqual(got, []string{"files", "granola", "swarm"}) {
+			t.Errorf("%s servers = %v, want files, granola, swarm (swarm last, disabled left out)", filepath.Base(path), got)
+		}
+		var doc struct {
+			MCPServers map[string]map[string]any `json:"mcpServers"`
+		}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		files, granola := doc.MCPServers["files"], doc.MCPServers["granola"]
+		if files["type"] != "stdio" || files["env"].(map[string]any)["API_TOKEN"] != sharedEnvSecret {
+			t.Errorf("%s: stdio server not rendered with its resolved env: %v", filepath.Base(path), files)
+		}
+		if granola["type"] != "http" || granola["headers"].(map[string]any)["Authorization"] != "Bearer "+sharedHdrSecret {
+			t.Errorf("%s: http server not rendered with its resolved header: %v", filepath.Base(path), granola)
+		}
+		if m := fileMode(t, path); m != 0o600 {
+			t.Errorf("%s mode %o, want 600 (it held secrets and existed at 0644)", filepath.Base(path), m)
+		}
+	}
+}
+
+func TestClaudeLaunchWithNoSharedServersStillHasSwarm(t *testing.T) {
+	d := testDeps(t)
+	l, err := newClaude(d).Launch(claudeSpec(t, d))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(argAfter(l.Argv, "--mcp-config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonObjectKeys(t, raw, "mcpServers"); !reflect.DeepEqual(got, []string{"swarm"}) {
+		t.Errorf("servers = %v, want only swarm", got)
+	}
+}
+
+func readCodexConfig(t *testing.T, l Launch) (map[string]any, string) {
+	t.Helper()
+	path := filepath.Join(l.Env["CODEX_HOME"], "config.toml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	return doc, path
+}
+
+func TestCodexConfigTomlHoldsSharedServersAndArgvHoldsNoSecret(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := codexSpec(t)
+	home := CodexHomeDir(d.Home, s.AgentID)
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("model_provider = \"x\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newCodex(d).Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoSharedSecret(t, l)
+	doc, path := readCodexConfig(t, l)
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	if len(servers) != 2 {
+		t.Fatalf("mcp_servers = %v, want files and granola", servers)
+	}
+	files, _ := servers["files"].(map[string]any)
+	granola, _ := servers["granola"].(map[string]any)
+	if files["command"] != "npx" || files["env"].(map[string]any)["API_TOKEN"] != sharedEnvSecret {
+		t.Errorf("files = %v", files)
+	}
+	if granola["url"] != "https://mcp.example.com/mcp" ||
+		granola["http_headers"].(map[string]any)["Authorization"] != "Bearer "+sharedHdrSecret {
+		t.Errorf("granola = %v", granola)
+	}
+	if doc["model_provider"] != "x" {
+		t.Errorf("the rest of config.toml was lost: %v", doc)
+	}
+	if _, ok := doc["projects"]; !ok {
+		t.Errorf("the folder trust entry was lost: %v", doc)
+	}
+	if m := fileMode(t, path); m != 0o600 {
+		t.Errorf("config.toml mode %o, want 600", m)
+	}
+	if !strings.Contains(strings.Join(l.Argv, " "), "mcp_servers.swarm.command") {
+		t.Errorf("the swarm server must still be registered through -c: %v", l.Argv)
+	}
+}
+
+func TestCodexRelaunchDropsASharedServerRemovedSinceLastLaunch(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := codexSpec(t)
+	if _, err := newCodex(d).Launch(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := mcpshare.Open(d.Home).Remove("granola"); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newCodex(d).Resume(Spec{AgentID: s.AgentID, Cwd: s.Cwd, Bin: s.Bin, ProviderSessionID: "thr_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, _ := readCodexConfig(t, l)
+	servers, _ := doc["mcp_servers"].(map[string]any)
+	if _, ok := servers["granola"]; ok || servers["files"] == nil {
+		t.Errorf("after removing granola the resumed config holds %v, want files only", servers)
+	}
+}

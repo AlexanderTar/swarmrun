@@ -18,6 +18,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Codex struct{ base }
@@ -211,6 +212,11 @@ func (c *Codex) setupEnv(s Spec) (map[string]string, error) {
 	// the Needs-you escalation are the fallback.
 	if err := writeCodexTrust(codexHome, s.Cwd); err != nil {
 		c.d.Log("codex: pre-trust %s: %v", s.Cwd, err)
+	}
+	// The shared servers go in config.toml (0600), never in -c argv, where ps
+	// would show their secrets. Best-effort like the trust above.
+	if err := writeCodexMCP(codexHome, c.d.sharedServers(kinds.Codex)); err != nil {
+		c.d.Log("codex: shared MCP servers: %v", err)
 	}
 	return map[string]string{"CODEX_HOME": codexHome}, nil
 }
@@ -428,6 +434,41 @@ func (c *Codex) DiscoverSession(context.Context, int, string) (string, bool) { r
 // structured, so every other key survives, and it is skipped (no rewrite)
 // when every key already has the entry, so a Resume against the same
 // agent-keyed home is idempotent.
+// writeCodexMCP makes the [mcp_servers] tables of codexHome's config.toml
+// exactly the shared servers, so a server removed since the last launch (this
+// home outlives Resume) does not linger. swarm itself stays in -c argv, which
+// overrides the file. It never writes the file when there is nothing to add
+// and nothing to drop.
+func writeCodexMCP(codexHome string, servers mcpshare.Servers) error {
+	cfg := filepath.Join(codexHome, "config.toml")
+	raw, err := os.ReadFile(cfg)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var doc map[string]any
+	if len(raw) > 0 {
+		if err := toml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("codex config.toml does not parse: %w", err)
+		}
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
+	if _, had := doc["mcp_servers"]; !had && len(servers) == 0 {
+		return nil
+	}
+	if len(servers) == 0 {
+		delete(doc, "mcp_servers")
+	} else {
+		doc["mcp_servers"] = servers.Map()
+	}
+	out, err := toml.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	return writeSecretFile(cfg, out)
+}
+
 func writeCodexTrust(codexHome, cwd string) error {
 	cfg := filepath.Join(codexHome, "config.toml")
 	raw, err := os.ReadFile(cfg)
