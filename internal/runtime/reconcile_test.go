@@ -1268,12 +1268,12 @@ func TestNoAckAfterTwoMinutesWithNoCheckpointNotifiesAndRelaysOnce(t *testing.T)
 	}
 }
 
-// mcpDownSetup is a live Claude child with a parent, 4 minutes old, whose hooks
-// fired 10 s ago (TASK-1458: Claude froze at startup, its Swarm MCP never
-// connected, and the session stayed Running).
-func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
+// mcpDownStart is a live Claude child with a parent that has just started
+// (TASK-1458: Claude froze at startup, its Swarm MCP never connected, and the
+// session stayed Running). The clock is still at SessionStart.
+func mcpDownStart(t *testing.T) (s *Store, tm *fakeTmux, at *testClock, orch, w Agent, wSes Session) {
 	t.Helper()
-	s, tm, at := clockStore(t)
+	s, tm, at = clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes = worker(t, s)
 	if _, err := s.DB.ExecContext(ctx, `UPDATE agents SET kind = 'claude' WHERE id = ?`, w.ID); err != nil {
@@ -1285,12 +1285,39 @@ func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
 	tm.env[orch.Name] = map[string]string{"SWARM_SESSION": mustSessionID(t, s, orch.ID)}
 	tm.captures[w.Name] = []string{"starting up…\n"}
 	tm.captures[orch.Name] = []string{"working…\n"}
-	at.Advance(4 * time.Minute)
-	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
+	return s, tm, at, orch, w, wSes
+}
+
+// mcpDownHook is a hook other than SessionStart reaching the daemon now.
+func mcpDownHook(t *testing.T, s *Store, sessionID string) {
+	t.Helper()
+	s.NoteActiveHook(sessionID)
+	if _, err := s.DB.ExecContext(context.Background(), `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
+		db.Millis(s.Now()), sessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mcpDownSetup is mcpDownStart four minutes on: its first hook after
+// SessionStart fired 10 s in and its latest 10 s ago.
+func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
+	t.Helper()
+	s, _, at, orch, w, wSes := mcpDownStart(t)
+	at.Advance(10 * time.Second)
+	s.NoteActiveHook(wSes.ID)
+	at.Advance(3*time.Minute + 50*time.Second)
+	if _, err := s.DB.ExecContext(context.Background(), `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
 		db.Millis(s.Now().Add(-10*time.Second)), wSes.ID); err != nil {
 		t.Fatal(err)
 	}
 	return s, orch, w, wSes
+}
+
+// forgetFirstHook models a session whose only hook so far was SessionStart.
+func forgetFirstHook(s *Store, sessionID string) {
+	s.bookkeepingMu.Lock()
+	defer s.bookkeepingMu.Unlock()
+	delete(s.firstActiveAt, sessionID)
 }
 
 func mcpDownRelays(s *Store, orchID string) int {
@@ -1325,6 +1352,32 @@ func TestMCPDownRelaysOnceForAClaudeSessionThatNeverListedTools(t *testing.T) {
 	}
 }
 
+// A Claude frozen for minutes at startup thaws, fires its first hook, and has
+// not yet read the MCP initialize reply waiting on its pipe. The two-minute
+// wait for tools/list therefore starts at that first hook, not at SessionStart;
+// measured from SessionStart it relays seconds after the thaw (BUG-193, BUG-195).
+func TestMCPDownWaitsTwoMinutesFromTheFirstHookAfterSessionStart(t *testing.T) {
+	t.Parallel()
+	s, _, at, orch, _, wSes := mcpDownStart(t)
+	ctx := context.Background()
+	at.Advance(2*time.Minute + 30*time.Second) // frozen: SessionStart, then nothing
+	mcpDownHook(t, s, wSes.ID)                 // first UserPromptSubmit
+	at.Advance(35 * time.Second)               // t0+3m05s
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := mcpDownRelays(s, orch.ID); n != 0 {
+		t.Fatalf("mcp_down relays = %d 35 s after the first hook, want 0: the session may still connect", n)
+	}
+	at.Advance(86 * time.Second) // t0+4m31s: two minutes past the first hook, no tools/list
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := mcpDownRelays(s, orch.ID); n != 1 {
+		t.Fatalf("mcp_down relays = %d two minutes after the first hook with no tools/list, want 1", n)
+	}
+}
+
 func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1342,6 +1395,7 @@ func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T
 	t.Run("no hook after start", func(t *testing.T) {
 		s, orch, _, wSes := mcpDownSetup(t)
 		s.DB.Exec(`UPDATE sessions SET last_seen_at = NULL WHERE id = ?`, wSes.ID)
+		forgetFirstHook(s, wSes.ID)
 		if err := s.Reconcile(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -1355,6 +1409,7 @@ func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T
 		// would relaunch it into the same freeze.
 		s, orch, _, wSes := mcpDownSetup(t)
 		s.DB.Exec(`UPDATE sessions SET last_seen_at = started_at + 1000 WHERE id = ?`, wSes.ID)
+		forgetFirstHook(s, wSes.ID)
 		if err := s.Reconcile(ctx); err != nil {
 			t.Fatal(err)
 		}

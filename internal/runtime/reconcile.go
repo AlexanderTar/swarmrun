@@ -2102,6 +2102,18 @@ func (s *Store) undeliveredAgentMessages(ctx context.Context, cutoff time.Time) 
 // before the daemon relays a reminder to whoever owes the answer (F8).
 const questionAnswerTimeout = 10 * time.Minute
 
+// unansweredQuestionsSQL lists acked agent questions older than its one
+// argument that have no reply. The reply lookup must stay an index search
+// (TestReplyLookupsUseAnIndex): this runs every reconcile tick over every old
+// acked question.
+const unansweredQuestionsSQL = `SELECT q.id, q.from_agent_id, q.to_agent_id, q.root_item_id,
+		COALESCE(q.item_id, ''), q.payload_json
+		FROM messages q
+		WHERE q.kind = 'question' AND q.origin = 'agent' AND q.state = 'acked' AND q.created_at < ?
+		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to = q.id
+		                AND a.kind IN ('answer', 'approval_result', 'relay'))
+		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.correlation_id = q.id AND a.kind = 'answer')`
+
 // notifyUnansweredQuestions relays a question_unanswered reminder, once, to
 // the agent a question was sent to once it has sat acked (delivered, never
 // answered) for longer than questionAnswerTimeout. It covers plain answers
@@ -2110,12 +2122,7 @@ const questionAnswerTimeout = 10 * time.Minute
 // loop and this scan skips the question (spec §3's owed-answer scan).
 func (s *Store) notifyUnansweredQuestions(ctx context.Context) error {
 	cutoff := db.Millis(s.Now().Add(-questionAnswerTimeout))
-	rows, err := s.DB.QueryContext(ctx, `SELECT q.id, q.from_agent_id, q.to_agent_id, q.root_item_id,
-		COALESCE(q.item_id, ''), q.payload_json
-		FROM messages q
-		WHERE q.kind = 'question' AND q.origin = 'agent' AND q.state = 'acked' AND q.created_at < ?
-		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.kind IN ('answer', 'approval_result', 'relay')
-		                AND (a.reply_to = q.id OR (a.kind = 'answer' AND a.correlation_id = q.id)))`, cutoff)
+	rows, err := s.DB.QueryContext(ctx, unansweredQuestionsSQL, cutoff)
 	if err != nil {
 		return err
 	}
@@ -2172,9 +2179,9 @@ func (s *Store) notifyUnansweredQuestions(ctx context.Context) error {
 				return nil
 			}
 			var answered int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages
-				WHERE kind IN ('answer', 'approval_result', 'relay')
-				  AND (reply_to = ? OR (kind = 'answer' AND correlation_id = ?))`, u.ID, u.ID).Scan(&answered); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT
+				(SELECT COUNT(*) FROM messages WHERE reply_to = ? AND kind IN ('answer', 'approval_result', 'relay'))
+				+ (SELECT COUNT(*) FROM messages WHERE correlation_id = ? AND kind = 'answer')`, u.ID, u.ID).Scan(&answered); err != nil {
 				return err
 			}
 			if answered > 0 {

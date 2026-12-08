@@ -29,6 +29,29 @@ func (s *Store) MCPSeen(sessionID, method string) {
 	s.mcpSeen[sessionID][method] = true
 }
 
+// NoteActiveHook records the first hook other than SessionStart for sessionID.
+// A Claude frozen at startup fires SessionStart and then nothing until it thaws;
+// checkMCPDown measures its wait for tools/list from this first hook.
+func (s *Store) NoteActiveHook(sessionID string) {
+	s.bookkeepingMu.Lock()
+	defer s.bookkeepingMu.Unlock()
+	if _, ok := s.firstActiveAt[sessionID]; ok {
+		return
+	}
+	if s.firstActiveAt == nil {
+		s.firstActiveAt = map[string]time.Time{}
+	}
+	s.firstActiveAt[sessionID] = s.Now()
+}
+
+// FirstActiveHook is when NoteActiveHook first saw a hook for sessionID.
+func (s *Store) FirstActiveHook(sessionID string) (time.Time, bool) {
+	s.bookkeepingMu.Lock()
+	defer s.bookkeepingMu.Unlock()
+	t, ok := s.firstActiveAt[sessionID]
+	return t, ok
+}
+
 // MCPSeenMethod reports whether sessionID's shim has sent this method.
 func (s *Store) MCPSeenMethod(sessionID, method string) bool {
 	s.bookkeepingMu.Lock()
@@ -37,17 +60,22 @@ func (s *Store) MCPSeenMethod(sessionID, method string) bool {
 }
 
 // checkMCPDown relays "mcp_down" once per session to the parent of a Claude
-// session that started at least mcpDownAfter ago, has fired hooks at least
-// ackTimeout after starting (SessionStart alone is the frozen-Claude signature:
-// its MCP connect may still succeed, and a retry would relaunch it into the same
-// freeze), and whose shim never sent tools/list (Claude lists tools right after it
-// connects). Other kinds are left out until their clients are checked. Unlike
-// no_ack, which fires on every slow start and gets dismissed, this means the
-// agent cannot reach Swarm at all.
+// session that started at least mcpDownAfter ago, whose first hook after
+// SessionStart came at least ackTimeout ago, and whose shim never sent
+// tools/list (Claude lists tools right after it connects). The wait runs from
+// that first hook, not from SessionStart: a Claude frozen at startup fires
+// SessionStart and then nothing for minutes, and on thawing it has not yet read
+// the MCP reply waiting on its pipe, so a relay measured from SessionStart
+// lands seconds before its connect completes and the retry kills a session that
+// was about to work (BUG-193, BUG-195). Other kinds are left out until their
+// clients are checked. Unlike no_ack, which fires on every slow start and gets
+// dismissed, this means the agent cannot reach Swarm at all.
 func (s *Store) checkMCPDown(ctx context.Context, r liveRow) error {
 	if r.Kind != Claude || r.ParentAgentID == "" || s.Now().Sub(r.StartedAt) < mcpDownAfter ||
-		r.LastSeenAt == nil || r.LastSeenAt.Before(r.StartedAt.Add(ackTimeout)) ||
 		r.StartedAt.Before(s.BootedAt) || s.MCPSeenMethod(r.SessionID, "tools/list") {
+		return nil
+	}
+	if first, ok := s.FirstActiveHook(r.SessionID); !ok || s.Now().Sub(first) < ackTimeout {
 		return nil
 	}
 	already, err := s.alreadyRelayed(ctx, r.ParentAgentID, r.ItemID, "mcp_down", r.StartedAt)

@@ -1047,7 +1047,7 @@ func (s *Store) MarkNoticeSeen(sessionID string) {
 // instead of hooking each one.
 func (s *Store) pruneNoticeSeen(ctx context.Context) {
 	s.bookkeepingMu.Lock()
-	ids := make([]any, 0, len(s.noticeSeen)+len(s.busy)+len(s.mcpSeen)+len(s.turns))
+	ids := make([]any, 0, len(s.noticeSeen)+len(s.busy)+len(s.mcpSeen)+len(s.firstActiveAt)+len(s.turns))
 	for id := range s.noticeSeen {
 		ids = append(ids, id)
 	}
@@ -1057,6 +1057,9 @@ func (s *Store) pruneNoticeSeen(ctx context.Context) {
 		}
 	}
 	for id := range s.mcpSeen {
+		ids = append(ids, id)
+	}
+	for id := range s.firstActiveAt {
 		ids = append(ids, id)
 	}
 	for id := range s.turns {
@@ -1085,6 +1088,7 @@ func (s *Store) pruneNoticeSeen(ctx context.Context) {
 		delete(s.noticeSeen, id)
 		delete(s.busy, id)
 		delete(s.mcpSeen, id)
+		delete(s.firstActiveAt, id)
 		delete(s.turns, id)
 	}
 }

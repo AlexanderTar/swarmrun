@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 )
 
 // devServer is an in-process daemon on a temp home and a port the OS chose.
@@ -46,29 +44,8 @@ func devDaemonWithout(t *testing.T, without ...string) (*devServer, string) {
 	cfg := daemonConfig{UserHome: t.TempDir(), Home: home, Port: 0, Background: false, ScanRoot: t.TempDir(),
 		Embedder: offlineEmb{}, Log: func(string, ...any) {},
 		Dev: !slices.Contains(without, "--dev")}
-	addr := make(chan string, 1)
-	cfg.Ready = func(a string) { addr <- a }
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if err := serve(ctx, cfg); err != nil {
-			t.Logf("daemon exited: %v", err)
-		}
-	}()
-	var url string
-	select {
-	case a := <-addr:
-		url = "http://" + a
-	case <-time.After(5 * time.Second):
-		cancel()
-		t.Fatal("the daemon did not come up")
-	}
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	addr, stop := startServe(t, cfg)
+	url := "http://" + addr
 	return &devServer{URL: url, Stop: stop}, home
 }
 

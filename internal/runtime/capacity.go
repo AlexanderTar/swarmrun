@@ -72,8 +72,9 @@ const candidatesSafePointSQL = ` || ls.id))
 		AND NOT EXISTS (SELECT 1 FROM requests r WHERE r.agent_id = agents.id AND r.state = 'open')
 		AND NOT EXISTS (SELECT 1 FROM messages q WHERE q.kind = 'question' AND q.origin = 'agent'
 			AND q.state = 'acked' AND q.from_agent_id = agents.id
-			AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.kind IN ('answer', 'approval_result', 'relay')
-				AND (a.reply_to = q.id OR (a.kind = 'answer' AND a.correlation_id = q.id))))`
+			AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to = q.id
+				AND a.kind IN ('answer', 'approval_result', 'relay'))
+			AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.correlation_id = q.id AND a.kind = 'answer'))`
 
 // EnforceCapacity hands off the newest eligible slot-holders while more
 // agents hold a slot than max_concurrent_agents allows (spec decisions

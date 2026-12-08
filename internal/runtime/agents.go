@@ -187,6 +187,9 @@ func (s *Store) Preflight(ctx context.Context, in PreflightInput) error {
 	// it cannot parse, so a flag that changed under us blocks the spawn with a
 	// message the user can act on, rather than launching an unauthenticated agent.
 	if err := a.AuthOK(ctx); err != nil {
+		if errors.Is(err, adapter.ErrAuthCheckTimeout) {
+			return fmt.Errorf("couldn't check the %s sign-in (timed out); try again.", in.Kind.Display())
+		}
 		return fmt.Errorf("%s isn't signed in. Run `%s` in a terminal.", in.Kind.Display(), loginCommand(in.Kind))
 	}
 	models, _, err := s.Catalog.ModelsFor(ctx, in.Kind)

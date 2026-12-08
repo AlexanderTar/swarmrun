@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1027,6 +1029,35 @@ func TestClaudeChecks(t *testing.T) {
 	err := a.AuthOK(context.Background())
 	if err == nil || err.Error() != "Claude isn't signed in. Run `claude /login` in a terminal." {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A `claude auth status` that stalls until its context ends (a frozen or loaded
+// machine) says nothing about the sign-in; it must not read as "signed out"
+// (BUG-193: a spawn was refused "Claude isn't signed in" and the retry worked).
+func TestClaudeAuthCheckThatTimesOutIsATimeoutNotSignedOut(t *testing.T) {
+	d := testDeps(t)
+	d.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		<-ctx.Done()
+		return nil, fmt.Errorf("%s: signal: killed", name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	err := newClaude(d).AuthOK(ctx)
+	if !errors.Is(err, ErrAuthCheckTimeout) {
+		t.Fatalf("AuthOK = %v, want the sign-in check timeout", err)
+	}
+}
+
+// A check that fails fast is still "not signed in".
+func TestClaudeAuthCheckThatFailsQuicklyIsNotSignedIn(t *testing.T) {
+	d := testDeps(t)
+	d.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return nil, fmt.Errorf("%s: exit status 1: not logged in", name)
+	}
+	err := newClaude(d).AuthOK(context.Background())
+	if err == nil || errors.Is(err, ErrAuthCheckTimeout) {
+		t.Fatalf("AuthOK = %v, want the not-signed-in error", err)
 	}
 }
 
