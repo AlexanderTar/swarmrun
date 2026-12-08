@@ -146,7 +146,7 @@ func (s *Store) wakeCandidates(ctx context.Context) ([]wakeRow, error) {
 	if len(out) == 0 {
 		return out, nil
 	}
-	panes, err := s.Tmux.Panes(ctx)
+	panes, err := s.panesOrNone(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +398,7 @@ func (s *Store) pasteSessionRenames(ctx context.Context) (map[string]bool, error
 	if len(due) == 0 {
 		return pasted, nil
 	}
-	panes, err := s.Tmux.Panes(ctx)
+	panes, err := s.panesOrNone(ctx)
 	if err != nil {
 		return nil, err
 	}

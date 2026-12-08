@@ -250,6 +250,10 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0040_session_pane_pid.sql adds sessions.pane_pid with plain ALTER TABLE.
+	if _, err := raw.Exec(`ALTER TABLE sessions DROP COLUMN pane_pid`); err != nil {
+		t.Fatal(err)
+	}
 	raw.Close()
 
 	d, err = db.Open(ctx, path)

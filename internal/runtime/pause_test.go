@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 )
@@ -1125,6 +1126,57 @@ func TestResumeFallsBackToAFreshLaunch(t *testing.T) {
 	}
 	if strings.Contains(tm.started[len(tm.started)-1], "--resume") {
 		t.Fatal("with no provider id the fallback is a fresh Launch")
+	}
+}
+
+// transcriptAd stands in for an adapter whose provider keeps a conversation
+// file per session id (Claude): only the ids in have a saved conversation.
+type transcriptAd struct {
+	*adapter.Fake
+	have map[string]bool
+}
+
+func (a transcriptAd) HasConversation(_, providerSessionID string) bool {
+	return a.have[providerSessionID]
+}
+
+// A paused session whose provider never saved a conversation (it was cut off
+// before its first turn, so the provider id exists but no transcript does)
+// resumes as a fresh start with the successor kickoff: `claude --resume` on
+// such an id dies with "No conversation found" (BUG-196). With a saved
+// conversation the provider resume is kept.
+func TestResumeOnlyReattachesASavedConversation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name      string
+		saved     bool
+		wantReuse bool
+	}{
+		{"no saved conversation starts fresh", false, false},
+		{"saved conversation is resumed", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, tm, _ := clockStore(t)
+			fa := s.Adapters[Fake].(*adapter.Fake)
+			s.Adapters[Fake] = transcriptAd{Fake: fa, have: map[string]bool{"p-saved": tc.saved}}
+			ctx := context.Background()
+			_, _, wSes := worker(t, s)
+			w, _ := s.agentByID(ctx, wSes.AgentID)
+			if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET state = 'interrupted', provider_session_id = 'p-saved', first_sync_at = NULL WHERE id = ?`, wSes.ID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Resume(ctx, w.Name, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			launched := tm.started[len(tm.started)-1]
+			if got := strings.Contains(launched, "--resume"); got != tc.wantReuse {
+				t.Fatalf("launch has --resume = %v, want %v:\n%s", got, tc.wantReuse, launched)
+			}
+			if got := strings.Contains(fa.LastSpec.Kickoff, ResumeAddition); got == tc.wantReuse {
+				t.Fatalf("kickoff has the successor addition = %v, want %v:\n%s", got, !tc.wantReuse, fa.LastSpec.Kickoff)
+			}
+		})
 	}
 }
 
