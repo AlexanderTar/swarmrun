@@ -3,6 +3,9 @@ package install
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +32,12 @@ func (r *stepRig) run(_ context.Context, dir string, env []string, name string, 
 	}
 	if strings.HasPrefix(cmd, "git status --porcelain") {
 		return []byte(r.dirty), nil
+	}
+	if strings.HasPrefix(cmd, "git symbolic-ref") {
+		return []byte("main\n"), nil
+	}
+	if strings.HasPrefix(cmd, "git rev-list --count") {
+		return []byte("0\n"), nil
 	}
 	if strings.HasPrefix(cmd, "git rev-parse HEAD") {
 		return []byte("abc123def456\n"), nil
@@ -66,7 +75,7 @@ func TestApplyBuildsBeforeInstallingAndRestartsLast(t *testing.T) {
 	idx := func(prefix string) int {
 		return slices.IndexFunc(rig.calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 	}
-	pull, build, install, register, restart := idx("git pull --ff-only"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes --no-plugins"), idx(cfg.Home+"/bin/swarm restart")
+	pull, build, install, register, restart := idx("git merge --ff-only approved-sha"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes --no-plugins"), idx(cfg.Home+"/bin/swarm restart")
 	if pull < 0 || !(pull < build && build < install && install < register && register < restart) {
 		t.Fatalf("commands = %q; want pull, build, install, register, restart in that order", rig.calls)
 	}
@@ -115,7 +124,7 @@ func TestApplyStopsAtTheFirstFailureAndNeverInstallsAfterABadPullOrBuild(t *test
 		failOn, step string
 		later        []string // commands that must not have run
 	}{
-		{"git pull", "pull", []string{"make", "swarm"}},
+		{"git merge", "pull", []string{"make", "swarm"}},
 		{"make build app", "build", []string{"make -o", "/bin/swarm"}},
 		{"make -o build", "install", []string{"/bin/swarm"}},
 		{"/bin/swarm install", "register", []string{"/bin/swarm restart"}},
@@ -329,12 +338,164 @@ func TestApplyRefusesADirtyCheckoutBeforePulling(t *testing.T) {
 		t.Fatal("Do succeeded on a dirty checkout")
 	}
 	for _, c := range rig.calls {
-		if strings.HasPrefix(c, "git pull") || strings.HasPrefix(c, "make") {
+		if strings.HasPrefix(c, "git merge") || strings.HasPrefix(c, "make") {
 			t.Fatalf("ran %q on a dirty checkout; calls = %q", c, rig.calls)
 		}
 	}
 	run, _ := ReadSelfUpdateRun(cfg.Home)
 	if run.State != RunFailed || run.Failed != "pull" || !strings.Contains(run.Error, "uncommitted changes") || !strings.Contains(run.Error, "agents.go") {
 		t.Fatalf("run = %+v, want a failed pull that names the uncommitted changes", run)
+	}
+}
+
+// gitFixture is an origin with two commits on main (first, then second) and a clone of it at
+// first, with real git, so the pull step's checks and merge run against actual refs.
+type gitFixture struct {
+	origin, clone string
+	first, second string
+}
+
+func newGitFixture(t *testing.T) gitFixture {
+	t.Helper()
+	root := t.TempDir()
+	origin, clone := filepath.Join(root, "origin"), filepath.Join(root, "clone")
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com",
+			"-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main"}, args...)...)
+		cmd.Dir = dir
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root, "GIT_CONFIG_NOSYSTEM=1"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	commit := func(dir, file string) string {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(file), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		git(dir, "add", file)
+		git(dir, "commit", "-m", file)
+		return git(dir, "rev-parse", "HEAD")
+	}
+	if err := os.Mkdir(origin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git(origin, "init", "-q")
+	f := gitFixture{origin: origin, clone: clone, first: commit(origin, "first")}
+	git(root, "clone", "-q", origin, clone)
+	f.second = commit(origin, "second") // origin/main moves on after the approval, before the helper runs
+	return f
+}
+
+// gitApply runs the helper on f's clone with real git and a fake for everything else, approved at sha.
+func (f gitFixture) apply(t *testing.T, approved string) (SelfUpdateApply, *[]string, Config) {
+	t.Helper()
+	cfg := Config{Home: t.TempDir(), Path: "/usr/bin", Manager: Launchd, UserHome: t.TempDir(), User: "me"}
+	if err := cfg.RecordSource(f.clone, os.Getenv("PATH")); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	if err := BeginSelfUpdateRun(cfg.Home, approved, now); err != nil {
+		t.Fatal(err)
+	}
+	var others []string // every command that is not git
+	run := func(ctx context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
+		if name == "git" {
+			return RunStep(ctx, dir, env, name, args...)
+		}
+		others = append(others, name+" "+strings.Join(args, " "))
+		return nil, nil
+	}
+	return SelfUpdateApply{Cfg: cfg, Run: run, Now: func() time.Time { return now }}, &others, cfg
+}
+
+// thirdOnOrigin moves origin/main past the second commit.
+func (f gitFixture) thirdOnOrigin(t *testing.T) string {
+	t.Helper()
+	cmd := exec.Command("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+		"commit", "-q", "--allow-empty", "-m", "third")
+	cmd.Dir = f.origin
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + f.origin, "GIT_CONFIG_NOSYSTEM=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("commit third: %v\n%s", err, out)
+	}
+	out, err := exec.Command("git", "-C", f.origin, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (f gitFixture) head(t *testing.T) string {
+	t.Helper()
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = f.clone
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func (f gitFixture) in(t *testing.T, args ...string) {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = f.clone
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + f.clone, "GIT_CONFIG_NOSYSTEM=1"}
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+}
+
+// What is installed is what the user approved, even when origin/main moved on since.
+func TestApplyFastForwardsToTheApprovedShaWhenMainIsFurtherOn(t *testing.T) {
+	f := newGitFixture(t)
+	third := f.thirdOnOrigin(t)
+	a, _, cfg := f.apply(t, f.second) // approved second; origin/main has since moved on to third
+	if err := a.Do(context.Background()); err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	if got := f.head(t); got != f.second {
+		t.Fatalf("the checkout was built at %s, want the approved %s, not origin/main's %s", got, f.second, third)
+	}
+	if run, _ := ReadSelfUpdateRun(cfg.Home); run.State != RunOK || run.SHA != f.second {
+		t.Fatalf("run = %+v, want the approved sha recorded", run)
+	}
+}
+
+// The check that offered the update ran hours ago; the checkout may have left main or gained commits.
+func TestApplyFailsThePullWhenTheCheckoutLeftMainOrHasLocalCommits(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prepare func(t *testing.T, f gitFixture)
+		want    string
+	}{
+		"off main": {func(t *testing.T, f gitFixture) { f.in(t, "switch", "-q", "-c", "feature", "--track", "origin/main") }, "not main"},
+		"local commit": {func(t *testing.T, f gitFixture) {
+			f.in(t, "pull", "-q", "--ff-only") // up to date with origin/main, plus a commit of its own
+			f.in(t, "commit", "-q", "--allow-empty", "-m", "mine")
+		}, "not on origin/main"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newGitFixture(t)
+			a, others, cfg := f.apply(t, f.second)
+			tc.prepare(t, f)
+			before := f.head(t)
+			if err := a.Do(context.Background()); err == nil {
+				t.Fatal("Do succeeded on a checkout that cannot fast-forward")
+			}
+			if got := f.head(t); got != before {
+				t.Errorf("the checkout moved from %s to %s", before, got)
+			}
+			if len(*others) != 0 {
+				t.Errorf("ran %q after a failed pull", *others)
+			}
+			run, _ := ReadSelfUpdateRun(cfg.Home)
+			if run.State != RunFailed || run.Failed != "pull" || !strings.Contains(run.Error, tc.want) {
+				t.Fatalf("run = %+v, want a failed pull saying %q", run, tc.want)
+			}
+		})
 	}
 }

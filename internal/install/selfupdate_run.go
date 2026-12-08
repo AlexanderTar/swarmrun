@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -124,7 +125,7 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 		dir  string
 		argv []string
 	}{
-		{"pull", src.Checkout, []string{"git", "pull", "--ff-only"}},
+		{"pull", src.Checkout, nil}, // a.pull, not a single command
 		{"build", src.Checkout, build},
 		{"install", src.Checkout, install},
 		{"register", "", []string{bin, "install", "--yes", "--no-plugins", "--home", a.Cfg.Home}}, // plugins under running agents are the hourly updater's
@@ -150,26 +151,27 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 	for _, s := range steps {
 		var out []byte
 		var err error
-		if s.name == "pull" { // the checkout may have been edited since the check that offered this update
-			if dirty, derr := a.Run(ctx, s.dir, env, "git", "status", "--porcelain", "--untracked-files=no"); derr != nil || strings.TrimSpace(string(dirty)) != "" {
-				out, err = dirty, errors.New("the checkout has uncommitted changes")
-			}
-		}
-		if err == nil {
+		if s.name == "pull" {
+			out, err = a.pull(ctx, s.dir, env, run.SHA)
+		} else {
 			out, err = a.Run(ctx, s.dir, env, s.argv[0], s.argv[1:]...)
 		}
 		step := SelfUpdateStep{Name: s.name, OK: err == nil, At: a.Now()}
 		if err != nil {
 			step.Error = err.Error()
 			run.State, run.Failed, run.FinishedAt = RunFailed, s.name, a.Now()
-			run.Error = fmt.Sprintf("%s: %v: %s", strings.Join(s.argv, " "), err, tail(out))
+			if s.name == "pull" {
+				run.Error = fmt.Sprintf("%v: %s", err, tail(out))
+			} else {
+				run.Error = fmt.Sprintf("%s: %v: %s", strings.Join(s.argv, " "), err, tail(out))
+			}
 		}
 		run.Steps = append(run.Steps, step)
 		if err != nil {
 			save()
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
-		if s.name == "pull" { // what is being installed is where the pull landed, which may be newer than what was approved
+		if s.name == "pull" { // record the commit the checkout is at: what the build installs
 			if head, err := a.Run(ctx, src.Checkout, env, "git", "rev-parse", "HEAD"); err == nil {
 				run.SHA = strings.TrimSpace(string(head))
 			}
@@ -179,6 +181,32 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 	run.State, run.FinishedAt = RunOK, a.Now()
 	save()
 	return nil
+}
+
+// pull moves the checkout to sha, the commit the user approved, and nothing else: the check that
+// offered it ran earlier, so the helper first re-checks what that check required (the checkout is
+// on main, has no commit of its own and no uncommitted change), then fetches and fast-forwards to
+// exactly sha, which may be older than origin/main by now. It returns the output of the command
+// that failed.
+func (a SelfUpdateApply) pull(ctx context.Context, dir string, env []string, sha string) ([]byte, error) {
+	if sha == "" {
+		return nil, errors.New("no approved commit is recorded")
+	}
+	git := func(args ...string) ([]byte, error) { return a.Run(ctx, dir, env, "git", args...) }
+	if dirty, err := git("status", "--porcelain", "--untracked-files=no"); err != nil || strings.TrimSpace(string(dirty)) != "" {
+		return dirty, errors.New("the checkout has uncommitted changes")
+	}
+	if branch, err := git("symbolic-ref", "--short", "-q", "HEAD"); err != nil || strings.TrimSpace(string(branch)) != "main" {
+		return branch, fmt.Errorf("the checkout is on %q, not main", strings.TrimSpace(string(branch)))
+	}
+	if out, err := git("fetch", "--quiet", "origin"); err != nil {
+		return out, err
+	}
+	out, err := git("rev-list", "--count", "origin/main..HEAD")
+	if n, convErr := strconv.Atoi(strings.TrimSpace(string(out))); err != nil || convErr != nil || n > 0 {
+		return out, errors.New("the checkout has commits that are not on origin/main")
+	}
+	return git("merge", "--ff-only", sha)
 }
 
 func tail(b []byte) string {
