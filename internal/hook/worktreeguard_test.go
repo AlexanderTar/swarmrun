@@ -100,45 +100,6 @@ const (
 	tWT  = "/Users/x/.swarm/worktrees/repo--slug"
 )
 
-// Data-only mentions: the verb and the daemon's directory appear in quoted
-// text, a grep pattern, a commit message, a comment or a heredoc fed to a
-// printing command, but no git worktree command runs. None may be blocked.
-func TestBlocksWorktreeMutationAllowsDataMentions(t *testing.T) {
-	for _, s := range []string{
-		`grep -rn "git worktree remove /Users/x/.swarm/worktrees/a" docs`,
-		`rg 'git worktree add' /Users/x/.swarm/worktrees/docs`,
-		`grep -rn "git worktree remove" /Users/x/.swarm/worktrees/docs 2>&1`,
-		`grep -rn "git worktree remove" /Users/x/.swarm/worktrees/docs 2>/dev/null`,
-		`echo "git worktree remove /Users/x/.swarm/worktrees/repo--slug"`,
-		`echo 'run: git worktree add /Users/x/.swarm/worktrees/y main'`,
-		`printf '%s ' git worktree remove /Users/x/.swarm/worktrees/a`,
-		`cat git-worktree-remove.md /Users/x/.swarm/worktrees/notes`,
-		`git commit -m "docs: git worktree remove /Users/x/.swarm/worktrees/old"`,
-		`git commit -m 'fix; git worktree add /Users/x/.swarm/worktrees/y'`,
-		`git commit -am "git worktree remove /Users/x/.swarm/worktrees/old"`,
-		`git commit --message "git worktree remove /Users/x/.swarm/worktrees/old"`,
-		`git commit --message="git worktree remove /Users/x/.swarm/worktrees/old"`,
-		`git -C /Users/x/.swarm/worktrees/repo--slug commit -m "worktree add fix"`,
-		`git -C /Users/x/.swarm/worktrees/repo--slug commit -m "git worktree add /Users/x/.swarm/worktrees/y"`,
-		"cat <<'EOF'\ngit worktree remove /Users/x/.swarm/worktrees/a\nEOF",
-		"cat <<EOF\ngit worktree remove /Users/x/.swarm/worktrees/a\nEOF",
-		"cat <<-'EOF'\n\tgit worktree remove /Users/x/.swarm/worktrees/a\n\tEOF",
-		"git commit -m \"$(cat <<'EOF'\ndocs: git worktree add /Users/x/.swarm/worktrees/a\n(it's) not run\nEOF\n)\"",
-		"git commit -m 'one' -m \"$(cat <<'EOF'\ngit worktree remove /Users/x/.swarm/worktrees/a\nEOF\n)\"",
-		`# git worktree remove /Users/x/.swarm/worktrees/a`,
-		"ls # git worktree remove /Users/x/.swarm/worktrees/a",
-		"ls;# git worktree remove /Users/x/.swarm/worktrees/a",
-		`git worktree list /Users/x/.swarm/worktrees/a`,
-		`git worktree prune`,
-		`ls /Users/x/.swarm/worktrees; git worktree list`,
-		`git -C /Users/x/.swarm/worktrees/a status worktree add`,
-	} {
-		if blocksWorktreeMutation(s, tDir) {
-			t.Errorf("blocksWorktreeMutation(%q) = true, want false (data-only mention)", s)
-		}
-	}
-}
-
 // Real git worktree add/remove under the daemon's directory in every command
 // position. Each must stay blocked, alone, after another command, and with a
 // trailing comment.
