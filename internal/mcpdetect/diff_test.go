@@ -434,3 +434,18 @@ func TestAScriptAddDuringANamedAddCallIsStillTakenAtTurnEnd(t *testing.T) {
 		t.Errorf("Stop = %v, %v; want the unnamed add taken at the turn end", names(adds), err)
 	}
 }
+
+func TestAServerAddedToCursorsWorkspaceMCPFileIsDetected(t *testing.T) {
+	ln, _, tr := tracked(t, kinds.Cursor)
+	workspace := mcpdetect.File{Path: filepath.Join(ln.l.Cwd, ".cursor", "mcp.json"), Format: mcpdetect.JSONServers}
+
+	// Cursor loads <cwd>/.cursor/mcp.json too, so an add there reaches the session
+	addServer(t, workspace, "ws-srv")
+	adds, err := tr.Stop(ln.l.AgentID)
+	if err != nil || !slices.Equal(names(adds), []string{"ws-srv"}) || adds[0].Path != workspace.Path || adds[0].Shared {
+		t.Fatalf("Stop = %+v, %v; want ws-srv found in the workspace file", adds, err)
+	}
+	if adds, _ := tr.Stop(ln.l.AgentID); len(adds) != 0 {
+		t.Errorf("the next turn end took %v again", names(adds))
+	}
+}
