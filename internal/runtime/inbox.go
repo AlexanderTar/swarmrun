@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -149,15 +150,31 @@ func (s *Store) holdIfExhausted(ctx context.Context, tx *sql.Tx, toAgentID, even
 	if len(sampleStr) > 500 {
 		sampleStr = sampleStr[:500]
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO suppressed_relays (agent_id, event, count, first_at, last_at, sample_json)
+	upsert := `INSERT INTO suppressed_relays (agent_id, event, count, first_at, last_at, sample_json)
 		VALUES (?, ?, 1, ?, ?, ?)
-		ON CONFLICT (agent_id, event) DO UPDATE SET count = count + 1, last_at = excluded.last_at`,
-		toAgentID, event, now, now, sampleStr)
-	if err != nil {
+		ON CONFLICT (agent_id, event) DO UPDATE SET count = count + 1, last_at = excluded.last_at`
+	if wholeRelayEvents[event] && json.Valid(sample) {
+		// An outcome relay is kept whole, as a JSON array of payloads, so the
+		// reset flush can deliver each one as its own relay (BUG-198). Past
+		// heldPayloadCap the count still rises and the digest names the rest.
+		sampleStr = "[" + string(sample) + "]"
+		upsert += `, sample_json = CASE WHEN json_valid(sample_json) AND json_type(sample_json) = 'array'
+			AND json_array_length(sample_json) < ` + strconv.Itoa(heldPayloadCap) + `
+			THEN json_insert(sample_json, '$[#]', json(json_extract(excluded.sample_json, '$[0]')))
+			ELSE sample_json END`
+	}
+	if _, err = tx.ExecContext(ctx, upsert, toAgentID, event, now, now, sampleStr); err != nil {
 		return false, err
 	}
 	return true, nil
 }
+
+// wholeRelayEvents are the held events delivered as their own relay messages
+// with the full payload when the hold lifts; every other event keeps the digest.
+var wholeRelayEvents = map[string]bool{"workflow_succeeded": true, "workflow_escalated": true, "blocked": true, "failed": true}
+
+// heldPayloadCap bounds the payloads kept per (agent, event) while held.
+const heldPayloadCap = 20
 
 // relayHoldIdleAfter is how long an agent's hooks may stay silent before it
 // counts as idle for the relay hold.

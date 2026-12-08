@@ -2,6 +2,10 @@ package runtime
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,5 +85,118 @@ func TestWorkflowSucceededRelayHeldOnlyForAnIdleParent(t *testing.T) {
 				t.Fatalf("workflow_succeeded relays = %d, held rows = %d; want it held for the idle parent", delivered, held)
 			}
 		})
+	}
+}
+
+// BUG-198: held outcome relays used to come back as one digest line cut to 120
+// characters, which never looked like the relay the orchestrator was waiting
+// for. When the hold lifts, workflow_succeeded, workflow_escalated, blocked and
+// failed arrive as their own relay messages with the payload intact; every
+// other held event keeps the digest.
+func TestHeldOutcomeRelaysArriveWholeWhenTheHoldLifts(t *testing.T) {
+	t.Parallel()
+	s, _, fa := newStore(t)
+	fa.WakeOK = true
+	ctx := context.Background()
+	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Flushed", Intent: "feature", Kind: Fake, Model: "fake-1"})
+	pad := strings.Repeat("evidence ", 80) // well past the 500-character hold sample
+	payloads := map[string][]string{
+		"workflow_succeeded": {`{"event":"workflow_succeeded","item":"TASK-9","note":"` + pad + `"}`},
+		"workflow_escalated": {`{"event":"workflow_escalated","item":"TASK-8","reason":"` + pad + `"}`},
+		"blocked":            {`{"event":"blocked","agent":"coder-a","blockers":["` + pad + `"]}`, `{"event":"blocked","agent":"coder-b","blockers":["second"]}`},
+		"failed":             {`{"event":"failed","agent":"coder-c","summary":"` + pad + `"}`},
+		"no_ack":             {`{"event":"no_ack","agent":"slow"}`},
+	}
+	s.Usage = fakeUsage{Fake: true}
+	if err := s.tx(ctx, func(tx *sql.Tx) error {
+		for ev, list := range payloads {
+			for _, p := range list {
+				held, err := s.holdIfExhausted(ctx, tx, a.ID, ev, json.RawMessage(p))
+				if err != nil {
+					return err
+				}
+				if !held {
+					t.Errorf("%s was not held while the kind read exhausted", ev)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Usage = fakeUsage{} // the limit lifted
+	if _, err := s.WakeOnQuotaReset(ctx, Fake, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := s.DB.QueryContext(ctx, `SELECT kind, payload_json FROM messages WHERE to_agent_id = ? AND kind IN ('relay', 'digest')`, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	relays := map[string]bool{}
+	var digest string
+	for rows.Next() {
+		var kind, payload string
+		if err := rows.Scan(&kind, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if kind == "relay" {
+			relays[payload] = true
+		} else {
+			digest += payload
+		}
+	}
+	for ev, list := range payloads {
+		for _, p := range list {
+			switch ev {
+			case "no_ack":
+				if relays[p] || !strings.Contains(digest, "no_ack x1") {
+					t.Errorf("no_ack should stay in the digest only; relay=%v digest=%s", relays[p], digest)
+				}
+			default:
+				if !relays[p] {
+					t.Errorf("%s relay did not arrive whole as its own relay message (want payload %.60s…)", ev, p)
+				}
+				if strings.Contains(digest, ev+" x") {
+					t.Errorf("%s also appears as a digest line: %s", ev, digest)
+				}
+			}
+		}
+	}
+}
+
+// A flood of held outcome relays does not become a flood of relays: the first
+// heldPayloadCap arrive whole and the digest counts the rest.
+func TestHeldOutcomeRelaysPastTheCapStayInTheDigest(t *testing.T) {
+	t.Parallel()
+	s, _, fa := newStore(t)
+	fa.WakeOK = true
+	ctx := context.Background()
+	_, a, _, _ := s.StartSpike(ctx, SpikeInput{Name: "Flood", Intent: "feature", Kind: Fake, Model: "fake-1"})
+	s.Usage = fakeUsage{Fake: true}
+	total := heldPayloadCap + 5
+	if err := s.tx(ctx, func(tx *sql.Tx) error {
+		for i := range total {
+			p := fmt.Sprintf(`{"event":"blocked","agent":"coder-%d"}`, i)
+			if held, err := s.holdIfExhausted(ctx, tx, a.ID, "blocked", json.RawMessage(p)); err != nil || !held {
+				return fmt.Errorf("hold %d: held=%v err=%v", i, held, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Usage = fakeUsage{}
+	if _, err := s.WakeOnQuotaReset(ctx, Fake, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var relays, digests int
+	var digest string
+	s.DB.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE to_agent_id = ? AND kind = 'relay'`, a.ID).Scan(&relays)
+	s.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(payload_json), '') FROM messages WHERE to_agent_id = ? AND kind = 'digest'`, a.ID).Scan(&digests, &digest)
+	if relays != heldPayloadCap || digests != 1 || !strings.Contains(digest, "blocked x5 ") {
+		t.Fatalf("relays = %d, digests = %d, digest = %s; want %d whole relays and one digest line \"blocked x5\"", relays, digests, digest, heldPayloadCap)
 	}
 }
