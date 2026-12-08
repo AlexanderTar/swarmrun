@@ -987,6 +987,24 @@ func TestInstallPluginsOnlySkipsTheLaunchAgent(t *testing.T) {
 	}
 }
 
+// --no-plugins is what the self-update's register step passes: it reaches the agents step.
+func TestInstallNoPluginsFlagReachesTheAgentsStep(t *testing.T) {
+	savedAgents, savedInstall := installAgents, installLaunchd
+	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedInstall })
+	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error { return nil }
+	var noPlugins bool
+	installAgents = func(ctx context.Context, o install.AgentsOpts) error {
+		noPlugins = o.NoPlugins
+		return nil
+	}
+	if code := run([]string{"install", "--yes", "--no-plugins", "--home", t.TempDir()}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	if !noPlugins {
+		t.Error("NoPlugins was not set")
+	}
+}
+
 // The four modes are mutually exclusive, and each one calls its own runner method.
 func TestMigrateFlagsAreExclusiveAndDispatch(t *testing.T) {
 	pinGOOS(t, "darwin")
@@ -1336,6 +1354,30 @@ func TestInstallSourceOnlyRecordsTheCheckoutAndPath(t *testing.T) {
 	}
 	if got.Checkout != checkout || !strings.HasPrefix(got.Path, "/opt/go/bin:/usr/bin") {
 		t.Fatalf("source.json = %s, want the checkout and the PATH install ran with", b)
+	}
+}
+
+// make install builds the checkout's HEAD, so it records that commit as the installed one: the
+// hourly check offers an update until the installed commit matches origin/main.
+func TestInstallSourceRecordsTheInstalledCommit(t *testing.T) {
+	savedLaunchd := installLaunchd
+	t.Cleanup(func() { installLaunchd = savedLaunchd })
+	home, checkout := t.TempDir(), t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		if out, err := exec.Command("git", append([]string{"-C", checkout}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	head, err := exec.Command("git", "-C", checkout, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"install", "--source", checkout, "--source-only", "--home", home}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	cfg := install.Config{Home: home}
+	if got, want := cfg.ReadSource().Installed, strings.TrimSpace(string(head)); got != want {
+		t.Fatalf("installed = %q, want the checkout's HEAD %q", got, want)
 	}
 }
 

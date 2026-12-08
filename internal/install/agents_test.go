@@ -180,6 +180,32 @@ func TestAgentsWithPluginsOnlyWritesNoConfiguration(t *testing.T) {
 	}
 }
 
+// The self-update runs swarm install --no-plugins: the new binary registers itself, and the
+// plugins under running agents stay as the hourly updater left them.
+func TestAgentsWithNoPluginsRunsNoPluginCommands(t *testing.T) {
+	c := fakeHome(t)
+	f := &execx.Fake{Responses: map[string]execx.Result{
+		"launchctl bootout gui/501/dev.swarm.updater":       {},
+		"claude mcp remove swarm -s user":                   {},
+		"claude mcp add swarm -s user -- " + c.Bin + " mcp": {},
+		"claude plugin marketplace list":                    {Out: install.MarketplaceName},
+		"claude plugin list --json":                         {Out: `[]`},
+	}}
+	o := agentsOpts(t, c, f, install.KindClaude)
+	o.NoPlugins = true
+	if err := install.Agents(context.Background(), o); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.Claude("skills", "swarm", "SKILL.md")); err != nil {
+		t.Errorf("the Swarm skills must still be written: %v", err)
+	}
+	for _, call := range f.Calls() {
+		if strings.HasPrefix(call, "claude plugin") {
+			t.Errorf("--no-plugins ran %q", call)
+		}
+	}
+}
+
 // The install flow dispatches each present kind to its writer: a muse-only
 // machine must get settings.json plus both skills with no other agent touched.
 func TestAgentsDispatchesMuseToWriteMuse(t *testing.T) {

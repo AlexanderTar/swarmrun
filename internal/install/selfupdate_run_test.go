@@ -16,6 +16,7 @@ type stepRig struct {
 	dirs   []string
 	envs   [][]string
 	failOn string
+	dirty  string // what `git status --porcelain` prints; empty is a clean tree
 }
 
 func (r *stepRig) run(_ context.Context, dir string, env []string, name string, args ...string) ([]byte, error) {
@@ -25,6 +26,9 @@ func (r *stepRig) run(_ context.Context, dir string, env []string, name string, 
 	r.envs = append(r.envs, env)
 	if r.failOn != "" && strings.HasPrefix(cmd, r.failOn) {
 		return []byte("boom output"), errors.New("exit status 2")
+	}
+	if strings.HasPrefix(cmd, "git status --porcelain") {
+		return []byte(r.dirty), nil
 	}
 	if strings.HasPrefix(cmd, "git rev-parse HEAD") {
 		return []byte("abc123def456\n"), nil
@@ -62,7 +66,7 @@ func TestApplyBuildsBeforeInstallingAndRestartsLast(t *testing.T) {
 	idx := func(prefix string) int {
 		return slices.IndexFunc(rig.calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 	}
-	pull, build, install, register, restart := idx("git pull --ff-only"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes"), idx(cfg.Home+"/bin/swarm restart")
+	pull, build, install, register, restart := idx("git pull --ff-only"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes --no-plugins"), idx(cfg.Home+"/bin/swarm restart")
 	if pull < 0 || !(pull < build && build < install && install < register && register < restart) {
 		t.Fatalf("commands = %q; want pull, build, install, register, restart in that order", rig.calls)
 	}
@@ -314,5 +318,23 @@ func TestSelfUpdateHelperJobIsRemovedWhenItFinishes(t *testing.T) {
 				t.Fatalf("commands = %q, want %q: launchd keeps a submitted job alive and reruns it unless it is removed", calls, tc.want)
 			}
 		})
+	}
+}
+
+// The check that offered the update ran hours ago; the user may have edited the checkout since.
+func TestApplyRefusesADirtyCheckoutBeforePulling(t *testing.T) {
+	a, rig, cfg := newApply(t, Launchd)
+	rig.dirty = " M internal/install/agents.go\n"
+	if err := a.Do(context.Background()); err == nil {
+		t.Fatal("Do succeeded on a dirty checkout")
+	}
+	for _, c := range rig.calls {
+		if strings.HasPrefix(c, "git pull") || strings.HasPrefix(c, "make") {
+			t.Fatalf("ran %q on a dirty checkout; calls = %q", c, rig.calls)
+		}
+	}
+	run, _ := ReadSelfUpdateRun(cfg.Home)
+	if run.State != RunFailed || run.Failed != "pull" || !strings.Contains(run.Error, "uncommitted changes") || !strings.Contains(run.Error, "agents.go") {
+		t.Fatalf("run = %+v, want a failed pull that names the uncommitted changes", run)
 	}
 }

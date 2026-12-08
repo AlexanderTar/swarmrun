@@ -24,6 +24,7 @@ type AgentsOpts struct {
 	Installed      func(ctx context.Context) []Kind
 	Confirm        func(prompt string) bool
 	PluginsOnly    bool
+	NoPlugins      bool // leave the plugins alone: the self-update helper must not touch plugins under running agents
 	LookPath       func(string) (string, error)
 	Out            io.Writer
 	ClaudeSessions ClaudeSessionsFunc // D3: the daemon's finished Claude sessions, for the trust prune
@@ -167,7 +168,9 @@ func (o AgentsOpts) syncPlugins(ctx context.Context, installed []Kind) error {
 	// The daemon's hourly update and every agent launch share plugins.lock: wait
 	// for them rather than rewrite plugin folders under a reader.
 	var results []PluginResult
-	if release, err := LockPluginsExclusive(ctx, o.Cfg.Home, installLockWait, o.PluginsLockWait); err != nil {
+	if o.NoPlugins {
+		// the plugins stay as the hourly updater left them
+	} else if release, err := LockPluginsExclusive(ctx, o.Cfg.Home, installLockWait, o.PluginsLockWait); err != nil {
 		fmt.Fprintf(o.Out, "  skipped the plugins: %v; run swarm install again in a few minutes\n", err)
 	} else {
 		results = p.Sync(ctx, installed)

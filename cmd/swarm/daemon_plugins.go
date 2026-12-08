@@ -19,12 +19,18 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
+// installedDaemon reports whether this is the installed service: the launchd plist and the
+// systemd unit set SWARM_TMUX_SOCKET=swarm, the production socket. A non-empty socket is not
+// enough, since scripts/e2e.sh uses swarm-e2e and tests use swarm-test-<pid>.
+func installedDaemon(getenv func(string) string) bool {
+	return getenv("SWARM_TMUX_SOCKET") == "swarm"
+}
+
 // pluginUpdaterFor is the hourly plugin updater's loop, or nil. Only the
-// installed daemon runs it: it opts in the way the production tmux socket does,
-// with SWARM_TMUX_SOCKET set by the launchd or systemd unit, so a daemon started
-// by a test, scripts/e2e.sh or `make dev` never updates the machine's plugins.
+// installed daemon runs it, so a daemon started by a test, scripts/e2e.sh or
+// `make dev` never updates the machine's plugins.
 func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.DB, su *install.SelfUpdater, log logf) func(context.Context) {
-	if getenv("SWARM_TMUX_SOCKET") == "" {
+	if !installedDaemon(getenv) {
 		return nil
 	}
 	cfg := install.Config{UserHome: userHome, Home: home}

@@ -127,7 +127,7 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 		{"pull", src.Checkout, []string{"git", "pull", "--ff-only"}},
 		{"build", src.Checkout, build},
 		{"install", src.Checkout, install},
-		{"register", "", []string{bin, "install", "--yes", "--home", a.Cfg.Home}},
+		{"register", "", []string{bin, "install", "--yes", "--no-plugins", "--home", a.Cfg.Home}}, // plugins under running agents are the hourly updater's
 		// swarm restart is bootout, wait for the unload, bootstrap: never launchctl kickstart -k
 		// for a replaced binary (launchd kills it with OS_REASON_CODESIGNING).
 		{"restart", "", []string{bin, "restart", "--home", a.Cfg.Home}},
@@ -148,7 +148,16 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 	}
 	save()
 	for _, s := range steps {
-		out, err := a.Run(ctx, s.dir, env, s.argv[0], s.argv[1:]...)
+		var out []byte
+		var err error
+		if s.name == "pull" { // the checkout may have been edited since the check that offered this update
+			if dirty, derr := a.Run(ctx, s.dir, env, "git", "status", "--porcelain", "--untracked-files=no"); derr != nil || strings.TrimSpace(string(dirty)) != "" {
+				out, err = dirty, errors.New("the checkout has uncommitted changes")
+			}
+		}
+		if err == nil {
+			out, err = a.Run(ctx, s.dir, env, s.argv[0], s.argv[1:]...)
+		}
 		step := SelfUpdateStep{Name: s.name, OK: err == nil, At: a.Now()}
 		if err != nil {
 			step.Error = err.Error()

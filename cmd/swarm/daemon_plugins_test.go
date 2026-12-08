@@ -30,6 +30,8 @@ func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
 	}{
 		"test, e2e or make dev daemon": {map[string]string{}, false},
 		"scratch usage switch only":    {map[string]string{"SWARM_USAGE": "live"}, false},
+		"scripts/e2e.sh daemon":        {map[string]string{"SWARM_TMUX_SOCKET": "swarm-e2e"}, false},
+		"test daemon socket":           {map[string]string{"SWARM_TMUX_SOCKET": "swarm-test-123"}, false},
 		"installed service":            {map[string]string{"SWARM_TMUX_SOCKET": "swarm", "SWARM_USAGE": "live"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
