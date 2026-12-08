@@ -1,6 +1,9 @@
 package hook
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Data-only mentions: the agent CLI's name appears as an argument, a quoted
 // pattern or a file name, never as the command being run. None may be blocked.
@@ -688,6 +691,86 @@ func TestIsClaudeCommandBlocksAgentStartingForms(t *testing.T) {
 	} {
 		if !isClaudeCommand(s) {
 			t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", s)
+		}
+	}
+}
+
+// Every agent CLI Swarm drives counts as the agent: the forms that manage
+// plugins or MCP registrations or print the version are allowed, and each
+// form that can start a session (bare, a prompt, exec, resume, acp ...) is
+// blocked, in every command position the claude cases cover.
+func TestIsClaudeCommandCoversEveryAgentCLI(t *testing.T) {
+	cases := []struct {
+		cli     string
+		allowed []string // arguments that cannot start a session
+		blocked []string // arguments that can
+	}{
+		{"codex",
+			[]string{"plugin list", "plugin add superpowers@x", "plugin marketplace upgrade", "mcp list", "mcp add x -- cmd", "mcp get x", "--version", "-V", "--help", "-h"},
+			[]string{"", "exec 'fix it'", "e x", "fix the bug", "-p x", "resume", "resume --last", "plugins list", "mcp", "mcp serve", "mcp-server", "app-server", "-v", "--model o3 plugin list"}},
+		{"agy",
+			[]string{"plugin list --json", "plugin install x", "plugins list", "mcp add x cmd", "mcp list", "--version", "--help", "-h"},
+			[]string{"", "acp", "chat", "-p x", "do it", "resume", "mcp serve", "-v", "-V", "--debug plugin list"}},
+		{"cursor-agent",
+			[]string{"plugin marketplace update", "mcp list", "mcp list-tools x", "mcp login x", "--version", "-v", "--help", "-h"},
+			[]string{"", "-p 'fix it'", "chat", "resume", "acp", "fix it", "plugins list", "mcp serve", "-V", "--approve-mcps plugin list"}},
+		{"muse",
+			[]string{"plugins list", "plugins update x", "mcp list", "mcp login x", "mcp add x --url https://e", "--version", "-V", "--help", "-h"},
+			[]string{"", "exec 'fix it'", "resume --last", "serve", "acp", "fix it", "plugin list", "mcp serve", "-v", "--model x plugins list"}},
+		{"grok",
+			[]string{"plugin list", "plugin update superpowers", "plugin install https://e --trust", "mcp list", "mcp doctor", "--version", "-v", "--help", "-h"},
+			[]string{"", "-p 'fix it'", "exec x", "chat", "resume", "acp", "fix it", "plugins list", "mcp serve", "-V", "--trust mcp doctor"}},
+	}
+	for _, c := range cases {
+		for _, pre := range []string{"", "/home/u/.local/bin/", "env X=1 ", "sudo -u root ", "nohup ", "cd /tmp && ", "x=$("} {
+			post := ""
+			if pre == "x=$(" {
+				post = ")"
+			}
+			for _, a := range c.allowed {
+				cmd := pre + c.cli + " " + a + post
+				if isClaudeCommand(cmd) {
+					t.Errorf("isClaudeCommand(%q) = true, want false (not an agent turn)", cmd)
+				}
+			}
+			for _, a := range c.blocked {
+				cmd := strings.TrimSpace(pre + c.cli + " " + a + post)
+				if !isClaudeCommand(cmd) {
+					t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", cmd)
+				}
+			}
+		}
+		for _, wrap := range []string{"sh -c '%s'", "bash -c \"%s\"", "xargs %s", "echo %s | sh", "eval '%s'"} {
+			for _, a := range c.blocked {
+				inner := strings.TrimSpace(c.cli + " " + a)
+				if strings.ContainsAny(inner, "'\"") {
+					continue // the wrapper's own quotes would clash
+				}
+				cmd := strings.Replace(wrap, "%s", inner, 1)
+				if !isClaudeCommand(cmd) {
+					t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", cmd)
+				}
+			}
+		}
+	}
+}
+
+// A CLI's name as data, and the subcommand words of the other CLIs, stay data.
+func TestIsClaudeCommandAllowsOtherAgentNamesAsData(t *testing.T) {
+	for _, s := range []string{
+		`grep -rn "codex exec" docs`,
+		`echo "run: grok -p hi"`,
+		`git commit -m "muse; cursor-agent chat"`,
+		`cat agy.log codex.md`,
+		`ls ~/.codex ~/.grok ~/.gemini`,
+		`which codex agy cursor-agent muse grok`,
+		`command -v grok`,
+		`for c in codex agy muse; do echo $c; done`,
+		`# codex exec in a comment`,
+		`rg "grok|muse" .`,
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (data-only mention)", s)
 		}
 	}
 }

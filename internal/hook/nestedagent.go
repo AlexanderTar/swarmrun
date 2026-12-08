@@ -7,9 +7,12 @@ import (
 	"strings"
 )
 
-// isClaudeCommand reports whether a shell command line would start the
-// agent CLI (claude) as a command. It judges only words in command position:
-// the name inside a quoted pattern, a file name or an echo string is data.
+// isClaudeCommand reports whether a shell command line would start an agent
+// CLI (claude, codex, agy, cursor-agent, muse, grok) as a command. It judges
+// only words in command position: the name inside a quoted pattern, a file
+// name or an echo string is data. A CLI named in command position is blocked
+// unless the word right after it is one of its plugin, MCP, version or help
+// words (agentCLIs).
 //
 // It is a small quote-aware shell scanner, not a full parser. It follows the
 // forms that start a command (separators, subshells, $( ), backticks, <( ),
@@ -65,11 +68,25 @@ var mcpAdmin = map[string]bool{
 	"--help": true, "-h": true,
 }
 
+// agentCLIs lists, per CLI, its own subcommand and flag words (read from each
+// CLI's --help). Spelling matters: `codex plugins` is not a subcommand, so
+// codex takes it as a prompt and starts a session, and `-v` is a version flag
+// for some CLIs and a verbose flag for others.
 var agentCLIs = map[string]agentCLI{
-	"claude": {subs: map[string]bool{
-		"plugin": true, "plugins": true, "mcp": true, "config": true,
-		"doctor": true, "--version": true, "-v": true, "--help": true, "-h": true,
-	}},
+	"claude":       allowWords("plugin", "plugins", "mcp", "config", "doctor", "--version", "-v", "--help", "-h"),
+	"codex":        allowWords("plugin", "mcp", "--version", "-V", "--help", "-h"),
+	"agy":          allowWords("plugin", "plugins", "mcp", "--version", "--help", "-h"),
+	"cursor-agent": allowWords("plugin", "mcp", "--version", "-v", "--help", "-h"),
+	"muse":         allowWords("plugins", "mcp", "--version", "-V", "--help", "-h"),
+	"grok":         allowWords("plugin", "mcp", "--version", "-v", "--help", "-h"),
+}
+
+func allowWords(w ...string) agentCLI {
+	c := agentCLI{subs: map[string]bool{}}
+	for _, s := range w {
+		c.subs[s] = true
+	}
+	return c
 }
 
 // startsAgent judges the words after the CLI's name. Only the first word
