@@ -17,14 +17,13 @@ func superpowersUpdate(k Kind) string {
 	case KindClaude:
 		return "claude plugin update superpowers@" + MarketplaceName
 	case KindCodex:
-		return "Codex's superpowers comes from OpenAI's curated catalog: run codex plugin marketplace upgrade, then swarm install; it reaches " +
-			MinSuperpowersVersion + " when OpenAI publishes it"
+		return "run swarm install, which installs superpowers from " + MarketplaceName + " and removes the OpenAI curated copy"
 	case KindAgy:
 		return "agy plugin install https://github.com/obra/superpowers.git"
 	case KindCursor:
 		return "run swarm install, which pulls the newest superpowers"
 	case KindMuse:
-		return "muse plugins update superpowers"
+		return "run swarm install, which reinstalls superpowers from " + MarketplaceName + " when it is a local checkout"
 	case KindGrok:
 		return "remove ~/.swarm/grok/installed-plugins/superpowers-* and rerun swarm install"
 	}

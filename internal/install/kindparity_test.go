@@ -14,7 +14,7 @@ var nativeSuperpowers = map[install.Kind]bool{install.KindGrok: true}
 
 // TestKindParityInstall is the install half of the kind-parity guard: every
 // kind has a skills dir and link mode, a doctor block, a binary in the Agents
-// check and a plugin matrix decision.
+// check, a plugin matrix decision and a plugin update strategy.
 func TestKindParityInstall(t *testing.T) {
 	c := fakeHome(t)
 	superpowers := install.MarketplacePlugin{Name: "superpowers"}
@@ -39,6 +39,9 @@ func TestKindParityInstall(t *testing.T) {
 			}
 			if own == 0 {
 				t.Error("Doctor.Checks has no block for this kind")
+			}
+			if !install.HasUpdateStrategy(k) {
+				t.Error("Plugins.Update has no update strategy for this kind; a new kind must say how its plugins are refreshed")
 			}
 			if install.SupportedBy(superpowers, k) == nativeSuperpowers[k] {
 				t.Errorf("superpowers plugin matrix: SupportedBy = %v, native install = %v; a kind is exactly one of the two",
