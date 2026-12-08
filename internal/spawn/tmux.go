@@ -287,7 +287,9 @@ func (s *Spawner) Panes(ctx context.Context) ([]runtime.Pane, error) {
 	out, err := s.run(ctx, "list-panes", "-a", "-F", paneFormat)
 	if err != nil {
 		if noServer(out, err) {
-			return nil, nil
+			// Not "no panes": sessions may still run on a server whose
+			// socket this daemon lost (BUG-199). Callers decide.
+			return nil, fmt.Errorf("%w: %s", runtime.ErrNoServer, strings.TrimSpace(err.Error()+" "+string(out)))
 		}
 		return nil, err
 	}

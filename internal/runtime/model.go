@@ -349,6 +349,11 @@ type Pane struct {
 	Pid        int
 }
 
+// ErrNoServer is what Tmux.Panes returns when the tmux server cannot be
+// reached (its socket is gone or nothing listens on it). That is not "no
+// panes": sessions can still be running on a server this daemon has lost.
+var ErrNoServer = errors.New("tmux server unreachable")
+
 // Tmux is the spawner seam; *spawn.Spawner implements it (Task 4).
 type Tmux interface {
 	Start(ctx context.Context, name, cwd string, env map[string]string, argv []string) error
@@ -468,6 +473,10 @@ type Store struct {
 	// block: a daemon restart just resets a session's grace window back to
 	// counting from its own StartedAt, exactly like a session on its first tick.
 	lastAliveAt map[string]time.Time
+	// tmuxLost is true from the first Reconcile tick that found the tmux
+	// server unreachable with live sessions until a listing works again, so
+	// the user is told once per outage (reconcile.go tmuxUnreachable).
+	tmuxLost bool
 	// promptState is per (session|title) retry/escalation state for visible
 	// prompts reconcile itself matches and drives; in-memory like
 	// lastAliveAt. hasEscalatedPrompt also checks the DB directly (an open

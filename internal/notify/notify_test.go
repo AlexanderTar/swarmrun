@@ -52,6 +52,7 @@ func TestRulesCoverSection175(t *testing.T) {
 		"workflow.escalated":      {"attention", "Workflow needs a decision", "{KEY}: workflow needs a decision — {reason}", "swarm.agent"},
 		"worktree.retained":       {"attention", "Worktree kept", "The worktree for {ROOT-KEY} has {detail} and was kept.", "swarm.info"},
 		"tmux.unknown":            {"attention", "Unknown tmux session", "{name} is running but Swarm has no record of it.", "swarm.info"},
+		"tmux.unreachable":        {"attention", "Can't reach tmux", "Swarm lost its tmux server while {N} agent(s) were running. It leaves them alone until the server answers again.", "swarm.info"},
 		"request.confirm_repos":   {"action", "Confirm repositories", "{KEY}: {name} proposes {N} repositories{expansion}.", "swarm.approval"},
 		"request.close_spike":     {"action", "Close spike?", "{KEY}: {name} found nothing to build ({resolution}).", "swarm.approval"},
 		"request.question":        {"action", "Answer needed", "{KEY}: {prompt}", "swarm.question"},

@@ -154,3 +154,16 @@ Every test in `internal/runtime/*_test.go` calls `t.Parallel()` as its first lin
   go test -race -gcflags='modernc.org/...=-d=checkptr=0' -count=5 -timeout 60m -run '<TestName|OtherTest>' ./internal/runtime/
   ```
   A shared-state failure is often a wrong count or a leftover row, not a `DATA RACE` report (the `attachments.WriteFile` failure above printed no race warning). Fix the shared state, or keep that test serial with a comment naming the global; never drop `t.Parallel()` from a test, or loosen its assert, just to get green.
+
+### tmux "no server" is not "no panes" (`internal/spawn/tmux.go`, `internal/runtime/reconcile.go`)
+
+- **Cause:** the daemon reaches its tmux server only through the socket file `/private/tmp/tmux-<uid>/swarm` (`tmux -L swarm`). When that file disappears while the server keeps running (an agent tidying `/private/tmp`, a test that kills a server by socket name, OS temp cleaning), `list-panes` fails with `error connecting to … (No such file or directory)`. Swarm used to read that as "no panes", so one `Reconcile` tick marked every live session crashed, and auto-retry started a second copy next to each one still running on the orphaned server (BUG-199, 28 Nov).
+- **Rule:** `Panes()` returns `runtime.ErrNoServer` for an unreachable server and never an empty list. `Reconcile` with live sessions on record and `ErrNoServer` resolves nothing that tick (no crash, no retry) and raises `tmux.unreachable` once per outage; with no live session it carries on as if there were no panes. Callers that only decorate or wake sessions use `Store.panesOrNone`; a new caller of `Tmux.Panes` decides explicitly what an unreachable server means.
+- **Never:** turn a connect failure into an empty pane list, resolve a session dead because it is missing from a listing the daemon could not take, or `rm` or glob-delete anything under `/private/tmp/tmux-<uid>/` (it also holds the sockets of tests, `swarm-test-<pid>-<test>`, and the e2e run, `swarm-e2e`; name the exact socket you own, never `swarm*`).
+- **Detect a lost socket** (read-only; two lines mean a server is orphaned, and the socket belongs to only one of them):
+  ```sh
+  ps -Ao pid,etime,command | awk '/[t]mux -L swarm/ {print $1, $2}'   # one line per tmux server on the swarm socket
+  test -S /private/tmp/tmux-$(id -u)/swarm && echo socket-present     # absent: the live server has lost its socket
+  ```
+  Do not send `SIGUSR1` to an orphaned server while another server owns the socket: tmux recreates the socket file for it and takes the name over from the live server. End the stranded agents by hand instead.
+- **Guard:** `TestPanesReportsAnUnreachableServerAsErrNoServer` (`internal/spawn`) and `TestReconcileLeavesLiveSessionsAloneWhileTmuxIsUnreachable` (`internal/runtime`) fail if either half is undone.

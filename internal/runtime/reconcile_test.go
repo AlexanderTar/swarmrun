@@ -69,6 +69,58 @@ func TestResolveAliveStalePropagatesANotifyFailure(t *testing.T) {
 	}
 }
 
+// BUG-199: the daemon lost the tmux server's socket and every live session was
+// marked crashed in one tick, then auto-retried into a second live copy, while
+// the original processes kept running on the orphaned server. An unreachable
+// server is not evidence that any session died: nothing is crashed or
+// retried however long it lasts, and the user is told once.
+func TestReconcileLeavesLiveSessionsAloneWhileTmuxIsUnreachable(t *testing.T) {
+	t.Parallel()
+	s, tm, at := clockStore(t)
+	ctx := context.Background()
+	orch, _, wSes := worker(t, s)
+	w, _ := s.agentByID(ctx, wSes.AgentID)
+	orchSes := mustSessionID(t, s, orch.ID)
+	s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Accepted, Summary: "starting"})
+
+	// Both panes are confirmed alive once, so a later miss has a real basis.
+	panes(tm, Pane{Session: w.Name, Command: "swarm-fake-agent"},
+		Pane{Session: orch.Name, Command: "swarm-fake-agent"})
+	tm.env[w.Name] = map[string]string{"SWARM_SESSION": wSes.ID}
+	tm.env[orch.Name] = map[string]string{"SWARM_SESSION": orchSes}
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	started := len(tm.started)
+
+	s.Tmux = &erroringTmux{fakeTmux: tm, panesErr: ErrNoServer}
+	for range 4 {
+		at.Advance(spawnGracePeriod + time.Second) // far past the listing-miss grace
+		if err := s.Reconcile(ctx); err != nil {
+			t.Fatalf("Reconcile with the tmux server unreachable: %v", err)
+		}
+	}
+
+	for _, ag := range []Agent{orch, w} {
+		ses, err := s.LatestSession(ctx, ag.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ses.State == Crashed || ses.EndedAt != nil {
+			t.Fatalf("%s session is %s (ended %v) after the tmux server became unreachable, want still running", ag.Name, ses.State, ses.EndedAt)
+		}
+	}
+	if wLatest, _ := s.LatestSession(ctx, w.ID); wLatest.ID != wSes.ID {
+		t.Fatalf("a replacement session %s started for %s, want none", wLatest.ID, w.Name)
+	}
+	if len(tm.started) != started {
+		t.Fatalf("started %d panes while the server was unreachable, want none", len(tm.started)-started)
+	}
+	if n := notifiedCount(s, "tmux.unreachable"); n != 1 {
+		t.Fatalf("tmux.unreachable raised %d times over four ticks, want once", n)
+	}
+}
+
 // A session that has JUST started must not be marked crashed just because
 // this tick's Panes() snapshot doesn't yet contain its pane. P0-crash-2
 // (2026-09-19): a real, live, actively-working orchestrator session was

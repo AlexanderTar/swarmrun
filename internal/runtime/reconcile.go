@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -174,9 +175,26 @@ func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 // Reconcile applies the §10.6 table once. The daemon runs it every 5 s.
 func (s *Store) Reconcile(ctx context.Context) error {
 	panes, err := s.Tmux.Panes(ctx)
+	if errors.Is(err, ErrNoServer) {
+		// An unreachable server is not "no panes": its sessions may be alive
+		// on a server this daemon lost the socket to (BUG-199), so nothing
+		// is resolved dead this tick. With no live session there is nothing
+		// to protect, and it is just an empty listing.
+		live, lerr := s.liveSessionRows(ctx)
+		if lerr != nil {
+			return lerr
+		}
+		if len(live) > 0 {
+			return s.tmuxUnreachable(ctx, len(live), err)
+		}
+		panes, err = nil, nil
+	}
 	if err != nil {
 		return err
 	}
+	s.bookkeepingMu.Lock()
+	s.tmuxLost = false
+	s.bookkeepingMu.Unlock()
 	byName := map[string]Pane{}
 	for _, p := range panes {
 		byName[p.Session] = p
@@ -1624,6 +1642,32 @@ func (s *Store) finishedAgentTmuxNames(ctx context.Context) (map[string]bool, er
 		out[n] = true
 	}
 	return out, nil
+}
+
+// panesOrNone lists the panes for callers that only decorate or wake sessions
+// and keep working on an empty listing when the server cannot be reached.
+// Reconcile does not use it: for it, "no server" must not mean "no panes".
+func (s *Store) panesOrNone(ctx context.Context) ([]Pane, error) {
+	panes, err := s.Tmux.Panes(ctx)
+	if errors.Is(err, ErrNoServer) {
+		return nil, nil
+	}
+	return panes, err
+}
+
+// tmuxUnreachable records that the tmux server could not be reached while
+// sessions are live, and raises tmux.unreachable once per outage.
+func (s *Store) tmuxUnreachable(ctx context.Context, live int, cause error) error {
+	s.bookkeepingMu.Lock()
+	first := !s.tmuxLost
+	s.tmuxLost = true
+	s.bookkeepingMu.Unlock()
+	if !first {
+		return nil
+	}
+	s.logf("reconcile: tmux server unreachable with %d live session(s), not resolving them: %v", live, cause)
+	return s.notify(ctx, nil, NotifyInput{Kind: "tmux.unreachable",
+		Args: map[string]string{"N": strconv.Itoa(live)}})
 }
 
 // notifyUnknownTmux is §17.5's tmux.unknown: a tmux session with no matching

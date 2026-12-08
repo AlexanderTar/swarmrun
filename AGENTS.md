@@ -56,6 +56,8 @@ GitHub Actions runs every check on pull requests and pushes to `main` (`.github/
 
 Runtime tests (`internal/runtime`) call `t.Parallel()` first; the ten that swap a package global (`readDiskHEAD`, `readDiskStatus`, `handoffBeforeInFlight`, `attachments.WriteFile`) stay serial, and a new test is checked with `go test -race -count=5 -run <Test> ./internal/runtime/` with the Makefile flags: docs/ci.md, "Runtime tests run in parallel".
 
+tmux `Panes()` returns `runtime.ErrNoServer` when the server is unreachable and never an empty list: an unreachable server is not "no panes", and `Reconcile` must not mark live sessions crashed because of it (BUG-199). Detect a lost socket and the traps: docs/ci.md, "tmux 'no server' is not 'no panes'".
+
 Go test helpers that share state with a callback on another goroutine (dial or handler stubs, fake clocks) lock every read, and fake `After`/timer stubs never block (non-blocking send, honour ctx): both flaked CI and one hung the runtime suite for 26 minutes. Stress repro under CPU load, why a 30 m timeout hides the hung test, and how to read the dump: docs/ci.md, "Go test helpers: shared state and fake timers".
 
 A runtime business rule that only reads and writes a few rows (low-token mode, the tdd gate) sits behind a small store interface with a production adapter and a map-based fake; its rule tests use the fake and assert results only, and the DB-backed tests stay as the adapter contract. When to use which, how to add an area or a method: docs/test-doubles.md.
