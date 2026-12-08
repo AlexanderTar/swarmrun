@@ -713,6 +713,19 @@ func TestIsClaudeCommandBlocksAgentStartingForms(t *testing.T) {
 		"echo <(true # ) <<true\ncodex exec x\n)\ntrue",
 		"echo `true # `; claude -p x",
 		"[[ x = x # ]] && claude -p x",
+		// zsh closes a brace group at a lone } anywhere on the line, so what
+		// follows `always` runs.
+		"{ true; echo x } always { claude -p x }",
+		"{ true\n echo x } always { claude -p x }",
+		"{ true; cat y } always { claude }",
+		"{ true; echo x } always { codex exec x }",
+		"{ true; echo x } always { agy -p x }",
+		"{ true; echo x } always { cursor-agent -p x }",
+		"{ true; echo x } always { muse exec x }",
+		"{ true; echo x } always { grok -p x }",
+		"echo x } always { claude -p x }",
+		"{ true; echo x }always { claude -p x }; claude -p x",
+		"{ true; echo x;}\nalways { claude -p x }",
 		// A name another file, an alias or the PATH redefines.
 		"source /tmp/defs.sh; grep claude -p x; claude -p x",
 		"PATH=/tmp/p cat; claude -p x",

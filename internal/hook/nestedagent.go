@@ -137,7 +137,7 @@ var shellNames = map[string]bool{
 
 // reservedWords start a new command position without being the command.
 var reservedWords = map[string]bool{
-	"{": true, "}": true, "!": true, "if": true, "then": true, "else": true,
+	"{": true, "}": true, "!": true, "always": true, "if": true, "then": true, "else": true,
 	"elif": true, "do": true, "while": true, "until": true,
 }
 
@@ -421,6 +421,15 @@ func (p *shellScan) list(sub bool) bool {
 			} else {
 				words = append(words, shellRedir)
 			}
+		case c == '}' && !inWord && (p.pos+1 == len(p.s) || isWordEnd(p.s[p.pos+1])):
+			// zsh closes a brace group at an unquoted lone } wherever it
+			// stands (`{ true; echo x } always { claude }`), so what comes
+			// after it starts a command, as it does after ;.
+			p.pos++
+			if end() {
+				return true
+			}
+			p.pipe, lastPipe = nil, false
 		case c == ' ' || c == '\t':
 			p.pos++
 			flush()
@@ -1203,7 +1212,7 @@ func isHex(c byte) bool {
 // agentTextRe is the text match the guard used before the scanner, for every
 // agent CLI: the name in command position (after a separator, a $( ), a
 // backtick, a start of line, assignments and exec/nohup/sudo/env wrappers).
-var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|()` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
+var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|(){}` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
 
 // agentTextBlocks reports whether the text match finds an agent CLI that can
 // start a turn: its name in command position unless the words right after it
