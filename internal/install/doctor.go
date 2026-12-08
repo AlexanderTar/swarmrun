@@ -91,6 +91,7 @@ func (d Doctor) Checks(ctx context.Context) []Check {
 		}
 	}
 	out = append(out, d.pluginUpdates(ctx)...)
+	out = append(out, d.mcpSignIn(ctx)...)
 	if row, shown := d.selfUpdate(); shown {
 		out = append(out, row)
 	}
