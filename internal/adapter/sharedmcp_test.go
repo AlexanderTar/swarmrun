@@ -397,8 +397,22 @@ func TestGrokLaunchWritesSharedServersToTheProjectConfigOnly(t *testing.T) {
 	if m := fileMode(t, project); m != 0o600 {
 		t.Errorf("project config mode %o, want 600", m)
 	}
-	if after, err := os.ReadFile(shared); err != nil || string(after) != sharedBody {
-		t.Errorf("the shared grok config must stay swarm-only and untouched: %q, %v", after, err)
+	// The shared home may be rewritten for other reasons (plugin refresh), but
+	// it must keep swarm and never gain a shared server.
+	sharedRaw, err := os.ReadFile(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sharedDoc map[string]any
+	if err := toml.Unmarshal(sharedRaw, &sharedDoc); err != nil {
+		t.Fatal(err)
+	}
+	sharedServers := obj(sharedDoc["mcp_servers"])
+	if sharedServers["swarm"] == nil || sharedServers["files"] != nil || sharedServers["granola"] != nil {
+		t.Errorf("the shared grok config must hold swarm only: %v", sharedServers)
+	}
+	if strings.Contains(string(sharedRaw), sharedEnvSecret) || strings.Contains(string(sharedRaw), sharedHdrSecret) {
+		t.Error("a shared secret reached the shared grok config")
 	}
 }
 
