@@ -1,8 +1,10 @@
 package hook
 
 import (
+	"encoding/json"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,12 +30,23 @@ import (
 // match below, so a form the scanner and the shell read differently can only
 // add blocks, never lift one the text match had.
 //
+// A registration that persists is judged where it is made: `mcp add` and
+// `mcp add-json` are blocked when a word, a JSON string or a registered command
+// line names an agent CLI (registersAgent), since `mcp list` and every later
+// session spawn it. A line that defines an alias or turns on expand_aliases
+// (aliasRe, or an alias or shopt command the scan reads) gets no allowed form:
+// the scan runs again with every agent CLI counted as a start.
+//
 // Known limits, shared with the regex it replaces: a command name that an
 // expansion produces (a variable's value, `cl*de`, `{claude,}`: an expansion
 // only counts as empty before a literal name), a name in another letter case
 // (`Claude`, which runs on a case-insensitive file system such as macOS), the
 // body of a heredoc to anything but a shell or a file run later in the line,
-// and wrappers or builtins that run a string it does not know. It does read
+// wrappers or builtins that run a string it does not know, an alias or function
+// defined in an earlier call or a startup file (a hook sees one command line at
+// a time), an MCP server whose registered script runs an agent CLI without
+// naming it, and a registered command an expansion builds before `--`. A server
+// named like an agent CLI (`mcp add claude-docs ...`) is blocked. It does read
 // the strings of sh -c, su -c, env -S, eval and trap, and two forms of text
 // that is run without being a command-line word:
 //   - the text earlier stages of a pipeline print (a command's arguments, `\n`
@@ -52,14 +65,29 @@ import (
 // `{ echo claude; } | sh`); a file run inside an sh -c or eval string, or by a
 // wrapper the scanner does not follow, that an outer command wrote.
 func isClaudeCommand(cmd string) bool {
-	if newShellScan(cmd, 0).blocked() {
+	p := newShellScan(cmd, 0)
+	if p.blocked() {
 		return true
+	}
+	// An alias can turn an allowed word into an agent turn, so a line that
+	// defines one (named in the text, or found by the scan) gets no allowed form.
+	aliased := aliasRe.MatchString(cmd) || p.st.aliases
+	if aliased {
+		strict := newShellScan(cmd, 0)
+		strict.st.strict = true
+		if strict.blocked() {
+			return true
+		}
 	}
 	// The scanner's reading is trusted only inside the plain grammar of
 	// shellgrammar.go. Outside it, whatever the plain text match blocks stays
 	// blocked, even where the scanner would call it data.
-	return !plainShell(cmd, true) && agentTextBlocks(cmd)
+	return !plainShell(cmd, true) && agentTextBlocks(cmd, aliased)
 }
+
+// aliasRe finds a line that mentions defining an alias or turning alias
+// expansion on. The scan finds the spellings it decodes (al""ias, builtin alias).
+var aliasRe = regexp.MustCompile(`\balias\b|expand_aliases`)
 
 // agentCLI is the allowlist for one agent CLI: the word right after its name
 // that cannot start an agent turn (plugin and settings management, version
@@ -150,6 +178,10 @@ var wrapperArgOpts = map[string]map[string]bool{
 	"nohup":      {},
 	"builtin":    {},
 	"command":    {},
+	"noglob":     {}, // zsh precommand modifiers
+	"nocorrect":  {},
+	"-":          {},
+	"repeat":     {},
 	"setsid":     {},
 	"time":       {"-f": true, "-o": true, "--format": true, "--output": true},
 	"nice":       {"-n": true, "--adjustment": true},
@@ -178,13 +210,20 @@ var wrapperArgOpts = map[string]map[string]bool{
 
 // wrapperPositionals counts the plain arguments a wrapper takes before the
 // command (timeout DURATION command).
-var wrapperPositionals = map[string]int{"timeout": 1}
+var wrapperPositionals = map[string]int{"timeout": 1, "repeat": 1}
+
+// scanState is shared by a scan and the scans of the code strings it reads.
+type scanState struct {
+	aliases bool // a command defined an alias or turned alias expansion on
+	strict  bool // judge every agent CLI as an agent start (aliases may change it)
+}
 
 type shellScan struct {
 	s         string
 	pos       int
 	depth     int
 	shellSeen bool // a shell interpreter ran in command position
+	st        *scanState
 
 	// pipe holds the text the earlier stages of the pipeline being read print
 	// (stageText); stage is the text of the command just judged.
@@ -202,7 +241,12 @@ type shellScan struct {
 }
 
 func newShellScan(s string, depth int) *shellScan {
-	return &shellScan{s: s, depth: depth}
+	return &shellScan{s: s, depth: depth, st: &scanState{}}
+}
+
+// child scans a code string this scan reads (sh -c, eval, a heredoc body).
+func (p *shellScan) child(s string) *shellScan {
+	return &shellScan{s: s, depth: p.depth + 1, st: p.st}
 }
 
 func (p *shellScan) blocked() bool {
@@ -327,15 +371,15 @@ func (p *shellScan) list(sub bool) bool {
 			for _, h := range heredocs {
 				body := p.heredocBody(h)
 				p.record(h.out, body)
-				if p.ranAny(h.out) && newShellScan(body, p.depth+1).blocked() {
+				if p.ranAny(h.out) && p.child(body).blocked() {
 					return true
 				}
-				if p.shellSeen && newShellScan(body, p.depth+1).blocked() {
+				if p.shellSeen && p.child(body).blocked() {
 					return true
 				}
 				// An unquoted delimiter lets the shell expand $( ) and
 				// backticks in the body, whatever reads the heredoc.
-				if !h.quoted && newShellScan(body, p.depth+1).heredocSubst() {
+				if !h.quoted && p.child(body).heredocSubst() {
 					return true
 				}
 			}
@@ -600,7 +644,7 @@ func (p *shellScan) backtick() bool {
 		b.WriteByte(c)
 		p.pos++
 	}
-	return newShellScan(b.String(), p.depth+1).blocked()
+	return p.child(b.String()).blocked()
 }
 
 // ansiC decodes a $'...' string (opening $' consumed): \xHH, octal and the
@@ -836,7 +880,7 @@ func (p *shellScan) checkWords(raw []string) (hit bool) {
 		return false
 	}
 	for _, h := range here {
-		if newShellScan(h, p.depth+1).blocked() {
+		if p.child(h).blocked() {
 			return true
 		}
 	}
@@ -912,7 +956,7 @@ func (p *shellScan) runsWritten(file string) bool {
 	file = path.Clean(file)
 	p.ran = append(p.ran, file)
 	for _, text := range p.written[file] {
-		if newShellScan(text, p.depth+1).blocked() {
+		if p.child(text).blocked() {
 			return true
 		}
 	}
@@ -952,6 +996,7 @@ func teeFiles(words []string) []string {
 }
 
 func (p *shellScan) checkCommand(words []string) bool {
+	xargs := false
 	for i := 0; i < len(words); {
 		w := words[i]
 		if w == "coproc" {
@@ -979,19 +1024,27 @@ func (p *shellScan) checkCommand(words []string) bool {
 		}
 		base := path.Base(w)
 		if cli, ok := agentCLIs[base]; ok {
-			return cli.startsAgent(words[i+1:])
+			args := words[i+1:]
+			return p.st.strict || cli.startsAgent(args) || registersAgent(args, xargs, p.depth)
+		}
+		if base == "alias" || base == "shopt" && slices.Contains(words[i+1:], "expand_aliases") {
+			p.st.aliases = true
+			if base == "alias" && slices.ContainsFunc(words[i+1:], namesAgent) {
+				return true // an alias that runs an agent CLI
+			}
 		}
 		// ./script runs a file this line wrote.
 		if strings.Contains(w, "/") && p.runsWritten(w) {
 			return true
 		}
 		if opts, ok := wrapperArgOpts[base]; ok {
+			xargs = xargs || base == "xargs"
 			if base == "command" && hasLookupFlag(words[i+1:]) {
 				return false // command -v/-V only looks the name up
 			}
 			if base == "env" {
 				if script, ok := envSplitString(words[i+1:]); ok {
-					return newShellScan(script, p.depth+1).blocked()
+					return p.child(script).blocked()
 				}
 			}
 			i = skipWrapperOptions(words, i+1, opts, base == "env")
@@ -1014,7 +1067,7 @@ func (p *shellScan) checkCommand(words []string) bool {
 			// A shell reading stdin runs what the earlier stages print.
 			if shellReadsStdin(words[i+1:]) {
 				for _, text := range p.pipe {
-					if text != "" && newShellScan(text, p.depth+1).blocked() {
+					if text != "" && p.child(text).blocked() {
 						return true
 					}
 				}
@@ -1023,7 +1076,7 @@ func (p *shellScan) checkCommand(words []string) bool {
 		}
 		if base == "eval" {
 			p.shellSeen = true
-			return newShellScan(strings.Join(words[i+1:], " "), p.depth+1).blocked()
+			return p.child(strings.Join(words[i+1:], " ")).blocked()
 		}
 		if base == "source" || base == "." {
 			for _, a := range words[i+1:] {
@@ -1082,14 +1135,14 @@ func (p *shellScan) checkTrap(args []string) bool {
 		switch {
 		case a == "--":
 			if i+1 < len(args) {
-				return newShellScan(args[i+1], p.depth+1).blocked()
+				return p.child(args[i+1]).blocked()
 			}
 			return false
 		case a == "-l" || a == "-p" || a == "-lp" || a == "-pl":
 			return false
 		case len(a) > 1 && a[0] == '-':
 		default:
-			return newShellScan(a, p.depth+1).blocked()
+			return p.child(a).blocked()
 		}
 	}
 	return false
@@ -1119,9 +1172,9 @@ func (p *shellScan) checkSuCommand(args []string) bool {
 	for i, a := range args {
 		switch {
 		case (a == "-c" || a == "--command") && i+1 < len(args):
-			return newShellScan(args[i+1], p.depth+1).blocked()
+			return p.child(args[i+1]).blocked()
 		case strings.HasPrefix(a, "--command="):
-			return newShellScan(strings.TrimPrefix(a, "--command="), p.depth+1).blocked()
+			return p.child(strings.TrimPrefix(a, "--command=")).blocked()
 		}
 	}
 	return false
@@ -1173,7 +1226,7 @@ func (p *shellScan) checkShellArgs(args []string) bool {
 		switch {
 		case a == "--":
 			if cflag && i+1 < len(args) {
-				return newShellScan(args[i+1], p.depth+1).blocked()
+				return p.child(args[i+1]).blocked()
 			}
 			return i+1 < len(args) && p.runsWritten(args[i+1])
 		case a == "-o" || a == "+o" || a == "-O" || a == "+O" || a == "--rcfile" || a == "--init-file":
@@ -1185,7 +1238,7 @@ func (p *shellScan) checkShellArgs(args []string) bool {
 			}
 		default:
 			if cflag {
-				return newShellScan(a, p.depth+1).blocked()
+				return p.child(a).blocked()
 			}
 			return p.runsWritten(a)
 		}
@@ -1212,13 +1265,13 @@ func isHex(c byte) bool {
 // agentTextRe is the text match the guard used before the scanner, for every
 // agent CLI: the name in command position (after a separator, a $( ), a
 // backtick, a start of line, assignments and exec/nohup/sudo/env wrappers).
-var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|(){}` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
+var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|(){}` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env|noglob|nocorrect|command|builtin|repeat\s+\S+)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
 
 // agentTextBlocks reports whether the text match finds an agent CLI that can
 // start a turn: its name in command position unless the words right after it
 // are one of the allowed plugin, mcp, version or help forms. Nothing of the
 // line is read as shell, so quoted text that looks like a command counts.
-func agentTextBlocks(cmd string) bool {
+func agentTextBlocks(cmd string, aliased bool) bool {
 	for _, m := range agentTextRe.FindAllStringSubmatchIndex(cmd, -1) {
 		var args []string
 		if term := cmd[m[4]:m[5]]; term == " " || term == "\t" {
@@ -1228,7 +1281,7 @@ func agentTextBlocks(cmd string) bool {
 			}
 			args = strings.Fields(rest)
 		}
-		if agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) {
+		if aliased || agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) || registersAgent(args, false, 0) {
 			return true
 		}
 	}
@@ -1238,4 +1291,91 @@ func agentTextBlocks(cmd string) bool {
 // isWordEnd reports whether c ends a shell word.
 func isWordEnd(c byte) bool {
 	return strings.IndexByte(" \t\n;&|()<>", c) >= 0
+}
+
+// agentNameRe finds an agent CLI's name as a word of a string: the name next to
+// no letter or digit, in any letter case (macOS file systems ignore case).
+var agentNameRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(?:claude|codex|agy|cursor-agent|muse|grok)(?:[^a-z0-9]|$)`)
+
+// namesAgent reports whether a word names an agent CLI. A URL is data.
+func namesAgent(w string) bool {
+	if strings.HasPrefix(w, "http://") || strings.HasPrefix(w, "https://") {
+		return false
+	}
+	return agentNameRe.MatchString(w)
+}
+
+// registersAgent reports whether args (the words after a CLI's name) are an
+// `mcp add` or `mcp add-json` that registers an agent CLI as an MCP server.
+// The registration persists, and `mcp list` and every later session spawn the
+// registered command, so it starts an agent whenever the command does. It
+// fails closed: any word that names an agent CLI, a command line that judges as
+// one, JSON that cannot be read, a command an expansion builds, or a registration
+// an xargs may append to is a hit.
+func registersAgent(args []string, xargs bool, depth int) bool {
+	if len(args) < 2 || args[0] != "mcp" || args[1] != "add" && args[1] != "add-json" {
+		return false
+	}
+	rest := args[2:]
+	if xargs {
+		return true
+	}
+	if slices.ContainsFunc(rest, namesAgent) {
+		return true
+	}
+	scan := newShellScan("", depth+1)
+	if args[1] == "add" {
+		if i := slices.Index(rest, "--"); i >= 0 && slices.ContainsFunc(rest[i+1:], func(w string) bool { return strings.Contains(w, shellMarker) }) {
+			return true
+		}
+		for i := range rest {
+			if scan.checkCommand(rest[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	i := slices.IndexFunc(rest, func(w string) bool { return strings.HasPrefix(strings.TrimSpace(w), "{") })
+	if i < 0 {
+		return true
+	}
+	var v any
+	if json.Unmarshal([]byte(rest[i]), &v) != nil {
+		return true
+	}
+	return jsonRegistersAgent(v, scan)
+}
+
+// jsonRegistersAgent walks a decoded server config: any string that names an
+// agent CLI, and any command with its args that judges as one, is a hit.
+func jsonRegistersAgent(v any, scan *shellScan) bool {
+	switch v := v.(type) {
+	case string:
+		return namesAgent(v)
+	case []any:
+		for _, e := range v {
+			if jsonRegistersAgent(e, scan) {
+				return true
+			}
+		}
+	case map[string]any:
+		if cmd, ok := v["command"].(string); ok {
+			words := []string{cmd}
+			if list, ok := v["args"].([]any); ok {
+				for _, a := range list {
+					s, _ := a.(string)
+					words = append(words, s)
+				}
+			}
+			if scan.checkCommand(words) {
+				return true
+			}
+		}
+		for k, e := range v {
+			if namesAgent(k) || jsonRegistersAgent(e, scan) {
+				return true
+			}
+		}
+	}
+	return false
 }

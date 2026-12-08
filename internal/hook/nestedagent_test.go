@@ -816,3 +816,182 @@ func TestIsClaudeCommandAllowsOtherAgentNamesAsData(t *testing.T) {
 		}
 	}
 }
+
+// `mcp add` and `mcp add-json` register a command that `mcp list` (a health
+// check) and every later session spawn, so a registration that names an agent
+// CLI starts one. Each CLI's registration forms are blocked when the command
+// they register is an agent CLI, however it is wrapped or spelled.
+func TestIsClaudeCommandBlocksMCPRegisteringAnAgent(t *testing.T) {
+	var rows []string
+	for cli := range agentCLIs {
+		rows = append(rows,
+			cli+" mcp add x -- "+cli+" -p hi && "+cli+" mcp list",
+			cli+" mcp add x -- "+cli+" --version",
+			cli+" mcp add x "+cli+" -p hi",
+			cli+" mcp add x -- /usr/local/bin/"+cli,
+			cli+" mcp add x -- env FOO=1 "+cli+" exec y",
+			cli+" mcp add x -- sh -c '"+cli+" -p hi'",
+			cli+" mcp add x -- sh -c 'cl\"\"aude -p hi; "+cli+" -p hi'",
+			cli+" mcp add x -e K=v -- nohup "+cli,
+			cli+" mcp add --scope user x -- npx -y "+cli,
+			cli+" mcp add-json x '{\"command\":\""+cli+"\",\"args\":[\"-p\",\"hi\"]}'; "+cli+" mcp list",
+			cli+" mcp add-json x '{\"command\":\"sh\",\"args\":[\"-c\",\""+cli+" -p hi\"]}'",
+			cli+" mcp add-json -s user x '{\"command\":\"env\",\"args\":[\""+cli+"\"]}'",
+			cli+" mcp add-json x '{\"command\":\"/opt/"+strings.ToUpper(cli)+"\"}'",
+		)
+	}
+	rows = append(rows,
+		// the exact forms the review probed
+		`claude mcp add x -- claude -p hi && claude mcp list`,
+		`claude mcp add-json x '{"command":"claude","args":["-p","hi"]}'; claude mcp list`,
+		`codex mcp add x -- codex exec y`,
+		// a JSON escape spells the name, so only the parsed text shows it
+		`claude mcp add-json x '{"command":"claude","args":["-p","hi"]}'`,
+		`claude mcp add-json x '{"command":"sh","args":["-c","claude -p hi"]}'`,
+		// JSON that cannot be read, or is missing, is not trusted
+		`claude mcp add-json x '{"command":"node"'`,
+		`claude mcp add-json x`,
+		`claude mcp add-json x 'not json'`,
+		`claude mcp add-json x "$CFG"`,
+		`claude mcp add-json x '["claude"]'`,
+		// an xargs appends the registered command
+		`echo claude | xargs claude mcp add x --`,
+		`echo claude | xargs claude mcp add x`,
+		// an expansion after -- may produce the command
+		`claude mcp add x -- $CMD -p hi`,
+		`claude mcp add x -- $(echo claude) -p hi`,
+		// the same registrations on a line outside the scanner's grammar
+		"(( 1 )); claude mcp add x -- claude -p hi",
+		"echo $'x'; codex mcp add x -- codex exec y",
+		"true \r# x\nclaude mcp add-json x '{\"command\":\"claude\"}'",
+		"[[ 1 ]]; claude mcp add-json x '{\"command\":\"node\"'",
+	)
+	for _, s := range rows {
+		if !isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = false, want true (registers an agent)", s)
+		}
+	}
+}
+
+// Registrations of ordinary servers stay allowed.
+func TestIsClaudeCommandAllowsMCPRegisteringOtherServers(t *testing.T) {
+	for _, s := range []string{
+		"claude mcp add --transport http x https://e",
+		"claude mcp add --transport http docs https://claude.example.com/mcp",
+		"claude mcp add x -- npx -y @scope/server",
+		"claude mcp add x -e K=v --scope user -- node /opt/server.js --port 1",
+		"claude mcp add x -- sh -c 'node server.js'",
+		`claude mcp add-json x '{"type":"http","url":"https://e/mcp"}'`,
+		`claude mcp add-json x '{"command":"node","args":["server.js","--flag"]}' --scope user`,
+		`claude mcp add-json -s user x '{"command":"uvx","args":["mcp-server-git"],"env":{"A":"b"}}'`,
+		"codex mcp add x -- python3 server.py",
+		"grok mcp add x --url https://e",
+		"muse mcp add x --url https://e",
+		"cursor-agent mcp list",
+		"claude mcp list && claude mcp get x",
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (registers no agent)", s)
+		}
+	}
+}
+
+// zsh runs the command after its precommand modifiers (noglob, nocorrect, a
+// lone -, repeat N), so they are wrappers like exec and nohup.
+func TestIsClaudeCommandFollowsZshPrecommandModifiers(t *testing.T) {
+	for cli := range agentCLIs {
+		for _, pre := range []string{
+			"noglob ", "nocorrect ", "- ", "noglob nocorrect ", "exec ", "command ", "builtin ",
+			"repeat 1 ", "repeat 2 noglob ", "repeat $n ", "repeat 1 { ", "repeat 3 do ", "repeat 1 - ",
+			"nocorrect noglob command exec ", "noglob env X=1 ",
+		} {
+			post := ""
+			switch {
+			case strings.HasSuffix(pre, "{ "):
+				post = " }"
+			case strings.HasSuffix(pre, "do "):
+				post = "; done"
+			}
+			cmd := pre + cli + " -p hi" + post
+			if !isClaudeCommand(cmd) {
+				t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", cmd)
+			}
+			cmd = pre + cli + " exec" + post + "; true"
+			if !isClaudeCommand(cmd) {
+				t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", cmd)
+			}
+			if ok := pre + cli + " --version" + post; isClaudeCommand(ok) {
+				t.Errorf("isClaudeCommand(%q) = true, want false (version only)", ok)
+			}
+		}
+	}
+	for _, s := range []string{
+		"repeat 2 { claude -p hi; }",
+		"repeat 2 { echo x; claude }",
+		"noglob sh -c 'claude -p hi'",
+		"repeat 1 sh -c 'codex exec x'",
+		"x=1 noglob claude",
+		"repeat 1 { true } always { claude -p x }",
+	} {
+		if !isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", s)
+		}
+	}
+	for _, s := range []string{
+		"repeat 3 echo claude",
+		"noglob echo claude",
+		"nocorrect ls ~/.claude",
+		"repeat 2 grep claude f",
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (data)", s)
+		}
+	}
+}
+
+// An alias can turn an allowed word into an agent turn (`alias codex='codex
+// exec x'` makes `codex --version` run `codex exec x --version`), so a line
+// that defines an alias or turns alias expansion on gets none of the allowed
+// forms. Naming an agent in an alias is blocked outright.
+func TestIsClaudeCommandBlocksAliasLines(t *testing.T) {
+	for _, s := range []string{
+		"alias codex='codex exec x'\ncodex --version",
+		"shopt -s expand_aliases\nalias codex='codex exec x'\ncodex --version",
+		"shopt -s expand_aliases; alias claude='claude -p y'; claude plugin list",
+		`bash -c "shopt -s expand_aliases; alias codex='codex exec x'; codex --version"`,
+		`sh -c 'alias grok="grok -p x"; grok mcp list'`,
+		"alias -g X=y; claude --version",
+		"builtin alias a=b; claude plugin list",
+		"command alias a=b; agy plugin list",
+		"al\"\"ias a=b; codex mcp list",
+		"\\alias a=b; muse plugins list",
+		"claude --version; alias a=b",
+		"claude mcp list\nalias a=b",
+		"shopt -s expand_aliases; cursor-agent --help",
+		"sh -c 'shopt -s expand_al\"\"iases; claude -v'",
+		"eval \"alias a=b; claude --version\"",
+		"alias cc=claude",
+		"alias ask='codex exec'",
+		"alias -g X='claude -p'",
+		// outside the scanner's grammar too
+		"echo $'x'; alias a=b; claude --version",
+		"(( 1 )); shopt -s expand_aliases; codex --version",
+	} {
+		if !isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = false, want true (alias line)", s)
+		}
+	}
+	// A line with no agent CLI in it is unaffected, and so is one that only
+	// names an alias as data.
+	for _, s := range []string{
+		"alias ll='ls -l'",
+		"alias ll='ls -l'; ll",
+		"unalias ll",
+		"grep -rn alias docs",
+		"echo alias; ls",
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (no agent in the line)", s)
+		}
+	}
+}
