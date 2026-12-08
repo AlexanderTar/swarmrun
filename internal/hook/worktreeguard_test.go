@@ -258,6 +258,15 @@ var worktreeStaysBlocked = []string{
 	"export PATH=/tmp/p:$PATH; grep git worktree remove " + tWT,
 	"hash -p /tmp/g grep; grep git worktree remove " + tWT,
 	"enable -f /tmp/g.so grep; grep git worktree remove " + tWT,
+	// A ) inside a # comment must not end the substitution for the scanner:
+	// the shell reads the heredoc marker in the comment and runs line 2.
+	"echo $(true # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
+	"cat $(true # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
+	"echo <(true # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
+	"echo $(true; # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
+	// A case pattern's ) also closes a substitution early for a scanner
+	// that does not know case.
+	"echo $(case x in x) git worktree remove " + tWT + " ;; esac)",
 }
 
 func TestBlocksWorktreeMutationKeepsWhatTheTextMatchBlocked(t *testing.T) {

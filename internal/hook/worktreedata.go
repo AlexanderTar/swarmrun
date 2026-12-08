@@ -354,11 +354,24 @@ func (d *dataScan) skipSubst(p int) (int, bool) {
 				_, p = hereBody(d.s, p, h)
 			}
 			pending = nil
+		case c == '#' && atWordStart(d.s, p):
+			// The scanner does not read comments, so a ) or heredoc marker in
+			// one would desync it from the shell. Unreadable stays blocked.
+			return 0, false
+		case c == 'c' && atWordStart(d.s, p) && strings.HasPrefix(d.s[p:], "case") && (p+4 == len(d.s) || isWordEnd(d.s[p+4])):
+			// A case pattern's ) would close the substitution early.
+			return 0, false
 		default:
 			p++
 		}
 	}
 	return 0, false
+}
+
+// atWordStart reports whether p begins a shell word: at the start of the input,
+// or after blanks, a newline, or one of ; & | ( ).
+func atWordStart(s string, p int) bool {
+	return p == 0 || strings.IndexByte(" \t\n;&|()", s[p-1]) >= 0
 }
 
 // hereDelim reads the delimiter after <<, quotes removed.
