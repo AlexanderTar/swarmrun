@@ -344,6 +344,14 @@ func (c *Claude) Launch(s Spec) (Launch, error) {
 	return Launch{Argv: append(argv, "--", s.Kickoff), Env: claudeEnv()}, nil
 }
 
+// HasConversation reports whether Claude saved a transcript for the id.
+// Claude writes none for a session cut off before its first turn, and
+// `claude --resume` on such an id exits with "No conversation found".
+func (c *Claude) HasConversation(cwd, providerSessionID string) bool {
+	_, err := os.Stat(ClaudeTranscriptPath(c.d.UserHome, cwd, providerSessionID))
+	return err == nil
+}
+
 func (c *Claude) Resume(s Spec) (Launch, error) {
 	if err := trustClaudeWorkspace(c.d.UserHome, s.Cwd); err != nil {
 		c.d.Log("claude: pre-trust %s: %v", s.Cwd, err)

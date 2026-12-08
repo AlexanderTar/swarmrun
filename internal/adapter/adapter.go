@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
@@ -150,6 +151,11 @@ type Adapter interface {
 	SuperpowersInstalled() bool
 	Launch(s Spec) (Launch, error)
 	Resume(s Spec) (Launch, error)
+	// HasConversation reports whether the provider kept a conversation for
+	// the id that Resume could reattach to. A session cut off before its
+	// first turn has an id but no conversation; resuming it must start
+	// fresh. Kinds that cannot tell return true.
+	HasConversation(cwd, providerSessionID string) bool
 	ProcessNames() []*regexp.Regexp
 	IdlePrompt() *regexp.Regexp
 	Busy() *regexp.Regexp
@@ -274,6 +280,8 @@ func idle(a Adapter, capture string) bool {
 
 func (b base) ForgetFolder(context.Context, string) error { return nil }
 
+func (b base) HasConversation(string, string) bool { return true }
+
 // errNotImplemented is what Models returns from every real adapter: P1's
 // internal/catalog already owns model fetching, and duplicating it here would be
 // two implementations of one thing. Models stays on the interface because the
@@ -343,4 +351,33 @@ func (d Deps) writeLaunchFile(sessionID, name string, body []byte) (string, erro
 	}
 	p := filepath.Join(dir, name)
 	return p, os.WriteFile(p, body, 0o600)
+}
+
+var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+// EncodeCwd turns a workspace path into the directory-name encoding an
+// agent's own transcript store uses: every "/" becomes "-" (claude's caller
+// then maps every other non-alphanumeric char to "-" too). trimLeading
+// drops the resulting leading dash (cursor's convention); claude keeps it.
+// The path is resolved through EvalSymlinks first ("realpath"); a cwd that
+// no longer exists (or never did, e.g. in a test) falls back to the path as
+// given rather than erroring the whole lookup.
+func EncodeCwd(cwd string, trimLeading bool) string {
+	real, err := filepath.EvalSymlinks(cwd)
+	if err != nil {
+		real = cwd
+	}
+	enc := strings.ReplaceAll(real, "/", "-")
+	if trimLeading {
+		enc = strings.TrimPrefix(enc, "-")
+	}
+	return enc
+}
+
+// ClaudeTranscriptPath is where Claude Code keeps the conversation of
+// providerSessionID for a session started in cwd. Claude maps every
+// non-alphanumeric char of the cwd to "-", not just "/".
+func ClaudeTranscriptPath(userHome, cwd, providerSessionID string) string {
+	enc := nonAlnum.ReplaceAllString(EncodeCwd(cwd, false), "-")
+	return filepath.Join(userHome, ".claude", "projects", enc, providerSessionID+".jsonl")
 }

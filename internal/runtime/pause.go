@@ -1006,7 +1006,11 @@ func (s *Store) Resume(ctx context.Context, name, sessionID, requestID string) (
 		}
 		return a, nil
 	}
-	resume := ses.ProviderSessionID != ""
+	// Only reattach a conversation the provider kept: a session cut off
+	// before its first turn has an id but no transcript, and `--resume` on
+	// it exits with "No conversation found".
+	ad, adOK := s.Adapters[a.Kind]
+	resume := ses.ProviderSessionID != "" && (!adOK || ad.HasConversation(ses.Cwd, ses.ProviderSessionID))
 	// A provider resume reattaches (ResumeKickoff); a fresh launch after a
 	// pause is a successor generation (SuccessorKickoff in resume mode plus
 	// the durable-state-wins addition).
