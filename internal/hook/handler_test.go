@@ -666,57 +666,20 @@ func TestWorkflowToolAllowedOutsideSwarm(t *testing.T) {
 	}
 }
 
-func TestPreToolUseBlocksNestedClaudeShellCommand(t *testing.T) {
+// An agent CLI run from a shell is no longer blocked by the hook: the swarm
+// skills tell agents not to start agents that way, and the user can ask for it.
+func TestPreToolUseAllowsAgentCLIShellCommands(t *testing.T) {
 	h, ses := seed(t, 0, runtime.Running)
 	ctx := context.Background()
 
-	wantReason := "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work."
-
-	blockedCmds := []string{
-		`claude -p "do something"`,
-		`claude`,
-		"claude\n",
-		`claude --fork`,
+	for _, cmd := range []string{
+		`claude -p hi`,
+		`codex exec x`,
+		`claude plugin install y`,
+		`claude mcp add --transport http x https://e`,
 		`echo hello && claude -p "nested"`,
-		`foo; claude`,
-		`cat file | claude`,
-		`$(claude -p "subshell")`,
-	}
-
-	for _, cmd := range blockedCmds {
-		t.Run("block_"+cmd, func(t *testing.T) {
-			input, _ := json.Marshal(map[string]any{
-				"session_id": "p1",
-				"tool_name":  "Bash",
-				"tool_input": map[string]string{"command": cmd},
-			})
-			out, err := h.Handle(ctx, runtime.Claude, "PreToolUse", ses, input)
-			if err != nil {
-				t.Fatalf("%q: %v", cmd, err)
-			}
-			var m map[string]map[string]string
-			if err := json.Unmarshal(out, &m); err != nil {
-				t.Fatalf("%q unmarshal: %v", cmd, err)
-			}
-			if m["hookSpecificOutput"]["permissionDecision"] != "deny" {
-				t.Fatalf("%q: want deny, got %s", cmd, out)
-			}
-			if m["hookSpecificOutput"]["permissionDecisionReason"] != wantReason {
-				t.Fatalf("%q: reason = %q, want %q", cmd, m["hookSpecificOutput"]["permissionDecisionReason"], wantReason)
-			}
-		})
-	}
-
-	allowedCmds := []string{
-		`echo claude`,
-		`echo "claude"`,
-		`cat claude.txt`,
-		`git commit -m "update claude docs"`,
-		`echo claude_something`,
-	}
-
-	for _, cmd := range allowedCmds {
-		t.Run("allow_"+cmd, func(t *testing.T) {
+	} {
+		t.Run(cmd, func(t *testing.T) {
 			input, _ := json.Marshal(map[string]any{
 				"session_id": "p1",
 				"tool_name":  "Bash",
@@ -753,49 +716,6 @@ func TestSessionStartBlocksForkSource(t *testing.T) {
 	}
 	if m["hookSpecificOutput"]["permissionDecisionReason"] != wantReason {
 		t.Fatalf("reason = %q, want %q", m["hookSpecificOutput"]["permissionDecisionReason"], wantReason)
-	}
-}
-
-func TestIsClaudeCommand(t *testing.T) {
-	positives := []string{
-		"claude",
-		"claude ",
-		"claude\n",
-		"claude -p 'test'",
-		"claude --fork",
-		"  claude -p test",
-		"VAR=1 claude",
-		"foo && claude",
-		"foo; claude",
-		"foo | claude",
-		"$(claude)",
-		"`claude`",
-		"/usr/local/bin/claude -p foo",
-		"./claude",
-		"sudo claude -p foo",
-		"env claude -p foo",
-	}
-	for _, s := range positives {
-		if !isClaudeCommand(s) {
-			t.Errorf("isClaudeCommand(%q) = false, want true", s)
-		}
-	}
-
-	negatives := []string{
-		"",
-		"echo claude",
-		`echo "claude"`,
-		"echo claude -p",
-		"cat claude.txt",
-		"grep claude file",
-		`git commit -m "update claude"`,
-		"claude_tools",
-		"myclaude",
-	}
-	for _, s := range negatives {
-		if isClaudeCommand(s) {
-			t.Errorf("isClaudeCommand(%q) = true, want false", s)
-		}
 	}
 }
 

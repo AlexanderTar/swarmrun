@@ -743,7 +743,7 @@ func (m *Muse) ParseHook(event string, stdin []byte) (HookInput, error) {
 		}
 	}
 	// Mirrors Claude.ParseHook: a shell tool's tool_input.command, when
-	// present, feeds isClaudeCommand/blocksWorktreeMutation/AttrCheck.
+	// present, feeds blocksWorktreeMutation/AttrCheck.
 	var cmd string
 	if len(raw.ToolInput) > 0 {
 		var inputWithCmd struct {

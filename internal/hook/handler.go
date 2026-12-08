@@ -990,12 +990,6 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 		}
 
 		if in.Command != "" {
-			if isClaudeCommand(in.Command) {
-				return adapter.HookDecision{
-					Block:  true,
-					Reason: "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work.",
-				}, nil
-			}
 			if blocksWorktreeMutation(in.Command, h.WorktreesDir) {
 				reason := worktreeGuardOrchestrator
 				if s.ParentAgentID != "" {

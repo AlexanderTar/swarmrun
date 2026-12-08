@@ -952,7 +952,7 @@ func TestMuseParseHookReadsProbedFixtures(t *testing.T) {
 
 // TestMuseParseHookExtractsCommandFromToolInput mirrors Claude.ParseHook: a
 // tool_input.command string (a shell tool's argument) plumbs into
-// HookInput.Command, which isClaudeCommand/blocksWorktreeMutation/AttrCheck
+// HookInput.Command, which blocksWorktreeMutation/AttrCheck
 // key on. The probed fixtures' own tool (submit_reminder_decision) carries
 // no "command" field, so this locks in the "absent means empty" half too.
 func TestMuseParseHookExtractsCommandFromToolInput(t *testing.T) {

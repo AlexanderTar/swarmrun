@@ -16,6 +16,8 @@ Your brief carries one sub-question of a spike's research split. Before you sear
 ## The research loop
 Start orientation with `graphify query` (rule 9b) rather than a repo-wide grep. Then run the deep-research loop: short, targeted searches; fetch full sources rather than trusting a snippet; prefer primary sources — the actual docs, the actual code, the actual spec — over summaries and secondhand write-ups. When two sources disagree, record the conflict instead of silently picking a winner. Budget roughly 10–15 tool calls. Stop when your question is answered, or when the budget runs dry — a dry budget with an open question becomes a Gap, not a reason to guess.
 
+Probing an agent CLI: `--version`, `--help` and the plugin and MCP management commands (`plugin list`, `mcp list`, `doctor`) of `claude`, `codex`, `agy`, `cursor-agent`, `muse` and `grok` are fine; run them against scratch homes. Never start an agent turn through an agent CLI (see `swarm` rule 5a): use `swarm_spawn` or a workflow, and only run one yourself when the user explicitly asks in their own message. A probe that needs a live turn is a Gap: write the exact command in your notes for the user to run with `! <command>`.
+
 ## Notes format
 Write your notes to `$SWARM_HOME/research/<ROOT-KEY>/<ITEM-KEY>.md` (`<ROOT-KEY>` is the `root:` key in your brief; the brief's Context names the exact directory). The notes gate also accepts `$SWARM_HOME/research/<SPIKE-KEY>/` when your root came from a spike, but never `specs/`. Sections:
 - `### Takeaway` — the answer, stated up front.
