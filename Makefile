@@ -93,6 +93,7 @@ install-daemon: build
 	mkdir -p $(PREFIX)/bin
 	install -m 0755 bin/swarm $(PREFIX)/bin/.swarm.new
 	mv -f $(PREFIX)/bin/.swarm.new $(PREFIX)/bin/swarm
+	$(PREFIX)/bin/swarm install --home $(PREFIX) --source $(CURDIR) --source-only
 
 # Restarts the live daemon from ~/.swarm/bin/swarm after install-daemon swapped the binary:
 # bootout, wait for the unload, bootstrap (bounded retry). Never `launchctl kickstart -k` for a replaced
