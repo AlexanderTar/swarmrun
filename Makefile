@@ -111,13 +111,22 @@ relay-deploy:
 	scripts/relay-bootstrap.sh
 	RAILWAY_API_TOKEN="$$(cat $$HOME/.config/railway-personal/token)" railway up --project "$$(scripts/relay-bootstrap.sh --project-id)" --service relay --environment production --ci
 
-# Builds Swarm.app into /Applications.
+# Builds Swarm.app into /Applications. The swap keeps the old app until the new one is in place: copy
+# to .Swarm.app.new, move the old app to .Swarm.app.old, move the new one in, delete the old. A failed
+# copy or move restores the old app, and a run that died between the two moves is rolled back first.
+# APP_SRC is the built bundle (scripts/install-app-test.sh points it at a fixture).
+APP_SRC ?= apps/menubar/.build/Swarm.app
 install-app: app
 	mkdir -p $(APP_DIR)
 	-osascript -e 'quit app id "dev.swarm.menubar"'
 	@for i in 1 2 3 4 5; do pgrep -x Swarm >/dev/null || break; sleep 1; done; pkill -x Swarm 2>/dev/null; true
-	rm -rf $(APP_DIR)/Swarm.app
-	cp -R apps/menubar/.build/Swarm.app $(APP_DIR)/Swarm.app
+	@set -e; app='$(APP_DIR)/Swarm.app'; new='$(APP_DIR)/.Swarm.app.new'; old='$(APP_DIR)/.Swarm.app.old'; \
+	if [ ! -e "$$app" ] && [ -e "$$old" ]; then mv "$$old" "$$app"; fi; \
+	rm -rf "$$new" "$$old"; \
+	if ! cp -R '$(APP_SRC)' "$$new"; then rm -rf "$$new"; echo "install-app: copying the new Swarm.app failed; the installed app is untouched" >&2; exit 1; fi; \
+	if [ -e "$$app" ] && ! mv "$$app" "$$old"; then rm -rf "$$new"; echo "install-app: could not move the installed app aside; it is untouched" >&2; exit 1; fi; \
+	if ! mv "$$new" "$$app"; then rm -rf "$$new"; if [ -e "$$old" ]; then mv "$$old" "$$app"; fi; echo "install-app: could not move the new Swarm.app into place; the old app is restored" >&2; exit 1; fi; \
+	rm -rf "$$old"
 	open $(APP_DIR)/Swarm.app
 
 app:
