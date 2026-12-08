@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -78,5 +79,54 @@ func TestDecidedSwarmUpdateRequestIsReplacedByANewOneForTheNextSha(t *testing.T)
 	}
 	if open := openSwarmUpdates(t, s); len(open) != 1 || open[0].ID == first {
 		t.Fatalf("open = %+v, want a fresh request for the next sha", open)
+	}
+}
+
+func TestSendingASwarmUpdateBackStopsTheHourlyPassAskingForThatShaButNotTheNextOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, _ := newStore(t)
+	s.RegisterRequestHandler(KindSwarmUpdate, (&handlerCalls{}).handle)
+	id, err := s.EnsureSwarmUpdateRequest(ctx, "aaaaaaa1111", "first change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RequestChanges(ctx, id, "not now", "board"); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.EnsureSwarmUpdateRequest(ctx, "aaaaaaa1111", "first change"); !errors.Is(err, ErrSwarmUpdateDeclined) {
+		t.Fatalf("err = %v, want ErrSwarmUpdateDeclined for the sha the user sent back", err)
+	}
+	if n := len(openSwarmUpdates(t, s)); n != 0 {
+		t.Fatalf("%d open after the next hourly pass for the declined sha, want 0", n)
+	}
+	if _, err := s.EnsureSwarmUpdateRequest(ctx, "bbbbbbb2222", "second change"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(openSwarmUpdates(t, s)); n != 1 {
+		t.Fatalf("%d open for a new sha, want 1", n)
+	}
+}
+
+func TestClosingSwarmUpdateRequestsWithdrawsTheOpenOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, _ := newStore(t)
+	if err := s.CloseSwarmUpdateRequests(ctx); err != nil {
+		t.Fatalf("closing with nothing open: %v", err)
+	}
+	id, err := s.EnsureSwarmUpdateRequest(ctx, "aaaaaaa1111", "first change")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CloseSwarmUpdateRequests(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(openSwarmUpdates(t, s)); n != 0 {
+		t.Fatalf("%d open after closing, want 0", n)
+	}
+	if req, err := s.RequestByID(ctx, id); err != nil || req.State != "withdrawn" {
+		t.Fatalf("request = %+v, %v; want it withdrawn", req, err)
 	}
 }

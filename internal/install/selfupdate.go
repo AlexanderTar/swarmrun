@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,6 +40,10 @@ func ReadSelfUpdateState(home string) SelfUpdateState {
 	return st
 }
 
+// ErrUpdateDeclined is what SelfUpdater.Open returns for a sha the user already sent back: no
+// request, no notice and no WARN, until origin/main moves on.
+var ErrUpdateDeclined = errors.New("update declined")
+
 // SelfUpdater is the hourly check for a newer Swarm on origin/main.
 type SelfUpdater struct {
 	Cfg    Config
@@ -46,6 +51,7 @@ type SelfUpdater struct {
 	Now    func() time.Time
 	Open   func(ctx context.Context, u UpdateInfo) error // keeps one open swarm_update request for u
 	Notify func(ctx context.Context, u UpdateInfo)       // tells the user; called once per origin/main sha
+	Close  func(ctx context.Context) error               // withdraws the open request once nothing is left to update
 	Log    func(format string, args ...any)
 
 	NotifyFailed func(ctx context.Context, run SelfUpdateRun)    // tells the user an approved update failed; nil says nothing
@@ -63,11 +69,18 @@ func (u *SelfUpdater) Pass(ctx context.Context) {
 	dir := u.Cfg.ReadSource().Checkout
 	ready, warn := u.check(ctx, dir)
 	st.Warn = warn
+	if ready == nil && warn == "" && u.Close != nil { // up to date, say after a hand-run pull and make install: nothing to approve
+		if err := u.Close(ctx); err != nil {
+			u.logf("swarm update: stale request not closed: %v", err)
+		}
+	}
 	if ready != nil {
-		if err := u.Open(ctx, *ready); err != nil {
+		switch err := u.Open(ctx, *ready); {
+		case errors.Is(err, ErrUpdateDeclined): // the user sent this sha back: say nothing until origin/main moves on
+		case err != nil:
 			u.logf("swarm update: request not opened: %v", err)
 			st.Warn = "The update request could not be opened: " + err.Error()
-		} else {
+		default:
 			st.Ready = ready
 			if st.Notified != ready.SHA {
 				u.Notify(ctx, *ready)

@@ -952,15 +952,18 @@ func (s *Store) closeRequestTx(ctx context.Context, tx *sql.Tx, reqID string) er
 		WHERE id = ? AND state = 'open'`, db.Millis(s.Now()), reqID); err != nil {
 		return err
 	}
-	key, err := s.itemKey(ctx, tx, req.ItemID)
-	if err != nil {
-		return err
-	}
 	w, err := s.RequestWireTx(ctx, tx, reqID)
 	if err != nil {
 		return err
 	}
 	if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
+		return err
+	}
+	if req.ItemID == "" { // a request with no item (swarm_update) has none to reconcile
+		return nil
+	}
+	key, err := s.itemKey(ctx, tx, req.ItemID)
+	if err != nil {
 		return err
 	}
 	return s.Items.ReconcileTx(ctx, tx, key)

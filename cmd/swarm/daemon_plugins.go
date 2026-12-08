@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -51,8 +52,12 @@ func selfUpdaterFor(cfg install.Config, rt *runtime.Store, nt *notify.Service, l
 	return &install.SelfUpdater{Cfg: cfg, Run: execx.RunFor(120 * time.Second), Now: time.Now, Log: log,
 		Open: func(ctx context.Context, u install.UpdateInfo) (err error) {
 			reqID, err = rt.EnsureSwarmUpdateRequest(ctx, u.SHA, u.Subject)
+			if errors.Is(err, runtime.ErrSwarmUpdateDeclined) {
+				return install.ErrUpdateDeclined
+			}
 			return err
 		},
+		Close: rt.CloseSwarmUpdateRequests,
 		Notify: func(ctx context.Context, u install.UpdateInfo) {
 			if err := nt.Raise(ctx, nil, runtime.NotifyInput{Kind: "swarm.update_ready", RequestID: reqID,
 				Args: map[string]string{"subject": u.Subject}}); err != nil {

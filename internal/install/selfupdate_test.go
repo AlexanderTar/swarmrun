@@ -65,6 +65,7 @@ type updateRig struct {
 	opened   []UpdateInfo
 	notified []UpdateInfo
 	openErr  error
+	closed   int
 }
 
 func newRig(t *testing.T) *updateRig {
@@ -81,7 +82,8 @@ func newRig(t *testing.T) *updateRig {
 func (r *updateRig) newUpdater() *SelfUpdater {
 	return &SelfUpdater{Cfg: r.cfg, Run: execx.Run, Now: time.Now,
 		Open:   func(_ context.Context, u UpdateInfo) error { r.opened = append(r.opened, u); return r.openErr },
-		Notify: func(_ context.Context, u UpdateInfo) { r.notified = append(r.notified, u) }}
+		Notify: func(_ context.Context, u UpdateInfo) { r.notified = append(r.notified, u) },
+		Close:  func(context.Context) error { r.closed++; return nil }}
 }
 
 func (r *updateRig) state() SelfUpdateState { return ReadSelfUpdateState(r.cfg.Home) }
@@ -193,5 +195,56 @@ func TestSelfUpdateFailedRequestIsNotAnnouncedAndIsRetried(t *testing.T) {
 	r.up.Pass(ctx)
 	if len(r.notified) != 1 {
 		t.Fatalf("notified = %d, want 1 once the request opened", len(r.notified))
+	}
+}
+
+func TestSelfUpdateClosesTheRequestOnceTheCheckoutCaughtUpByHand(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.u.push(t, "new main")
+	r.up.Pass(ctx)
+	if len(r.opened) != 1 || r.closed != 0 {
+		t.Fatalf("opened %d, closed %d; want the request open", len(r.opened), r.closed)
+	}
+
+	// The user pulls and installs by hand, as the finish flow does.
+	git(t, r.u.checkout, "pull", "--ff-only")
+	r.up.Pass(ctx)
+	if r.closed != 1 {
+		t.Fatalf("closed %d times, want the stale request closed once", r.closed)
+	}
+	if st := r.state(); st.Ready != nil || st.Warn != "" {
+		t.Fatalf("state = %+v, want nothing ready", st)
+	}
+}
+
+func TestSelfUpdateKeepsTheRequestWhenTheCheckIsInconclusive(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.u.push(t, "new main")
+	r.up.Pass(ctx)
+	if err := os.RemoveAll(r.u.origin); err != nil { // the fetch fails, so nothing is known
+		t.Fatal(err)
+	}
+	r.up.Pass(ctx)
+	if r.closed != 0 {
+		t.Fatalf("closed %d times on a failed fetch, want the request kept", r.closed)
+	}
+}
+
+func TestSelfUpdateSaysNothingAboutAShaTheUserSentBack(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	r.u.push(t, "new main")
+	r.openErr = ErrUpdateDeclined
+	r.up.Pass(ctx)
+	if st := r.state(); len(r.notified) != 0 || st.Ready != nil || st.Warn != "" || st.Notified != "" {
+		t.Fatalf("notified = %+v state = %+v; a declined sha is neither offered nor a warning", r.notified, st)
+	}
+	r.openErr = nil
+	r.u.push(t, "next main")
+	r.up.Pass(ctx)
+	if len(r.notified) != 1 || r.notified[0].Subject != "next main" {
+		t.Fatalf("notified = %+v, want the next sha announced", r.notified)
 	}
 }
