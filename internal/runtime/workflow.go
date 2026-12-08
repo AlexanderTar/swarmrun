@@ -340,10 +340,25 @@ func (s *Store) CheckLiveWorkflowBriefs(ctx context.Context, tx *sql.Tx, it item
 	return s.preflightBriefs(ctx, orch, it, wf)
 }
 
+// researchOnly reports whether every step of spec runs a researcher and none
+// has a commit, tdd or verify gate: such a workflow writes only notes outside
+// the repo and needs no worktree.
+func researchOnly(spec *workflow.Spec) bool {
+	if spec == nil {
+		return false
+	}
+	steps := spec.EffectiveSteps()
+	return len(steps) > 0 && !slices.ContainsFunc(steps, func(st workflow.Step) bool {
+		return st.Run != "researcher" || slices.ContainsFunc(st.Gates, func(g workflow.Gate) bool {
+			return g == workflow.GateCommit || g == workflow.GateTDD || g == workflow.GateVerify
+		})
+	})
+}
+
 // checkWorkflowWorktreeOwnership is the ownership rule a workflow's worktree
 // list must meet, on start and on a resume retry that replaces it: a story
-// needs a tree the caller owns, a task a read-write one. verb opens the
-// refusal ("Start"/"Resume").
+// needs a tree the caller owns, a task a read-write one, except that a
+// research-only task may have none. verb opens the refusal ("Start"/"Resume").
 func (s *Store) checkWorkflowWorktreeOwnership(ctx context.Context, it items.Item, wts []WorkflowWorktree, ownerID, verb string) error {
 	if it.Type == items.Story {
 		ok, err := s.callerOwnsWorktree(ctx, wts, ownerID)
@@ -354,6 +369,9 @@ func (s *Store) checkWorkflowWorktreeOwnership(ctx context.Context, it items.Ite
 			return &items.Error{Code: items.CodeBadRequest, Message: verb + " needs a worktree you own."}
 		}
 		return nil
+	}
+	if len(wts) == 0 && researchOnly(it.Workflow) {
+		return nil // research notes go to $SWARM_HOME/research, not the repo
 	}
 	ok, err := s.callerOwnsRWWorktree(ctx, wts, ownerID)
 	if err != nil {

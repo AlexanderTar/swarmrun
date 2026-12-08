@@ -24,7 +24,7 @@ Gates on run steps are `tdd`, `commit`, `verify`, `artifact:design` and `artifac
 | New screen, flow or component design | `design-reviewed`: designer → ui_reviewer; block the build package on it |
 | Reproducible defect (the debugger diagnoses and reports; the coder fixes with TDD) | `debug`: debugger → coder → reviewer |
 | Rename, config, docs, generated files or vendoring | `mechanical`: mechanical; use explicit review steps for license or provenance checks |
-| Open question or evidence gathering | `research`: researcher |
+| Open question or evidence gathering | `research`: researcher; it writes notes outside the repo, so `swarm_workflow start` needs no worktree for it (every step a researcher, none with a commit, tdd or verify gate), even on a repo with no commits |
 | Security-sensitive change | Own package with `solo: "security"`, `tdd-reviewed` and `max_rounds: 4`; name the security focus in context |
 
 A plan's workflow may be explicit, such as `{"steps":[{"id":"change","run":"mechanical","gates":["commit","verify"]},{"id":"review","review":["reviewer"],"of":"change","loop":{"fix":"change","max_rounds":3,"on_exhausted":"escalate"}}]}`. Use this when a template does not fit. Validate the level and reviewer roles before registration.
