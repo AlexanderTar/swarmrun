@@ -191,3 +191,21 @@ func TestPluginLoopRetriesADeferredKindEveryTickWithoutBackingOff(t *testing.T) 
 		}
 	}
 }
+
+func TestPluginLoopRunsTheAfterPassHookEveryTickEvenWithNothingToUpdate(t *testing.T) {
+	r := newLoopRig(t, 99)
+	r.installd = nil // no agent with plugins: no plugin update is ever due
+	wait := r.u.Wait
+	r.u.Wait = func(ctx context.Context, d time.Duration) bool {
+		if len(r.waits) == 3 { // the fourth wait ends the loop, so a hook that never runs fails instead of hanging
+			return false
+		}
+		return wait(ctx, d)
+	}
+	ticks := 0
+	r.u.AfterPass = func(context.Context) { ticks++ }
+	r.u.Loop(r.ctx)
+	if ticks != 3 || len(r.calls) != 0 {
+		t.Fatalf("AfterPass ran %d times and Update %d times, want 3 and 0", ticks, len(r.calls))
+	}
+}

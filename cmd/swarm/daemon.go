@@ -347,7 +347,7 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	lm.Handler = tn.Handler
 	return &daemon{cfg: cfg, db: d, ev: ev, cat: cat, st: st, rp: rp, idx: idx, api: api,
 		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log),
-		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, cfg.Log)}, nil
+		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, rt, nt, cfg.Log)}, nil
 }
 
 // notifierFor is the desktop notifier's loop, or nil. Only Linux has one (the

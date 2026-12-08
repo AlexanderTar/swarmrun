@@ -35,6 +35,10 @@ type PluginUpdater struct {
 
 	Versions func(context.Context, Kind) map[string]string // installed plugin versions after a pass; nil records none
 
+	// AfterPass runs after every pass of the loop, even when no plugin was due or the lock
+	// stayed held: the Swarm self-update check shares the production hourly pass.
+	AfterPass func(context.Context)
+
 	state PluginUpdateState
 	read  bool
 }
@@ -45,6 +49,9 @@ func (u *PluginUpdater) Loop(ctx context.Context) {
 	d := pluginFirstPass
 	for u.wait(ctx, d) {
 		u.Pass(ctx)
+		if u.AfterPass != nil {
+			u.AfterPass(ctx)
+		}
 		d = pluginInterval + u.jitter()
 	}
 }

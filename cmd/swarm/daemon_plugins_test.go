@@ -4,11 +4,14 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/install"
+	"github.com/AlexanderTar/swarmrun/internal/notify"
 )
 
 func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
@@ -27,7 +30,7 @@ func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
 		"installed service":            {map[string]string{"SWARM_TMUX_SOCKET": "swarm", "SWARM_USAGE": "live"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, t.Logf)
+			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, nil, nil, t.Logf)
 			if (got != nil) != tc.runs {
 				t.Fatalf("loop started = %v, want %v", got != nil, tc.runs)
 			}
@@ -124,5 +127,36 @@ func TestLiveKindCodexOnlyCountsAgentsStillReadingTheSharedPlugins(t *testing.T)
 	}
 	if liveKind(ctx, d, home, install.KindCodex) {
 		t.Fatal("a codex agent on its own plugin snapshot held the update back")
+	}
+}
+
+func TestSelfUpdateOpensTheNeedsYouRequestAndNotifiesAboutIt(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("SWARM_TMUX_SOCKET", "")
+	dm, err := openDaemon(ctx, daemonConfig{UserHome: t.TempDir(), Home: t.TempDir(),
+		ScanRoot: t.TempDir(), Embedder: offlineEmb{}, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dm.db.Close()
+	nt := &notify.Service{DB: dm.db, Events: dm.ev, Now: time.Now, Log: t.Logf}
+	u := selfUpdaterFor(install.Config{Home: t.TempDir()}, dm.rt, nt, t.Logf)
+	info := install.UpdateInfo{SHA: "0123456789abcdef", Subject: "add the updater"}
+
+	if err := u.Open(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Open(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	u.Notify(ctx, info)
+
+	var open int
+	if err := dm.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE kind = 'swarm_update' AND state = 'open' AND item_id IS NULL`).Scan(&open); err != nil || open != 1 {
+		t.Fatalf("open swarm_update requests = %d, %v; want exactly one with no item", open, err)
+	}
+	got, err := nt.List(ctx, false, 10)
+	if err != nil || len(got) != 1 || !strings.Contains(got[0].Body, "add the updater") || got[0].RequestID == "" {
+		t.Fatalf("notifications = %+v, %v; want one that names the change and points at the request", got, err)
 	}
 }

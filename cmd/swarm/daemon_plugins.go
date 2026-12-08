@@ -13,6 +13,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
+	"github.com/AlexanderTar/swarmrun/internal/notify"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
@@ -20,7 +21,7 @@ import (
 // installed daemon runs it: it opts in the way the production tmux socket does,
 // with SWARM_TMUX_SOCKET set by the launchd or systemd unit, so a daemon started
 // by a test, scripts/e2e.sh or `make dev` never updates the machine's plugins.
-func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.DB, log logf) func(context.Context) {
+func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.DB, rt *runtime.Store, nt *notify.Service, log logf) func(context.Context) {
 	if getenv("SWARM_TMUX_SOCKET") == "" {
 		return nil
 	}
@@ -36,9 +37,27 @@ func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.D
 		}
 		u := &install.PluginUpdater{Home: home, Installed: install.InstalledKinds(exec.LookPath),
 			Update: p.Update, Live: func(k install.Kind) bool { return liveKind(ctx, d, home, k) },
-			Versions: p.Versions, Now: time.Now, Log: log}
+			Versions: p.Versions, Now: time.Now, Log: log,
+			AfterPass: selfUpdaterFor(cfg, rt, nt, log).Pass}
 		u.Loop(ctx)
 	}
+}
+
+// selfUpdaterFor is the hourly check for a newer Swarm on origin/main, wired to the Needs-you
+// request and the notification. It runs in the same production-only pass as the plugin updates.
+func selfUpdaterFor(cfg install.Config, rt *runtime.Store, nt *notify.Service, log logf) *install.SelfUpdater {
+	var reqID string
+	return &install.SelfUpdater{Cfg: cfg, Run: execx.RunFor(120 * time.Second), Now: time.Now, Log: log,
+		Open: func(ctx context.Context, u install.UpdateInfo) (err error) {
+			reqID, err = rt.EnsureSwarmUpdateRequest(ctx, u.SHA, u.Subject)
+			return err
+		},
+		Notify: func(ctx context.Context, u install.UpdateInfo) {
+			if err := nt.Raise(ctx, nil, runtime.NotifyInput{Kind: "swarm.update_ready", RequestID: reqID,
+				Args: map[string]string{"subject": u.Subject}}); err != nil {
+				log("swarm update: notification: %v", err)
+			}
+		}}
 }
 
 // liveKind reports whether an agent of kind k has a session that is starting,
