@@ -686,6 +686,9 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 	if err := h.touch(ctx, s0, in); err != nil {
 		return nil, err
 	}
+	if ev != "SessionStart" && h.RT != nil {
+		h.RT.NoteActiveHook(s0.ID)
+	}
 	s, err := h.load(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

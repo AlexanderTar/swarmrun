@@ -91,6 +91,25 @@ func TestSessionStartInjectsTheRichInboxNoticeOnlyWhenTheInboxHasMessages(t *tes
 	}
 }
 
+// The mcp_down wait starts at the first hook after SessionStart (BUG-193), so
+// SessionStart alone must not count and any later hook must.
+func TestFirstHookAfterSessionStartIsRecordedForMCPDown(t *testing.T) {
+	h, ses := seed(t, 0, runtime.Running)
+	ctx := context.Background()
+	if _, err := h.Handle(ctx, runtime.Claude, "SessionStart", ses, []byte(`{"session_id":"p1","source":"startup"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.RT.FirstActiveHook(ses); ok {
+		t.Fatal("SessionStart counted as the first active hook")
+	}
+	if _, err := h.Handle(ctx, runtime.Claude, "UserPromptSubmit", ses, []byte(`{"session_id":"p1","prompt":"hi"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := h.RT.FirstActiveHook(ses); !ok {
+		t.Fatal("UserPromptSubmit did not record the first active hook")
+	}
+}
+
 func titleOf(t *testing.T, out []byte) string {
 	t.Helper()
 	var m struct {

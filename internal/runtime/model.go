@@ -474,6 +474,7 @@ type Store struct {
 	turnMu             sync.Mutex              // serializes setTurn's memory transition with its row write (turn.go), so a concurrent close and open cannot persist out of order
 	wakeSubs           map[string][]chan string
 	mcpSeen            map[string]map[string]bool // session -> JSON-RPC methods its shim has sent to /mcp (mcpdown.go)
+	firstActiveAt      map[string]time.Time       // session -> its first hook other than SessionStart (mcpdown.go)
 	// lastAliveAt is P0-crash-3 (2026-09-19): the last reconcile tick that saw
 	// each live session's pane present and correctly owned (§10.6's resolveDead
 	// doc comment has the incident). Same D57 reasoning as the rest of this
