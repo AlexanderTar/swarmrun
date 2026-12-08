@@ -254,6 +254,12 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 	if _, err := raw.Exec(`ALTER TABLE sessions DROP COLUMN pane_pid`); err != nil {
 		t.Fatal(err)
 	}
+	// 0041_messages_reply_indexes.sql creates its indexes with plain CREATE INDEX.
+	for _, idx := range []string{"messages_reply_to", "messages_correlation"} {
+		if _, err := raw.Exec(`DROP INDEX ` + idx); err != nil {
+			t.Fatal(err)
+		}
+	}
 	raw.Close()
 
 	d, err = db.Open(ctx, path)
