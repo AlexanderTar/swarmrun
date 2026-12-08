@@ -62,7 +62,7 @@ func TestApplyBuildsBeforeInstallingAndRestartsLast(t *testing.T) {
 	idx := func(prefix string) int {
 		return slices.IndexFunc(rig.calls, func(c string) bool { return strings.HasPrefix(c, prefix) })
 	}
-	pull, build, install, register, restart := idx("git pull --ff-only"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes"), idx(cfg.Home+"/bin/swarm restart")
+	pull, build, install, register, restart := idx("git pull --ff-only"), idx("make build app"), idx("make -o build -o app install"), idx(cfg.Home+"/bin/swarm install --yes --no-plugins"), idx(cfg.Home+"/bin/swarm restart")
 	if pull < 0 || !(pull < build && build < install && install < register && register < restart) {
 		t.Fatalf("commands = %q; want pull, build, install, register, restart in that order", rig.calls)
 	}

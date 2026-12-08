@@ -127,7 +127,7 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 		{"pull", src.Checkout, []string{"git", "pull", "--ff-only"}},
 		{"build", src.Checkout, build},
 		{"install", src.Checkout, install},
-		{"register", "", []string{bin, "install", "--yes", "--home", a.Cfg.Home}},
+		{"register", "", []string{bin, "install", "--yes", "--no-plugins", "--home", a.Cfg.Home}}, // plugins under running agents are the hourly updater's
 		// swarm restart is bootout, wait for the unload, bootstrap: never launchctl kickstart -k
 		// for a replaced binary (launchd kills it with OS_REASON_CODESIGNING).
 		{"restart", "", []string{bin, "restart", "--home", a.Cfg.Home}},

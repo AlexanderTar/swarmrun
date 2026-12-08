@@ -987,6 +987,24 @@ func TestInstallPluginsOnlySkipsTheLaunchAgent(t *testing.T) {
 	}
 }
 
+// --no-plugins is what the self-update's register step passes: it reaches the agents step.
+func TestInstallNoPluginsFlagReachesTheAgentsStep(t *testing.T) {
+	savedAgents, savedInstall := installAgents, installLaunchd
+	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedInstall })
+	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error { return nil }
+	var noPlugins bool
+	installAgents = func(ctx context.Context, o install.AgentsOpts) error {
+		noPlugins = o.NoPlugins
+		return nil
+	}
+	if code := run([]string{"install", "--yes", "--no-plugins", "--home", t.TempDir()}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	if !noPlugins {
+		t.Error("NoPlugins was not set")
+	}
+}
+
 // The four modes are mutually exclusive, and each one calls its own runner method.
 func TestMigrateFlagsAreExclusiveAndDispatch(t *testing.T) {
 	pinGOOS(t, "darwin")

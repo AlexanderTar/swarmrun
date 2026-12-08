@@ -227,6 +227,7 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 	dry := fs.Bool("dry-run", false, "print what would change")
 	plugins := fs.Bool("plugins", false, "only install or update the superpowers plugins and graphify")
 	yes := fs.Bool("yes", false, "answer the Swarm 1.x removal prompt with yes")
+	noPlugins := fs.Bool("no-plugins", false, "leave the superpowers plugins as they are (what the self-update runs; the hourly updater owns them)")
 	live := fs.Bool("live", false, liveUsage)
 	source := fs.String("source", "", "the Swarm source checkout the self-update pulls and builds; recorded with the PATH this runs with")
 	sourceOnly := fs.Bool("source-only", false, "with --source, record it and stop (what make install runs)")
@@ -251,6 +252,7 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	o := agentsOpts(cfg, *yes, *plugins, os.Stdin, stdout)
+	o.NoPlugins = *noPlugins
 	o.ClaudeSessions = daemonClaudeSessions(*home, *base)
 	if *plugins {
 		if err := installAgents(context.Background(), o); err != nil {
