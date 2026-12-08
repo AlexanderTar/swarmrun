@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
@@ -358,5 +359,37 @@ func TestInstalledKindsUsesTheInjectedLookPath(t *testing.T) {
 	})(context.Background())
 	if len(kinds) != 3 || kinds[0] != install.KindCodex || kinds[1] != install.KindCursor || kinds[2] != install.KindMuse {
 		t.Fatalf("kinds = %v, want [codex cursor muse]", kinds)
+	}
+}
+
+// The hourly updater holds plugins.lock while it rewrites plugin folders; the
+// install's plugin step must not run commands on top of it.
+func TestAgentsPluginStepWaitsForTheUpdaterThenGivesUpWithoutFailingTheInstall(t *testing.T) {
+	c := fakeHome(t)
+	f := &execx.Fake{Responses: map[string]execx.Result{
+		"claude plugin marketplace list": {Out: install.MarketplaceName},
+		"claude plugin list --json":      {Out: `[]`},
+	}}
+	o := agentsOpts(t, c, f, install.KindClaude)
+	o.PluginsOnly = true
+	out := &bytes.Buffer{}
+	o.Out = out
+	endUpdate, err := install.TryLockPlugins(c.Home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer endUpdate()
+	tries := 0
+	o.PluginsLockWait = func(context.Context, time.Duration) bool { tries++; return tries < 3 }
+	if err := install.Agents(context.Background(), o); err != nil {
+		t.Fatalf("a busy plugin step must not fail swarm install: %v", err)
+	}
+	for _, call := range f.Calls() {
+		if strings.Contains(call, "plugin") {
+			t.Fatalf("ran %q while the updater held the plugins", call)
+		}
+	}
+	if tries < 3 || !strings.Contains(out.String(), "plugins") {
+		t.Fatalf("tries = %d, output:\n%s; want it to wait, then report that it skipped the plugins", tries, out)
 	}
 }

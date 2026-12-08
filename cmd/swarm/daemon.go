@@ -160,6 +160,8 @@ type daemon struct {
 	lan *lan.Manager
 	// notify shows desktop notifications (Linux, installed daemon only); nil otherwise.
 	notify func(context.Context)
+	// pluginUpdate is the hourly plugin updater; nil outside the production daemon.
+	pluginUpdate func(context.Context)
 }
 
 // openDaemon prepares the home folder, opens the database and wires every service.
@@ -344,7 +346,8 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	tn.Handler = api.Handler()
 	lm.Handler = tn.Handler
 	return &daemon{cfg: cfg, db: d, ev: ev, cat: cat, st: st, rp: rp, idx: idx, api: api,
-		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log)}, nil
+		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log),
+		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, cfg.Log)}, nil
 }
 
 // notifierFor is the desktop notifier's loop, or nil. Only Linux has one (the
@@ -412,6 +415,9 @@ func serve(ctx context.Context, cfg daemonConfig) error {
 			func(ctx context.Context) { dm.up.Loop(ctx, nil) }, // §13 (a no-op with no sources, S-4)
 			func(ctx context.Context) { quotaResetLoop(ctx, dm.up, dm.rt, cfg.Log) },
 		)
+	}
+	if cfg.Background && dm.pluginUpdate != nil {
+		loops = append(loops, dm.pluginUpdate)
 	}
 	if dm.notify != nil {
 		loops = append(loops, dm.notify)

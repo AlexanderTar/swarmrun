@@ -405,30 +405,36 @@ type UsageReader interface {
 // Task 26 adds Advisor.
 type Store struct {
 	reqHandlers reqHandlers // item-less request kinds' decision handlers (requesthandlers.go)
+	pluginHolds pluginHolds // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
 
-	DB        *db.DB
-	Events    *events.Store
-	Items     *items.Store
-	Repos     *repos.Service
-	Settings  *settings.Store
-	Catalog   *catalog.Service
-	Home      string // SWARM_HOME
-	Now       func() time.Time
-	Log       func(format string, args ...any)
-	Tmux      Tmux
-	Adapters  map[AgentKind]adapter.Adapter
-	Worktree  *worktree.Service
-	Notify    Notifier
-	Usage     UsageReader                                 // internal/usagegate.Gate; nil means the usage-fallback feature never triggers
-	Advisor   Advisor                                     // internal/advisor.Service (Tasks 25-27); nil means no swarm_advise wiring
-	Exec      execx.Runner                                // runner for prerun commands; nil means execx.Run
-	Bin       string                                      // absolute path to the swarm binary
-	DaemonURL string                                      // http://127.0.0.1:<cfg.Port>; never :7777 in a fixture
-	OSEnv     func(string) string                         // nil means os.Getenv
-	BootedAt  time.Time                                   // when the daemon started; MCP traffic is remembered in memory, so mcp_down skips sessions that predate it (zero: none skipped)
-	BaseEnv   func(func(string) string) map[string]string // always supplied by cmd/swarm; never defaulted here
-	After     func(time.Duration) <-chan time.Time        // nil means time.After
-	Go        func(func())                                // nil means `go f()`; tests run it inline
+	DB       *db.DB
+	Events   *events.Store
+	Items    *items.Store
+	Repos    *repos.Service
+	Settings *settings.Store
+	Catalog  *catalog.Service
+	Home     string // SWARM_HOME
+	// PluginsWait and PluginsAfter are the test seams of the launch's plugins.lock
+	// hold (pluginlock.go): how it sleeps while an update runs, and how it
+	// schedules the release when no first hook comes. Nil means real time.
+	PluginsWait  func(context.Context, time.Duration) bool
+	PluginsAfter func(time.Duration, func()) (stop func())
+	Now          func() time.Time
+	Log          func(format string, args ...any)
+	Tmux         Tmux
+	Adapters     map[AgentKind]adapter.Adapter
+	Worktree     *worktree.Service
+	Notify       Notifier
+	Usage        UsageReader                                 // internal/usagegate.Gate; nil means the usage-fallback feature never triggers
+	Advisor      Advisor                                     // internal/advisor.Service (Tasks 25-27); nil means no swarm_advise wiring
+	Exec         execx.Runner                                // runner for prerun commands; nil means execx.Run
+	Bin          string                                      // absolute path to the swarm binary
+	DaemonURL    string                                      // http://127.0.0.1:<cfg.Port>; never :7777 in a fixture
+	OSEnv        func(string) string                         // nil means os.Getenv
+	BootedAt     time.Time                                   // when the daemon started; MCP traffic is remembered in memory, so mcp_down skips sessions that predate it (zero: none skipped)
+	BaseEnv      func(func(string) string) map[string]string // always supplied by cmd/swarm; never defaulted here
+	After        func(time.Duration) <-chan time.Time        // nil means time.After
+	Go           func(func())                                // nil means `go f()`; tests run it inline
 
 	// ScratchRoot is Claude Code's per-uid scratch root (ReclaimScratchpads);
 	// empty means /tmp/claude-<uid>. Tests point it at a temp dir.
