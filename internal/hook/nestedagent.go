@@ -678,7 +678,73 @@ func (p *shellScan) heredocSubst() bool {
 func (p *shellScan) heredocStart() (heredoc, bool) {
 	h, end, ok := hereDelim(p.s, p.pos)
 	p.pos = end
-	return heredoc{delim: h.delim, tabs: h.tabs, quoted: h.quoted}, ok
+	return h, ok
+}
+
+// hereDelim reads the delimiter word after <<, quotes removed. It reads a whole
+// shell word, so a quoted or escaped blank stays in the delimiter; ok is false
+// when a quote or escape is not closed, and the caller then treats the line as
+// unreadable.
+func hereDelim(s string, p int) (h heredoc, end int, ok bool) {
+	if p < len(s) && s[p] == '-' {
+		h.tabs = true
+		p++
+	}
+	for p < len(s) && (s[p] == ' ' || s[p] == '\t') {
+		p++
+	}
+	var b strings.Builder
+	for p < len(s) && !isWordEnd(s[p]) {
+		switch c := s[p]; c {
+		case '\'':
+			h.quoted = true
+			i := strings.IndexByte(s[p+1:], '\'')
+			if i < 0 {
+				return h, len(s), false
+			}
+			b.WriteString(s[p+1 : p+1+i])
+			p += i + 2
+		case '"':
+			h.quoted = true
+			p++
+			for {
+				if p >= len(s) {
+					return h, len(s), false
+				}
+				c := s[p]
+				if c == '"' {
+					p++
+					break
+				}
+				if c == '\\' && p+1 < len(s) && strings.IndexByte("\"\\$`", s[p+1]) >= 0 {
+					p++
+					c = s[p]
+				}
+				b.WriteByte(c)
+				p++
+			}
+		case '\\':
+			h.quoted = true
+			if p+1 >= len(s) || s[p+1] == '\n' {
+				return h, len(s), false
+			}
+			b.WriteByte(s[p+1])
+			p += 2
+		case '$':
+			// $'..' and $".." drop the $ and the quotes; the blank or escape
+			// they hide is not read here, so the line is unreadable.
+			if p+1 < len(s) && (s[p+1] == '\'' || s[p+1] == '"') {
+				return h, len(s), false
+			}
+			b.WriteByte(c)
+			p++
+		default:
+			b.WriteByte(c)
+			p++
+		}
+	}
+	h.delim = b.String()
+	return h, p, true
 }
 
 // heredocBody consumes lines up to the delimiter line and returns them.
@@ -1158,4 +1224,9 @@ func agentTextBlocks(cmd string) bool {
 		}
 	}
 	return false
+}
+
+// isWordEnd reports whether c ends a shell word.
+func isWordEnd(c byte) bool {
+	return strings.IndexByte(" \t\n;&|()<>", c) >= 0
 }

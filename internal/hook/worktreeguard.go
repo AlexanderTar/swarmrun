@@ -35,40 +35,28 @@ const worktreeGuardWorker = "[swarm] ~/.swarm/worktrees belongs to the daemon, n
 // blocksWorktreeMutation reports whether cmd mutates a worktree under
 // worktreesDir. worktreesDir empty disables the check.
 //
-// The regex decides, as it always has: a `git ... worktree ... remove|add`
-// with the directory after the verb. The directory must come after the verb,
-// not merely appear somewhere in the command: `git -C ~/.swarm/worktrees/x
-// commit -m "worktree add fix"` has both and is a legitimate commit. The one
-// change is that maskData first blanks the text proven to be data (arguments
-// of echo, printf, grep, rg and cat, commit messages, comments, heredoc bodies
-// of those commands), so a mention in them no longer matches. The directory is
-// then searched in the original text, so nothing the old match blocked is
-// allowed by moving the directory into data.
+// The directory must appear *after* the remove/add verb, not merely somewhere
+// in the command: `git -C ~/.swarm/worktrees/x commit -m "worktree add fix"`
+// contains both the directory and a matching verb, and blocking a legitimate
+// commit would be worse than the leak this guard prevents.
 //
-// Masking applies only to a command line inside the small grammar of
-// plainDataLine (shellgrammar.go). Outside it nothing is masked and the verdict
-// is exactly the old text match: a control character other than a newline (a
-// \r, a tab inside a line), a backslash, $'..' or $"..", (( or [[, a heredoc
-// delimiter that is not a plain word, a # inside a $( ), <( ) or backtick
-// substitution, and any of the words eval, source, ., alias, function, hash,
-// enable, trap, coproc, xargs, env, case, a shell's name, PATH= and $_ (even
-// inside quotes) leave the whole line unmasked. This is what keeps a form the
-// reader mis-reads from clearing a real mutation.
+// The verdict is the text match and nothing else. No text is treated as data:
+// a mention inside an echo, a grep pattern, a commit message, a comment or a
+// heredoc is blocked like a real command, because a reader that decided what
+// is data has to imitate the shell, and every imitation so far (bash, zsh's
+// `} always {`, $'..' quote removal, \r, (( )), heredoc delimiters, PATH and
+// alias redefinition) was talked into clearing a real mutation. Clearing data
+// mentions is a separate security item that needs its own design.
 //
-// Known limits. Harmless but still blocked: a mention inside an sh -c or eval
-// string, a $( ) or backtick substitution (only the commit-message heredoc
-// wrapper is read), a trap action, or a git log --grep; anything on a line with
-// a pipe, an output redirect (a heredoc written to a file too), a ( ) group or
-// a function definition, because there the output of a data command may reach
-// a shell; a comment on such a line too. Not covered, so a mutation could pass:
-// a name that something else redefines before this command line or in the
-// environment (a PATH script named echo or grep, a shell function exported from
-// the environment, a DEBUG trap set earlier), and a shell where # does not
-// start a comment.
+// Known limits, none of them loosened by this check: a harmless mention is
+// blocked (rephrase it, or put the text in a file); a command that builds the
+// text at run time (trap substitution, sh -c, eval or $( ) assembling the verb
+// or the directory, a variable or an alias for git) can pass, as it always
+// could.
 func blocksWorktreeMutation(cmd, worktreesDir string) bool {
 	if worktreesDir == "" {
 		return false
 	}
-	m := swarmWorktreeMutation.FindStringIndex(maskData(cmd))
+	m := swarmWorktreeMutation.FindStringIndex(cmd)
 	return m != nil && strings.Contains(cmd[m[1]:], worktreesDir)
 }

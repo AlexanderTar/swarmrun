@@ -64,16 +64,3 @@ func plainHeredocs(cmd string) bool {
 		}
 	}
 }
-
-// codeChangingWords are words that let one line redefine what a later word
-// means (a function, an alias, a different grep on PATH) or hand text to a
-// shell. A line holding one, anywhere, even inside quotes, is outside the
-// grammar the worktree guard masks data in.
-var codeChangingWords = regexp.MustCompile(`(?:^|[^A-Za-z0-9_./$-])(?:eval|source|alias|function|hash|enable|trap|coproc|xargs|env|case|sh|bash|zsh|dash|ksh|ash|fish|csh|tcsh)(?:$|[^A-Za-z0-9_./-])|(?:^|[\s;&|(){}])\.(?:\s|$)|PATH\+?=|\$_|\$\{_`)
-
-// plainDataLine is the grammar the worktree guard clears data in: plainShell
-// with no tab inside a line, no backslash (it escapes, continues lines, and
-// makes quoted text read differently), and none of codeChangingWords.
-func plainDataLine(cmd string) bool {
-	return plainShell(cmd, false) && !strings.Contains(cmd, `\`) && !codeChangingWords.MatchString(cmd)
-}

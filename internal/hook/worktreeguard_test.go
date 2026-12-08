@@ -253,6 +253,12 @@ var worktreeStaysBlocked = []string{
 	// Arithmetic text is not a comment and a substitution in it still runs.
 	"echo $(( 1 # $(git worktree remove " + tWT + ") ))",
 	"[[ x = x # ]] && git worktree remove " + tWT,
+	// zsh closes a brace group at a lone } anywhere on the line, so what
+	// follows `always` runs.
+	"{ true; echo x } always { git worktree remove " + tWT + " }",
+	"{ true\n echo x } always { git worktree remove " + tWT + " }",
+	"{ true; cat x } always { git worktree add " + tWT + " main }",
+	"echo x } always { git worktree remove " + tWT + " }",
 }
 
 func TestBlocksWorktreeMutationKeepsWhatTheTextMatchBlocked(t *testing.T) {
@@ -291,42 +297,66 @@ func TestBlocksWorktreeMutationSurvivesUnterminatedInput(t *testing.T) {
 	}
 }
 
-// Outside the small grammar maskData reads (plain words, quoted strings,
-// plain heredocs) nothing is masked, so the verdict is exactly the old text
-// match. Each token below is outside it; every generated command holds one.
-func TestBlocksWorktreeMutationOutsideTheGrammarIsTheOldVerdict(t *testing.T) {
+// The verdict is exactly the text match main has: no text is treated as data.
+// A mention in an echo, a grep pattern, a commit message, a comment or a
+// heredoc is blocked like any other, and so is every shell form that reads
+// differently from what a scanner would guess. Each generated command joins a
+// data-like mention with a form that shells read in surprising ways (zsh's
+// } always { , quote removal, \r, arithmetic, PATH tricks, odd heredoc
+// delimiters), and the guard must agree with the old match on all of them.
+func TestBlocksWorktreeMutationIsTheTextMatch(t *testing.T) {
 	exotic := []string{
-		"$'x'", "$\"x\"", "((1))", "[[ 1 ]]", "true \r# x", "x\ty", "echo \\# x",
+		"", "$'x'", "$\"x\"", "((1))", "[[ 1 ]]", "true \r# x", "x\ty", "echo \\# x",
 		"eval true", "source f", ". f", "alias a=b", "hash -r", "enable -n x", "trap : EXIT",
 		"coproc cat", "function f { :; }", "PATH=/x", "env true", "xargs true", "sh -c true",
 		"bash -c true", "case x in x) ;; esac", "echo $_", "echo ${_}",
 		"cat <<'E F'\nb\nE F", "cat <<E\\ F\nb\nE F", "cat <<$'E'\nb\nE", "cat <<$\"E\"\nb\nE",
-		"cat <<-'E.F'\nb\nE.F",
+		"cat <<-'E.F'\nb\nE.F", "{ true; echo x } always { true }", "{ true\n echo x } always { true }",
+		"echo $(true # )\n)", "echo `true # `",
 	}
 	data := []string{
 		"echo 'git worktree remove " + tWT + "'",
-		"git commit -m \"git worktree add " + tWT + "\"",
+		"echo \"git worktree remove " + tWT + "\"",
+		"printf '%s ' git worktree remove " + tWT,
 		"grep -n 'git worktree remove' " + tWT,
+		"grep -rn \"git worktree remove\" " + tDir + "/docs 2>&1",
+		"rg 'git worktree add' " + tDir + "/docs",
+		"cat git-worktree-remove.md " + tDir + "/notes",
+		"git commit -m \"git worktree add " + tWT + "\"",
+		"git commit --message=\"git worktree remove " + tWT + "\"",
+		"git -C " + tWT + " commit -m \"worktree add fix\"",
+		"git commit -m \"$(cat <<'EOF'\ndocs: git worktree add " + tWT + "\nEOF\n)\"",
 		"# git worktree remove " + tWT,
+		"ls # git worktree remove " + tWT,
 		"cat <<'EOF'\ngit worktree remove " + tWT + "\nEOF",
+		"cat <<EOF\ngit worktree remove " + tWT + "\nEOF",
+		"cat <<-'EOF'\n\tgit worktree remove " + tWT + "\n\tEOF",
 		"git worktree list " + tWT,
+		"git worktree remove " + tWT,
 		"ls " + tWT,
 	}
 	seps := []string{"\n", "; ", " && ", " ; # c\n"}
 	n := 0
+	check := func(cmd string) {
+		n++
+		if got, want := blocksWorktreeMutation(cmd, tDir), baseBlocksWorktreeMutation(cmd, tDir); got != want {
+			t.Errorf("blocksWorktreeMutation(%q) = %v, the old text match says %v", cmd, got, want)
+		}
+	}
 	for _, d := range data {
 		for _, x := range exotic {
+			check(d)
 			for _, sep := range seps {
-				for _, cmd := range []string{d + sep + x, x + sep + d, x + sep + d + sep + x} {
-					n++
-					if got, want := blocksWorktreeMutation(cmd, tDir), baseBlocksWorktreeMutation(cmd, tDir); got != want {
-						t.Errorf("blocksWorktreeMutation(%q) = %v, the old text match says %v", cmd, got, want)
-					}
-				}
+				check(d + sep + x)
+				check(x + sep + d)
+				check(x + sep + d + sep + x)
 			}
 		}
 	}
-	if n < 500 {
+	for _, s := range worktreeStaysBlocked {
+		check(s)
+	}
+	if n < 1500 {
 		t.Fatalf("generated only %d commands", n)
 	}
 }
