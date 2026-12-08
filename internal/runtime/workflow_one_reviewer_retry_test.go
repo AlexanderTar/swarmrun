@@ -145,3 +145,77 @@ func TestResumeRetryRestartsOneParallelReviewerInTheSameRound(t *testing.T) {
 		t.Fatalf("restarted ui_reviewer's lease on the review worktree = %d, want 1", n)
 	}
 }
+
+// A bump is still needed when the surviving reviewer's row no longer matches the
+// build (a stale sha), so the first round's reviewer must be cancelled before
+// the round moves on: it may not keep running against a tree the bump removes.
+func TestResumeRetryBumpCancelsTheOldRoundsActiveReviewer(t *testing.T) {
+	t.Parallel()
+	f := newParallelReviewFixture(t)
+	s, ctx := f.s, context.Background()
+
+	uiReviewer, err := s.agentByID(ctx, f.uiReviewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.tm.env[uiReviewer.Name] = map[string]string{"SWARM_SESSION": mustSessionID(t, s, uiReviewer.ID)}
+	if _, err := s.Cancel(ctx, uiReviewer.Name, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE workflow_runs SET sha = 'deadbeef'
+		WHERE workflow_id = ? AND step_id = 'review' AND role = 'reviewer'`, f.wfID); err != nil {
+		t.Fatal(err)
+	}
+
+	final, err := s.ResumeWorkflow(ctx, f.orch, ResumeWorkflowInput{ItemKey: f.taskKey, Decision: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final.Round != 2 {
+		t.Fatalf("round = %d, want 2 (the stale reviewer row forces a bump)", final.Round)
+	}
+	if ses, err := s.LatestSession(ctx, f.reviewerID); err != nil || ses.State.Live() {
+		t.Fatalf("round-1 reviewer session = %+v err=%v, want it ended before the round moved on", ses, err)
+	}
+	var state string
+	if err := s.DB.QueryRowContext(ctx, `SELECT state FROM workflow_runs
+		WHERE workflow_id = ? AND step_id = 'review' AND round = 1 AND role = 'reviewer'`, f.wfID).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "cancelled" {
+		t.Fatalf("round-1 reviewer run = %s, want cancelled", state)
+	}
+}
+
+// Removing a review round's worktrees never pulls a tree out from under an agent
+// whose session is still live: the tree and the agent's lease both stay.
+func TestRemoveReviewWorktreesSkipsATreeALiveSessionHolds(t *testing.T) {
+	t.Parallel()
+	f := newParallelReviewFixture(t)
+	s, ctx := f.s, context.Background()
+
+	wfRow, ok, err := s.workflowRowByID(ctx, f.wfID)
+	if err != nil || !ok {
+		t.Fatalf("workflow row: ok=%v err=%v", ok, err)
+	}
+	for _, id := range []string{f.reviewerID, f.uiReviewID} {
+		if n := liveLeases(t, s, f.reviewWT, id); n != 1 {
+			t.Fatalf("setup: agent %s lease on the review worktree = %d, want 1", id, n)
+		}
+	}
+	if err := s.removeReviewWorktrees(ctx, wfRow, "review", 1); err != nil {
+		t.Fatal(err)
+	}
+	var wtState string
+	if err := s.DB.QueryRowContext(ctx, `SELECT state FROM worktrees WHERE id = ?`, f.reviewWT).Scan(&wtState); err != nil {
+		t.Fatal(err)
+	}
+	if wtState != "active" {
+		t.Fatalf("review worktree state = %s, want active (its reviewers are live)", wtState)
+	}
+	for _, id := range []string{f.reviewerID, f.uiReviewID} {
+		if n := liveLeases(t, s, f.reviewWT, id); n != 1 {
+			t.Fatalf("agent %s lease on the review worktree = %d, want 1 (still held)", id, n)
+		}
+	}
+}
