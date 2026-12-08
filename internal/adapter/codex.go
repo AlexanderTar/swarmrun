@@ -624,8 +624,11 @@ func (*Codex) RenameCommand(name string) (string, bool) { return "/rename " + na
 // snapshotCodexPlugins replaces dst with a copy of the plugin cache src, built
 // from hard links so it costs inodes, not bytes: an update that deletes a
 // plugin folder only removes src's names, and the snapshot keeps the files.
-// (ponytail: a file rewritten in place would show through; codex writes a new
-// folder and deletes the old one. The upgrade path is a real copy.) A missing
+// (ponytail: a file rewritten in place would show through. Probed 2026-12-08
+// on codex 0.162.1 in a scratch CODEX_HOME: `plugin marketplace upgrade` only
+// touches .tmp/marketplaces, outside plugins/, and `plugin add` of a new or the
+// same version writes a new folder (new inodes) and deletes the old one. The
+// upgrade path is a real copy.) A missing
 // src leaves no snapshot. A dst that is an older launch's link to src is
 // removed as a link, never written through.
 func snapshotCodexPlugins(src, dst string) error {
