@@ -209,6 +209,15 @@ public enum RequestKind: String, Codable, Sendable, CaseIterable {
     case confirmRepos = "confirm_repos", approveSection = "approve_section"
     case approvePlan = "approve_plan", approveReport = "approve_report"
     case acceptEpic = "accept_epic", acceptFix = "accept_fix", closeSpike = "close_spike"
+    /// Installation-level requests with no item (the daemon sends `item_key` and `item_title` as "").
+    case swarmUpdate = "swarm_update", mcpShare = "mcp_share"
+    /// A kind this build doesn't know: one future kind must not fail the whole state payload.
+    case other
+
+    public init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = RequestKind(rawValue: raw) ?? .other
+    }
 }
 
 public struct SwarmRequest: Codable, Sendable, Equatable, Identifiable {
