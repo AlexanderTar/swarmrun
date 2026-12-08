@@ -91,10 +91,6 @@ func (s *Store) offerMCPServer(ctx context.Context, a Agent, sv mcpshare.Server)
 		return err
 	}
 	prompt := fmt.Sprintf("%s added the MCP server %s. Approve to share it with every agent: it joins each agent's next launch or resume.", a.Name, sv.Name)
-	var sesID any
-	if ses, err := s.LatestSession(ctx, a.ID); err == nil {
-		sesID = ses.ID
-	}
 	opened := false
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		var dup int
@@ -102,8 +98,11 @@ func (s *Store) offerMCPServer(ctx context.Context, a Agent, sv mcpshare.Server)
 			AND json_extract(binding_json, '$.server') = ?`, string(KindMCPShare), sv.Name).Scan(&dup); err != nil || dup > 0 {
 			return err
 		}
+		// Like swarm_update, the offer belongs to the installation: no agent, session or item. An
+		// agent_id would make it the worker's own open request, which resurfacing relays (and fails
+		// on, having no item), the quota wake counts and the capacity handoff treats as a blocker.
 		if _, err := tx.ExecContext(ctx, `INSERT INTO requests (id, kind, is_hitl, agent_id, session_id, item_id, prompt, options_json, state, binding_json, created_at)
-			VALUES (?, ?, 0, ?, ?, NULL, ?, '[]', 'open', ?, ?)`, id, string(KindMCPShare), a.ID, sesID, prompt, string(binding), db.Millis(s.Now())); err != nil {
+			VALUES (?, ?, 0, NULL, NULL, NULL, ?, '[]', 'open', ?, ?)`, id, string(KindMCPShare), prompt, string(binding), db.Millis(s.Now())); err != nil {
 			return err
 		}
 		w, err := s.RequestWireTx(ctx, tx, id)
