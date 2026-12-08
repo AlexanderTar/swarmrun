@@ -2203,7 +2203,7 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			if err := validateFinishOptions(in.FinishOptions); err != nil {
 				return err
 			}
-			if err := s.refuseOpenChild(ctx, tx, it); err != nil {
+			if err := s.refuseOpenChild(ctx, tx, it, in.Git); err != nil {
 				return err
 			}
 			if len(in.Waive) > 0 {
@@ -2835,14 +2835,21 @@ func optionsJSON(opts []FinishOption) string {
 // refuseOpenChild refuses an integrated checkpoint on a root that still has an open child task (BUG-209).
 // Reconcile opens the finish request only once every child is done or cancelled and the integrated checkpoint is newer
 // than the last child change, so a checkpoint written earlier can never open one: accepting it would only mislead.
-// A draft follow-up under a Done root is exempt: it was never started and the checkpoint changes nothing.
-func (s *Store) refuseOpenChild(ctx context.Context, tx *sql.Tx, it items.Item) error {
+// A draft follow-up under a Done root is exempt only while the checkpoint changes nothing: when it carries new
+// work the root reopens and the draft would keep the finish request closed, so it is refused like any open child.
+func (s *Store) refuseOpenChild(ctx context.Context, tx *sql.Tx, it items.Item, git []GitRef) error {
 	if it.Type != items.Epic && it.Type != items.Bug && it.Type != items.Chore {
 		return nil
 	}
 	q := `SELECT key, status FROM items WHERE parent_id = ? AND archived_at IS NULL AND status NOT IN ('done', 'cancelled')`
 	if it.Status == items.Done {
-		q += ` AND status != 'draft'`
+		reopens, err := s.integratesNewWork(ctx, tx, it.ID, "", git)
+		if err != nil {
+			return err
+		}
+		if !reopens {
+			q += ` AND status != 'draft'`
+		}
 	}
 	rows, err := tx.QueryContext(ctx, q+` ORDER BY created_at, rowid`, it.ID)
 	if err != nil {

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -69,4 +70,32 @@ func openAccepts(t *testing.T, s *Store, key string) int {
 func finishEpicChildren(t *testing.T, s *Store) {
 	t.Helper()
 	mustExec(t, s.DB, `UPDATE items SET status = 'done' WHERE parent_id = (SELECT id FROM items WHERE key = 'EPIC-1')`)
+}
+
+// A draft follow-up under a Done root is exempt only while the integrated changes nothing. An integrated with
+// new shas reopens the root, and then the draft is an open child that would keep the finish request closed.
+func TestIntegratedNewWorkOnDoneRootRefusedWithDraftFollowUp(t *testing.T) {
+	t.Parallel()
+	s, ses, key := doneRootWithFollowUpTask(t)
+	draft, err := s.Items.Create(context.Background(), items.CreateInput{Type: items.Task, ParentKey: key, Title: "Later"}, items.User("board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if draft.Status != items.Draft {
+		t.Fatalf("setup: follow-up status = %s, want draft", draft.Status)
+	}
+	_, err = writeIntegrated(s, ses, followUpGit)
+	var ie *items.Error
+	if !errors.As(err, &ie) || ie.Code != items.CodeBadRequest || !strings.Contains(ie.Message, draft.Key) {
+		t.Fatalf("integrated with new shas and a draft follow-up: err = %v, want a bad-request refusal naming %s", err, draft.Key)
+	}
+	if st := itemStatus(t, s, key); st != items.Done {
+		t.Fatalf("a refused integrated moved the root to %s, want done", st)
+	}
+
+	// The same shas change nothing, so the draft stays exempt.
+	same := []GitRef{{Repo: "proj", Branch: "swarm/chore-1", SHA: "3f9c2ab0000"}, {Repo: "docs", Branch: "swarm/chore-1", SHA: "aaa1110000"}}
+	if _, err := writeIntegrated(s, ses, same); err != nil {
+		t.Fatalf("integrated with the shas the root finished with: %v", err)
+	}
 }
