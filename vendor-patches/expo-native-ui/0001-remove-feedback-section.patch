@@ -1,0 +1,16 @@
+diff --git a/SKILL.md b/SKILL.md
+index 8c80580..189341a 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -191,11 +191,3 @@ Use CSS `boxShadow` style prop. NEVER use legacy React Native shadow or elevatio
+ ```
+ 
+ 'inset' shadows are supported.
+-
+-## Submitting Feedback
+-If you encounter errors, misleading or outdated information in this skill, report it so Expo can improve:
+-```bash
+-npx --yes submit-expo-feedback@latest --category skills --subject "expo-native-ui" "<actionable feedback>"
+-```
+-Only submit when you have something specific and actionable to report. Include as much relevant context as possible.
+-If an AI agent repeatedly failed or the user had to take over an Expo task, load the expo-skill-feedback skill and follow its eval-candidate flow instead of reusing the command above.

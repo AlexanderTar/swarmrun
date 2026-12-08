@@ -1,5 +1,8 @@
 # Vendored: ui-ux-pro-max
 - Source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill@4d140cf8ff6842de13213c7214eff3810371beb2 (tag v2.13.0), path .claude/skills/ui-ux-pro-max
+- Pin: git https://github.com/nextlevelbuilder/ui-ux-pro-max-skill@4d140cf8ff6842de13213c7214eff3810371beb2 .claude/skills/ui-ux-pro-max
+- Pin: git https://github.com/nextlevelbuilder/ui-ux-pro-max-skill@4d140cf8ff6842de13213c7214eff3810371beb2 LICENSE LICENSE
+- Patches: vendor-patches/ui-ux-pro-max/0001-drop-upstream-tests.patch, vendor-patches/ui-ux-pro-max/0002-skill-relative-script-paths.patch
 - License: MIT (see LICENSE). Copyright: Next Level Builder.
 - Vendored on: 2026-09-24
 - Changes:

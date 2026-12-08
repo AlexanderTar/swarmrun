@@ -25,3 +25,15 @@ skill's own `VENDORED.md` under `Changes`. `internal/install/skills_test.go`
 enforces that each of the 12 directories above has a license file and a
 `VENDORED.md`, and bans a short list of leftover upstream strings anywhere
 under this tree.
+
+## Keeping them current
+
+Each `VENDORED.md` carries one `- Pin:` line per upstream source (a git repo and commit, or a
+PyPI release and wheel hash) and a `- Patches:` line. Swarm's edits to the upstream text live as
+patches in `vendor-patches/<skill>/*.patch` at the repo root, outside the embedded tree, and are
+applied in file-name order. Never edit a vendored file without a patch.
+
+- `scripts/vendor-check.sh --verify [skill...]` rebuilds each skill from its pins plus patches
+  and diffs the result against `skills/vendor/<skill>` (VENDORED.md aside).
+- `scripts/vendor-check.sh --diff <skill>` prints the edits no patch covers yet; save the output
+  as the next `vendor-patches/<skill>/NNNN-<what>.patch`.
