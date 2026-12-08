@@ -2202,6 +2202,9 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			if err := validateFinishOptions(in.FinishOptions); err != nil {
 				return err
 			}
+			if err := s.refuseOpenChild(ctx, tx, it); err != nil {
+				return err
+			}
 			if len(in.Waive) > 0 {
 				w := make([]items.WaiveInput, len(in.Waive))
 				for i, x := range in.Waive {
@@ -2826,4 +2829,39 @@ func optionsJSON(opts []FinishOption) string {
 	}
 	b, _ := json.Marshal(opts)
 	return string(b)
+}
+
+// refuseOpenChild refuses an integrated checkpoint on a root that still has an open child task (BUG-209).
+// Reconcile opens the finish request only once every child is done or cancelled and the integrated checkpoint is newer
+// than the last child change, so a checkpoint written earlier can never open one: accepting it would only mislead.
+// A draft follow-up under a Done root is exempt: it was never started and the checkpoint changes nothing.
+func (s *Store) refuseOpenChild(ctx context.Context, tx *sql.Tx, it items.Item) error {
+	if it.Type != items.Epic && it.Type != items.Bug && it.Type != items.Chore {
+		return nil
+	}
+	q := `SELECT key, status FROM items WHERE parent_id = ? AND archived_at IS NULL AND status NOT IN ('done', 'cancelled')`
+	if it.Status == items.Done {
+		q += ` AND status != 'draft'`
+	}
+	rows, err := tx.QueryContext(ctx, q+` ORDER BY created_at, rowid`, it.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var open []string
+	for rows.Next() {
+		var key, status string
+		if err := rows.Scan(&key, &status); err != nil {
+			return err
+		}
+		open = append(open, fmt.Sprintf("%s (%s)", key, strings.ReplaceAll(status, "_", " ")))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("Can't integrate %s yet: %s still open. "+
+		"Finish or cancel it, then write integrated; the finish question opens then.", it.Key, strings.Join(open, ", "))}
 }
