@@ -24,7 +24,7 @@ func init() { register(kinds.Cursor, func(d Deps) Adapter { return newCursor(d) 
 // the last PreRun command (cursor's create-chat id, §11.1).
 const PreRunOutput = "{{prerun}}"
 
-// CursorMCPEnv is the env block `swarm install` writes into ~/.cursor/mcp.json.
+// CursorMCPEnv is the env block of the swarm server in a launch's isolated mcp.json.
 // Cursor passes no environment to MCP servers, and an unset variable arrives as
 // the literal text ${env:NAME}, which the shim treats as unset (P0-1, L16).
 func CursorMCPEnv() map[string]string {
