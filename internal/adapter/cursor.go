@@ -11,6 +11,7 @@ import (
 
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Cursor struct{ base }
@@ -23,7 +24,7 @@ func init() { register(kinds.Cursor, func(d Deps) Adapter { return newCursor(d) 
 // the last PreRun command (cursor's create-chat id, §11.1).
 const PreRunOutput = "{{prerun}}"
 
-// CursorMCPEnv is the env block `swarm install` writes into ~/.cursor/mcp.json.
+// CursorMCPEnv is the env block of the swarm server in a launch's isolated mcp.json.
 // Cursor passes no environment to MCP servers, and an unset variable arrives as
 // the literal text ${env:NAME}, which the shim treats as unset (P0-1, L16).
 func CursorMCPEnv() map[string]string {
@@ -45,45 +46,110 @@ func CursorMCPEnv() map[string]string {
 //   - --trust: skips the "Trust this workspace" dialog (P-U1); cursorTrust
 //     below still detects it in case a future version reintroduces it.
 //   - --approve-mcps: skips a per-server MCP approval prompt for the swarm
-//     server registered in cursor-home/mcp.json.
+//     server registered in cursor-home/.cursor/mcp.json.
 //   - --sandbox disabled: cursor's own sandbox would otherwise restrict
 //     tool use on top of --yolo.
 //   - --model <model>: the agent's configured model.
 //   - --workspace <cwd>: the session's working directory.
 //   - --plugin-dir <dir> (repeated): every plugin directory Spec carries.
+//   - --disable-auto-update: cursor's updater otherwise rewrites the real
+//     ~/.local/bin/cursor-agent links to paths running through the isolated
+//     HOME, which break when the launch dir is reclaimed (probe 2026-12-08).
 //
-// The one env var, CURSOR_DATA_DIR=<cursor-home> (setupEnv), isolates
-// cursor's MCP registration to just the swarm server; cursor has no other
-// HOME-wide config dir to isolate (setupEnv's own comment has the plugin
-// caveat).
+// The one env var, HOME=<launch>/cursor-home (setupEnv), is how the MCP
+// servers are isolated: cursor reads the user's servers from
+// $HOME/.cursor/mcp.json only; CURSOR_DATA_DIR does not move that file.
 func (c *Cursor) argv(s Spec, chat string) []string {
 	a := []string{"cursor-agent", "--resume", chat, "--yolo", "--trust", "--approve-mcps", "--sandbox", "disabled",
-		"--model", c.modelArg(s), "--workspace", s.Cwd}
+		"--disable-auto-update", "--model", c.modelArg(s), "--workspace", s.Cwd}
 	for _, p := range s.PluginDirs {
 		a = append(a, "--plugin-dir", p)
 	}
 	return append(a, s.Kickoff)
 }
 
-// setupEnv isolates cursor's MCP config to just the swarm server and, when
-// instructions are set, writes a workspace AGENTS.md (mirrors codex.go's
-// setupEnv; cursor has no HOME-wide config dir to isolate, only CURSOR_DATA_DIR).
-//
-// Verified 2026-09-23 (docs/specs/2026-09-23-superpowers-remediation.md):
-// an isolated CURSOR_DATA_DIR still resolves plugins from the real
-// ~/.cursor/plugins -- cursor-agent's plugin lookup isn't CURSOR_DATA_DIR-relative.
+// cursorHomeDenylist is every real `~` entry setupEnv must NOT link into the
+// isolated HOME (muse.go's pattern, one level narrower): .cursor is rebuilt
+// below, and .claude / .claude.json would leak Claude Code's hooks and plugin
+// MCP servers into Cursor, which imports both (probe SPIKE-102). The other
+// agents' personal roots stay out as they do for Muse.
+var cursorHomeDenylist = map[string]bool{
+	".claude": true, ".claude.json": true, ".codex": true, ".cursor": true,
+	".agents": true, ".gemini": true,
+}
+
+// cursorOwnEntries are the ~/.cursor entries each launch gets its own of:
+// per-launch state, plus the two files setupEnv writes or copies itself.
+var cursorOwnEntries = map[string]bool{
+	"chats": true, "projects": true, "statsig-cache.json": true,
+	"agent-cli-state.json": true, "mcp.json": true, "cli-config.json": true,
+}
+
+// setupEnv builds the isolated HOME <launch>/cursor-home (probe layout, SPIKE-102):
+// every real `~` entry except cursorHomeDenylist is linked (Library stays, so
+// sign-in through Library/Keychains works), the swarm home gets only its shared
+// folders, and .cursor is a real dir holding a private mcp.json (shared
+// servers, swarm last), a copy of cli-config.json (cursor rewrites it with
+// tmp+rename, so a link would not hold; the copy keeps install's attribution
+// keys) and links to everything else real, hooks.json and plugins and skills
+// included: without the linked hooks.json Swarm's guards would not fire. The
+// user's own servers in the real mcp.json never load. When instructions are
+// set it also writes a workspace AGENTS.md.
 func (c *Cursor) setupEnv(s Spec) (map[string]string, error) {
-	cursorHome := filepath.Join(c.d.launchDir(s.SessionID), "cursor-home")
-	if err := os.MkdirAll(cursorHome, 0o700); err != nil {
+	home := filepath.Join(c.d.launchDir(s.SessionID), "cursor-home")
+	cursorDir := filepath.Join(home, ".cursor")
+	if err := os.MkdirAll(cursorDir, 0o700); err != nil {
 		return nil, err
 	}
-	mcpCfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"swarm": map[string]any{"command": s.Bin, "args": []string{"mcp"}, "env": CursorMCPEnv()},
-	}})
+	// The swarm home is excluded by absolute path, as in muse.go: linking it
+	// would cycle through this launch dir.
+	swarmHome := filepath.Clean(c.d.Home)
+	if entries, err := os.ReadDir(c.d.UserHome); err == nil {
+		for _, e := range entries {
+			src := filepath.Join(c.d.UserHome, e.Name())
+			if cursorHomeDenylist[e.Name()] || src == swarmHome {
+				continue
+			}
+			if err := symlinkIfExists(src, filepath.Join(home, e.Name())); err != nil {
+				return nil, err
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err := linkSwarmShared(home, c.d.UserHome, c.d.Home, c.d.Log); err != nil {
+		return nil, err
+	}
+
+	realCursor := filepath.Join(c.d.UserHome, ".cursor")
+	if entries, err := os.ReadDir(realCursor); err == nil {
+		for _, e := range entries {
+			if cursorOwnEntries[e.Name()] || strings.Contains(e.Name(), ".tmp") {
+				continue
+			}
+			if err := symlinkIfExists(filepath.Join(realCursor, e.Name()),
+				filepath.Join(cursorDir, e.Name())); err != nil {
+				return nil, err
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if cfg, err := os.ReadFile(filepath.Join(realCursor, "cli-config.json")); err == nil {
+		if err := writeFileAtomic(filepath.Join(cursorDir, "cli-config.json"), cfg, 0o600); err != nil {
+			return nil, err
+		}
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+
+	servers := append(c.d.sharedServers(kinds.Cursor), mcpshare.Entry{Name: "swarm",
+		Config: map[string]any{"command": s.Bin, "args": []string{"mcp"}, "env": CursorMCPEnv()}})
+	mcpCfg, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		return nil, err
 	}
-	if err := writeSecretFile(filepath.Join(cursorHome, "mcp.json"), mcpCfg); err != nil {
+	if err := writeSecretFile(filepath.Join(cursorDir, "mcp.json"), mcpCfg); err != nil {
 		return nil, err
 	}
 	if s.Instructions != "" && s.Cwd != "" {
@@ -95,7 +161,7 @@ func (c *Cursor) setupEnv(s Spec) (map[string]string, error) {
 			return nil, err
 		}
 	}
-	return map[string]string{"CURSOR_DATA_DIR": cursorHome}, nil
+	return map[string]string{"HOME": home}, nil
 }
 
 func (c *Cursor) Launch(s Spec) (Launch, error) {

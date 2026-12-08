@@ -59,6 +59,10 @@ func TestUninstallRemovesSwarmsOwnEntriesAndKeepsEverythingElse(t *testing.T) {
 	if err := os.MkdirAll(vendored, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// An older install's swarm entry in the user's real mcp.json (install no longer writes one).
+	if err := os.WriteFile(c.Cursor("mcp.json"), []byte(`{"mcpServers":{"swarm":{"command":"`+c.Bin+`","args":["mcp"]}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 
 	o.PluginsOnly = false
 	o.Out = &bytes.Buffer{}

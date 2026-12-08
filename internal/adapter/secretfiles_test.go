@@ -43,7 +43,7 @@ func TestAgyMCPConfigEndsPrivateEvenWhenItExistedAt0644(t *testing.T) {
 func TestCursorMCPConfigEndsPrivateEvenWhenItExistedAt0644(t *testing.T) {
 	d := testDeps(t)
 	spec := cursorSpec(t)
-	path := filepath.Join(d.launchDir(spec.SessionID), "cursor-home", "mcp.json")
+	path := filepath.Join(d.launchDir(spec.SessionID), "cursor-home", ".cursor", "mcp.json")
 	if _, err := newCursor(d).setupEnv(spec); err != nil {
 		t.Fatal(err)
 	}

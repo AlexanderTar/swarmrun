@@ -249,11 +249,11 @@ func TestCursorIsolatedMCPAndInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cursorDir := l.Env["CURSOR_DATA_DIR"]
-	if cursorDir == "" {
-		t.Fatalf("expected CURSOR_DATA_DIR in Launch.Env")
+	cursorHome := l.Env["HOME"]
+	if cursorHome == "" {
+		t.Fatalf("expected HOME in Launch.Env")
 	}
-	mcpFile := filepath.Join(cursorDir, "mcp.json")
+	mcpFile := filepath.Join(cursorHome, ".cursor", "mcp.json")
 	mcpBytes, err := os.ReadFile(mcpFile)
 	if err != nil {
 		t.Fatalf("expected mcp.json at %s: %v", mcpFile, err)
