@@ -38,8 +38,8 @@ func runWorkflowToSuccess(t *testing.T, s *Store, prepare func(orch Agent)) Agen
 
 // BUG-198: Claude reading as exhausted held every relay to a parent kind-wide, so
 // a parent that was working got its workflow outcome hours late and as a
-// truncated digest line. Only a recipient that is idle (no open turn, no hook in
-// the last three minutes) has its relays held.
+// truncated digest line. Only a recipient that is idle (no hook in
+// the last three minutes, whatever its turn flag says: a turn cut off by a usage limit stays open) has its relays held.
 func TestWorkflowSucceededRelayHeldOnlyForAnIdleParent(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -50,6 +50,7 @@ func TestWorkflowSucceededRelayHeldOnlyForAnIdleParent(t *testing.T) {
 	}{
 		{"working parent with an open turn", true, 5 * time.Second, true},
 		{"parent whose last hook was seconds ago", false, 5 * time.Second, true},
+		{"open turn cut off by a usage limit, last seen long ago", true, 10 * time.Minute, false},
 		{"idle parent last seen long ago", false, 10 * time.Minute, false},
 		{"parent never seen", false, -1, false},
 	} {

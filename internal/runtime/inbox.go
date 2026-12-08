@@ -180,13 +180,15 @@ const heldPayloadCap = 20
 // counts as idle for the relay hold.
 const relayHoldIdleAfter = 3 * time.Minute
 
-// recipientWorking reports whether agentID's live session has a turn open or
-// made a hook call within relayHoldIdleAfter.
+// recipientWorking reports whether agentID's live session made a hook call
+// within relayHoldIdleAfter. turn_open is not consulted: a Claude turn cut off
+// by a usage limit gets no Stop or StopFailure and stays open until the next
+// wake, so it would read a quota-dead parent as working.
 func (s *Store) recipientWorking(ctx context.Context, tx *sql.Tx, agentID string) (bool, error) {
 	var state string
-	var turnOpen, lastSeen sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT state, turn_open, last_seen_at FROM sessions
-		WHERE agent_id = ? ORDER BY generation DESC LIMIT 1`, agentID).Scan(&state, &turnOpen, &lastSeen)
+	var lastSeen sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT state, last_seen_at FROM sessions
+		WHERE agent_id = ? ORDER BY generation DESC LIMIT 1`, agentID).Scan(&state, &lastSeen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -195,9 +197,6 @@ func (s *Store) recipientWorking(ctx context.Context, tx *sql.Tx, agentID string
 	}
 	if !SessionState(state).Live() {
 		return false, nil
-	}
-	if turnOpen.Valid && turnOpen.Int64 != 0 {
-		return true, nil
 	}
 	return lastSeen.Valid && s.Now().Sub(db.FromMillis(lastSeen.Int64)) <= relayHoldIdleAfter, nil
 }
