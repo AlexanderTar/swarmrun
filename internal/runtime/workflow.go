@@ -2042,6 +2042,55 @@ func resumeBumpsRound(spec workflow.Spec, runs []wfRunRow, round, extraRounds in
 	return workflow.Next(spec, toWorkflowRuns(runs), round, extraRounds+1).Kind == workflow.ActionEscalate
 }
 
+// sameRoundReviewerRestart reports the one run a resume can restart in place:
+// the only failed or cancelled run in the round belongs to a parallel review
+// step, every sibling reviewer is active or has passed, and the failed run
+// reviewed the build's current sha. Anything else (a sibling asking for
+// changes, a stale sha, a second failure) needs the round bump.
+func sameRoundReviewerRestart(spec workflow.Spec, runs []wfRunRow, round int) (wfRunRow, bool) {
+	var bad []wfRunRow
+	for _, r := range runs {
+		if r.Round == round && (r.State == string(workflow.RunStateFailed) || r.State == string(workflow.RunStateCancelled)) {
+			bad = append(bad, r)
+		}
+	}
+	if len(bad) != 1 || bad[0].SHA == "" {
+		return wfRunRow{}, false
+	}
+	run := bad[0]
+	var step workflow.Step
+	for _, st := range spec.EffectiveSteps() {
+		if st.ID == run.StepID {
+			step = st
+		}
+	}
+	if len(step.Review) < 2 {
+		return wfRunRow{}, false
+	}
+	builtSHA, builtRound := "", 0
+	for _, r := range runs {
+		if r.StepID == step.Of && r.State == string(workflow.RunStateCompleted) && r.Round <= round && r.Round >= builtRound {
+			builtSHA, builtRound = r.SHA, r.Round
+		}
+	}
+	if builtSHA != run.SHA {
+		return wfRunRow{}, false
+	}
+	siblings := 0
+	for _, r := range runs {
+		if r.StepID != run.StepID || r.Round != round || r.ID == run.ID {
+			continue
+		}
+		okState := r.State == string(workflow.RunStateActive) || r.State == string(workflow.RunStateCompleted)
+		blocking := r.Verdict == string(workflow.VerdictChangesRequested) || r.Verdict == string(workflow.VerdictBlocked)
+		if !okState || blocking || r.SHA != builtSHA {
+			return wfRunRow{}, false
+		}
+		siblings++
+	}
+	return run, siblings == len(step.Review)-1
+}
+
 // resumeRetryFixNeedsFreshBuilder reports whether granting one more extra
 // round hands the fix step back to a builder whose latest session already
 // finished (completed, failed, crashed, cancelled). Reviving that agent would
@@ -2200,7 +2249,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 			return WorkflowState{}, err
 		}
 	}
-	var bumped bool
+	var bumped, restarted bool
 	ran, err := IdemTx(ctx, s, sessionID, requestID, "swarm_workflow", &st, func(tx *sql.Tx) error {
 		switch decision {
 		case "retry":
@@ -2209,8 +2258,19 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				return err
 			}
 			newRound := wf.Round
-			bumped = it.Workflow != nil && (resumeBumpsRound(resumeSpec, runs, wf.Round, wf.ExtraRounds) ||
-				s.resumeRetryFixNeedsFreshBuilder(ctx, resumeSpec, runs, wf))
+			// One missing parallel reviewer at an unchanged sha restarts in place:
+			// the round, its other reviewers and their review worktree stay.
+			var restart wfRunRow
+			if it.Workflow != nil {
+				restart, restarted = sameRoundReviewerRestart(resumeSpec, runs, wf.Round)
+			}
+			extra := 1
+			if restarted {
+				extra = 0
+			} else {
+				bumped = it.Workflow != nil && (resumeBumpsRound(resumeSpec, runs, wf.Round, wf.ExtraRounds) ||
+					s.resumeRetryFixNeedsFreshBuilder(ctx, resumeSpec, runs, wf))
+			}
 			if bumped {
 				newRound++
 			}
@@ -2219,14 +2279,23 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 			// guarded flips -- a concurrent resume (or a fresh escalation
 			// racing this one) must not double-apply.
 			res, err := tx.ExecContext(ctx, `UPDATE workflows SET state = 'running', round = ?,
-				extra_rounds = extra_rounds + 1, escalation = NULL, worktrees_json = COALESCE(?, worktrees_json),
+				extra_rounds = extra_rounds + ?, escalation = NULL, worktrees_json = COALESCE(?, worktrees_json),
 				updated_at = ? WHERE id = ? AND state = 'escalated'`,
-				newRound, newWTJSON, db.Millis(s.now()), wf.ID)
+				newRound, extra, newWTJSON, db.Millis(s.now()), wf.ID)
 			if err != nil {
 				return err
 			}
 			if n, _ := res.RowsAffected(); n == 0 {
 				return errLostRace
+			}
+			if restarted {
+				// Back to 'waiting' with its sha and review worktree kept: the
+				// advance below spawns a fresh agent for the role in the same tree.
+				if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET state = 'waiting', agent_id = NULL,
+					auto_retries = 0, error = NULL, error_fatal = 0, ended_at = NULL
+					WHERE id = ? AND state IN ('failed', 'cancelled')`, restart.ID); err != nil {
+					return err
+				}
 			}
 			// Persist the note into workflows.context_json BEFORE advance runs
 			if note != "" {
@@ -2243,7 +2312,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				ItemKey:     it.Key,
 				State:       "running",
 				Round:       newRound,
-				ExtraRounds: wf.ExtraRounds + 1,
+				ExtraRounds: wf.ExtraRounds + extra,
 			}
 			return nil
 
@@ -2341,7 +2410,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				}
 			}
 		}
-		if note != "" && !bumped {
+		if note != "" && !bumped && !restarted {
 			var activeAgentID string
 			err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(agent_id, '') FROM workflow_runs
 				WHERE workflow_id = ? AND state = 'active' ORDER BY round DESC, created_at DESC LIMIT 1`, wf.ID).
