@@ -97,3 +97,25 @@ func TestDoctorShowsNoMCPSignInRowWithoutSharedRemoteServersOrKinds(t *testing.T
 		t.Errorf("only a kind without a checkable sign-in file is installed, rows = %v", rows)
 	}
 }
+
+func TestDoctorSignInIsNotFooledByAShortNameInsideOtherJSON(t *testing.T) {
+	home, user := t.TempDir(), t.TempDir()
+	cfg := Config{Home: home, UserHome: user}
+	putShared(t, home, mcpshare.Server{Name: "api", Transport: "http", URL: "https://api.example/mcp"})
+	// "api" appears inside another server's key and values, but api itself is not signed in
+	writeFile(t, cfg.Grok("mcp_credentials.json"), `{"rapid-tools":{"access_token":"api-token","url":"https://rapid.example/mcp"}}`)
+	d := Doctor{Home: home, UserHome: user, Cfg: cfg,
+		Installed: func(context.Context) []Kind { return []Kind{KindGrok} }}
+	if row, ok := mcpSignInRows(t, d)[KindGrok.Display()+" MCP sign-in"]; !ok || !strings.Contains(row.Detail, "api") {
+		t.Errorf("rows = %+v, want a warning that api is not signed in", row)
+	}
+	// signed in by the server's name, or by its URL under another key
+	writeFile(t, cfg.Grok("mcp_credentials.json"), `{"api":{"access_token":"x"}}`)
+	if rows := mcpSignInRows(t, d); len(rows) != 0 {
+		t.Errorf("signed in by name still has rows: %+v", rows)
+	}
+	writeFile(t, cfg.Grok("mcp_credentials.json"), `{"k1":{"url":"https://api.example/mcp"}}`)
+	if rows := mcpSignInRows(t, d); len(rows) != 0 {
+		t.Errorf("signed in by url still has rows: %+v", rows)
+	}
+}

@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 
@@ -31,8 +32,8 @@ const (
 // remote servers it is not signed in to. A warning, like the plugin rows: the
 // server still loads, it just cannot connect until signed in. A remote server
 // with a static secret in a header needs no sign-in, a local one never does.
-// It reads each sign-in file only to look for the server's name or URL, and
-// shows no content of it.
+// It reads each sign-in file only to look for the server's name or URL among
+// its keys, and shows no content of it.
 func (d Doctor) mcpSignIn(ctx context.Context) []Check {
 	servers, err := mcpshare.Open(d.Home).List()
 	if err != nil {
@@ -54,10 +55,10 @@ func (d Doctor) mcpSignIn(ctx context.Context) []Check {
 			continue
 		}
 		// a missing file is a kind nobody has signed in on: every remote server is missing
-		raw, _ := os.ReadFile(file)
+		signed := signedInTo(file)
 		var missing []string
 		for _, sv := range remote {
-			if !strings.Contains(string(raw), sv.Name) && !strings.Contains(string(raw), sv.URL) {
+			if !signed[sv.Name] && !signed[sv.URL] {
 				missing = append(missing, sv.Name)
 			}
 		}
@@ -72,6 +73,33 @@ func (d Doctor) mcpSignIn(ctx context.Context) []Check {
 			"Warning: not signed in to " + strings.Join(missing, ", ") + ". " + hint})
 	}
 	return out
+}
+
+// signedInTo is the set of server names and URLs a sign-in file holds a login
+// for: its top-level keys, and a "url" or "server_url" string inside a key's
+// object. A missing or unparseable file holds none. Matching whole keys, not
+// text, keeps a short server name from matching unrelated JSON.
+func signedInTo(file string) map[string]bool {
+	set := map[string]bool{}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return set
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return set
+	}
+	for k, v := range doc {
+		set[k] = true
+		if obj, ok := v.(map[string]any); ok {
+			for _, f := range []string{"url", "server_url"} {
+				if u, ok := obj[f].(string); ok {
+					set[u] = true
+				}
+			}
+		}
+	}
+	return set
 }
 
 // hasSecretHeader is true when a header holds a stored secret (mcpshare moved
