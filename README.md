@@ -231,6 +231,7 @@ swarm request-changes REQ COMMENT
 swarm items [--type T] [--status S] [-q TEXT]
 swarm open [KEY]                   open the board
 swarm kb search QUERY | kb status
+swarm mcp list | add NAME --url U | add NAME -- CMD... | add-json NAME JSON|- | remove|enable|disable NAME   the MCP servers every new agent loads
 swarm repos [--rescan] | repos add PATH
 swarm usage [--refresh]
 swarm settings | settings set KEY VALUE   print the settings, or change one (VALUE is JSON, or plain text for a text setting)

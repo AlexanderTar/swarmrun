@@ -26,6 +26,8 @@ Commands:
   repos [--rescan] | repos add PATH
   kb search QUERY | kb status
   mcp                              the stdio MCP server every agent launches
+  mcp list | add NAME --url U | add NAME -- CMD... | add-json NAME JSON|- | remove|enable|disable NAME
+                                   the MCP servers every new agent loads (secrets kept in ~/.swarm/mcp/secrets.json, mode 0600)
   hook <agent> <event>             the hook client every agent's config calls
   new --name N --intent feature|debug|chore [--repo PATH...] [--agent A --model M --effort E] [--request TEXT]
   start KEY [--agent A --model M --effort E] [--repo PATH...]

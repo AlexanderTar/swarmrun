@@ -460,14 +460,17 @@ func writeCodexTrust(codexHome, cwd string) error {
 		changed = true
 	}
 	if !changed {
-		return nil // already trusted under every key; do not rewrite the file
+		// already trusted under every key: no rewrite, but a 0644 copy
+		// (an older Swarm's) must not stay readable once shared MCP servers
+		// are written to it
+		return os.Chmod(cfg, 0o600)
 	}
 	doc["projects"] = projects
 	out, err := toml.Marshal(doc)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(cfg, out, 0o644)
+	return writeSecretFile(cfg, out)
 }
 
 type codexTranscriptEnvelope struct {

@@ -217,7 +217,7 @@ func (a *Agy) setupEnv(s Spec) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(filepath.Join(agyHome, ".gemini", "config", "mcp_config.json"), mcpCfg, 0o644); err != nil {
+	if err := writeSecretFile(filepath.Join(agyHome, ".gemini", "config", "mcp_config.json"), mcpCfg); err != nil {
 		return nil, err
 	}
 	if s.Instructions != "" {

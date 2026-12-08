@@ -19,6 +19,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 // Spec is what a caller assembles to launch or resume one agent session.
@@ -307,6 +308,13 @@ func newUUIDv4() string {
 // shared with every ~/.claude.json writer.
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 	return install.WriteFileAtomic(path, data, mode)
+}
+
+// writeSecretFile is writeFileAtomic for launch files that carry (or will
+// carry) a shared MCP server's secrets: it forces 0600 even when the file
+// already exists at another mode, which writeFileAtomic would keep.
+func writeSecretFile(path string, data []byte) error {
+	return mcpshare.WriteSecretFile(path, data)
 }
 
 // registry is filled by each adapter's own file through register() in an init
