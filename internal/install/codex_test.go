@@ -508,7 +508,7 @@ func TestLegacyRemoversLeaveV2EntriesAlone(t *testing.T) {
 	if _, err := install.WriteCursor(c); err != nil {
 		t.Fatal(err)
 	}
-	paths := []string{c.Codex("hooks.json"), c.Cursor("hooks.json"), c.Cursor("mcp.json")}
+	paths := []string{c.Codex("hooks.json"), c.Cursor("hooks.json")}
 	before := map[string]string{}
 	for _, p := range paths {
 		b, err := os.ReadFile(p)

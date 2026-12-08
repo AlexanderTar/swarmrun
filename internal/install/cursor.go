@@ -13,22 +13,17 @@ import (
 // codex's and agy's, and it runs hooks through /bin/zsh, so a command is a string.
 var cursorEvents = []string{"sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "preCompact", "stop"}
 
-// CursorMCP is the "swarm" entry for ~/.cursor/mcp.json. Cursor passes no
-// environment to MCP servers, so every variable is mapped with ${env:NAME} (L16;
-// the shim treats a ${env: value as unset). SWARM_AGENT_KIND is a literal because
-// it never varies for cursor.
-func CursorMCP(c Config) map[string]any {
-	return map[string]any{
-		"type":    "stdio",
-		"command": c.Bin,
-		"args":    []string{"mcp"},
-		"env": map[string]string{
-			"SWARM_URL":        "${env:SWARM_URL}",
-			"SWARM_SESSION":    "${env:SWARM_SESSION}",
-			"SWARM_TOKEN_FILE": "${env:SWARM_TOKEN_FILE}",
-			"SWARM_AGENT_KIND": "cursor",
-		},
-	}
+// isInstalledCursorMCP reports whether entry is the "swarm" server an earlier
+// install wrote into ~/.cursor/mcp.json (stdio `<bin> mcp`, kind cursor). Cursor
+// launches now carry swarm in their own isolated mcp.json, so install removes
+// that entry and nothing else: not another server, nor a "swarm" the user
+// configured differently. The binary path is not compared: an old install may
+// have used another one.
+func isInstalledCursorMCP(entry any) bool {
+	sw, _ := entry.(map[string]any)
+	args, _ := sw["args"].([]any)
+	env, _ := sw["env"].(map[string]any)
+	return len(args) == 1 && args[0] == "mcp" && env["SWARM_AGENT_KIND"] == "cursor"
 }
 
 // CursorHooks is the whole ~/.cursor/hooks.json swarm produces, for tests and doctor.
@@ -48,17 +43,10 @@ func WriteCursor(c Config) ([]string, error) {
 	var changed []string
 
 	mcpPath := c.Cursor("mcp.json")
-	wrote, err := EditJSON(mcpPath, true, func(m map[string]any) error {
-		servers, _ := m["mcpServers"].(map[string]any)
-		if servers == nil {
-			servers = map[string]any{}
-			m["mcpServers"] = servers
+	wrote, err := EditJSON(mcpPath, false, func(m map[string]any) error {
+		if servers, _ := m["mcpServers"].(map[string]any); isInstalledCursorMCP(servers["swarm"]) {
+			delete(servers, "swarm")
 		}
-		entry, err := toAny(CursorMCP(c))
-		if err != nil {
-			return err
-		}
-		servers["swarm"] = entry
 		return nil
 	})
 	if err != nil {
@@ -188,41 +176,7 @@ func RemoveLegacyCursor(c Config) ([]string, error) {
 }
 
 func CheckCursor(ctx context.Context, c Config, run execx.Runner) []Check {
-	return []Check{cursorMCPCheck(c), cursorHookCheck(c), cursorAttributionCheck(c), CheckSkills(c, KindCursor)}
-}
-
-func cursorMCPCheck(c Config) Check {
-	p := c.Cursor("mcp.json")
-	body, err := os.ReadFile(p)
-	if err != nil {
-		return Check{"Cursor MCP", false, "Not installed. Run swarm install."}
-	}
-	var f struct {
-		MCPServers map[string]struct {
-			Command string            `json:"command"`
-			Args    []string          `json:"args"`
-			Env     map[string]string `json:"env"`
-		} `json:"mcpServers"`
-	}
-	if err := json.Unmarshal(body, &f); err != nil {
-		return Check{"Cursor MCP", false, "Invalid " + p + ". Run swarm install."}
-	}
-	entry, ok := f.MCPServers["swarm"]
-	if !ok {
-		return Check{"Cursor MCP", false, "The swarm MCP server is missing from " + p + ". Run swarm install."}
-	}
-	if entry.Command != c.Bin {
-		return Check{"Cursor MCP", false, "The swarm MCP server points at " + entry.Command + ". Run swarm install."}
-	}
-	for _, k := range []string{"SWARM_URL", "SWARM_SESSION", "SWARM_TOKEN_FILE"} {
-		if entry.Env[k] != "${env:"+k+"}" {
-			return Check{"Cursor MCP", false, k + " is not mapped with ${env:…} in " + p + ". Run swarm install."}
-		}
-	}
-	if entry.Env["SWARM_AGENT_KIND"] != "cursor" {
-		return Check{"Cursor MCP", false, "SWARM_AGENT_KIND is not \"cursor\" in " + p + ". Run swarm install."}
-	}
-	return Check{"Cursor MCP", true, p}
+	return []Check{cursorHookCheck(c), cursorAttributionCheck(c), CheckSkills(c, KindCursor)}
 }
 
 func cursorHookCheck(c Config) Check {
