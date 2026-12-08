@@ -277,8 +277,8 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// recordSource writes the absolute checkout and the PATH this process runs with, for the
-// self-update's helper (a launchd job has no shell PATH of its own).
+// recordSource writes the absolute checkout, the PATH this process runs with (a launchd job has
+// no shell PATH of its own) and the commit being installed, for the self-update.
 func recordSource(cfg install.Config, dir string) error {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
@@ -287,7 +287,15 @@ func recordSource(cfg install.Config, dir string) error {
 	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
 		return fmt.Errorf("%s is not a folder: pass the Swarm source checkout", abs)
 	}
-	return cfg.RecordSource(abs, install.LaunchPath(os.Getenv("PATH"), cfg.UserHome))
+	if err := cfg.RecordSource(abs, install.LaunchPath(os.Getenv("PATH"), cfg.UserHome)); err != nil {
+		return err
+	}
+	// make install builds the checkout's HEAD; the self-update compares origin/main with this
+	// commit. Not a git checkout (or no git): record none, and the check falls back to HEAD.
+	if out, err := execx.Run(context.Background(), "git", "-C", abs, "rev-parse", "HEAD"); err == nil {
+		return cfg.RecordInstalled(strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // cmdRestart restarts the installed daemon (bootout, wait, bootstrap) after

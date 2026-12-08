@@ -248,3 +248,90 @@ func TestSelfUpdateSaysNothingAboutAShaTheUserSentBack(t *testing.T) {
 		t.Fatalf("notified = %+v, want the next sha announced", r.notified)
 	}
 }
+
+// make install records the commit it installed. A pull whose build then failed leaves the checkout
+// at origin/main but the installed Swarm behind, so the update is still on offer.
+func TestSelfUpdateStaysOfferedWhenTheBuildFailedAfterThePull(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	installed := git(t, r.u.checkout, "rev-parse", "HEAD")
+	if err := r.cfg.RecordInstalled(installed); err != nil {
+		t.Fatal(err)
+	}
+	sha := r.u.push(t, "new main")
+	git(t, r.u.checkout, "pull", "--ff-only") // the helper pulled, then the build failed
+	r.up.Pass(ctx)
+	want := UpdateInfo{SHA: sha, Subject: "new main"}
+	if st := r.state(); st.Ready == nil || *st.Ready != want {
+		t.Fatalf("state = %+v, want %+v still ready: the installed Swarm is behind origin/main", st, want)
+	}
+	if len(r.opened) != 1 || r.closed != 0 {
+		t.Fatalf("opened %d, closed %d; want a request open so the user can retry", len(r.opened), r.closed)
+	}
+	// Doctor reads the same story: the build failed and the update is still waiting, not "up to date".
+	failed := SelfUpdateRun{SHA: sha, State: RunFailed, StartedAt: time.Now(), FinishedAt: time.Now(), Failed: "build", Error: "make: *** [build] Error 2"}
+	if err := writeSelfUpdateRun(r.cfg.Home, failed); err != nil {
+		t.Fatal(err)
+	}
+	row, _ := Doctor{Home: r.cfg.Home}.selfUpdate()
+	if strings.Contains(row.Detail, "Up to date") || !strings.Contains(row.Detail, "build step") || !strings.Contains(row.Detail, "Update ready") {
+		t.Fatalf("doctor = %q, want the failed build and the update still ready", row.Detail)
+	}
+
+	// Once make install records the new commit, the check is quiet and the request is withdrawn.
+	if err := r.cfg.RecordInstalled(sha); err != nil {
+		t.Fatal(err)
+	}
+	r.up.Pass(ctx)
+	if st := r.state(); st.Ready != nil || st.Warn != "" || r.closed != 1 {
+		t.Fatalf("state = %+v, closed %d; want up to date and the request closed", st, r.closed)
+	}
+}
+
+func TestSelfUpdateRemembersTheShaTheUserSentBack(t *testing.T) {
+	r := newRig(t)
+	ctx := context.Background()
+	sha := r.u.push(t, "new main")
+	r.openErr = ErrUpdateDeclined
+	r.up.Pass(ctx)
+	want := UpdateInfo{SHA: sha, Subject: "new main"}
+	if st := r.state(); st.Declined == nil || *st.Declined != want || st.Ready != nil {
+		t.Fatalf("state = %+v, want %+v shown as declined", st, want)
+	}
+	// A newer main is asked about afresh, and the old decline is forgotten.
+	r.openErr = nil
+	r.u.push(t, "next main")
+	r.up.Pass(ctx)
+	if st := r.state(); st.Declined != nil || st.Ready == nil {
+		t.Fatalf("state = %+v, want the new sha ready and no decline", st)
+	}
+}
+
+// Whatever stops an update (dirty, diverged, off main) withdraws the request that was open, so the
+// user is never asked to approve one the helper would refuse.
+func TestSelfUpdateClosesAnOpenRequestWhenTheCheckoutStopsBeingUpdatable(t *testing.T) {
+	for name, tc := range map[string]func(t *testing.T, r *updateRig){
+		"dirty tree": func(t *testing.T, r *updateRig) {
+			if err := os.WriteFile(filepath.Join(r.u.checkout, "a.txt"), []byte("edited"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"diverged":       func(t *testing.T, r *updateRig) { commit(t, r.u.checkout, "local.txt", "local only") },
+		"another branch": func(t *testing.T, r *updateRig) { git(t, r.u.checkout, "switch", "-c", "feature") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			ctx := context.Background()
+			r.u.push(t, "new main")
+			r.up.Pass(ctx)
+			if len(r.opened) != 1 || r.closed != 0 {
+				t.Fatalf("opened %d, closed %d; want the request open", len(r.opened), r.closed)
+			}
+			tc(t, r)
+			r.up.Pass(ctx)
+			if st := r.state(); st.Warn == "" || r.closed != 1 {
+				t.Fatalf("state = %+v, closed %d; want a warning and the request closed", st, r.closed)
+			}
+		})
+	}
+}

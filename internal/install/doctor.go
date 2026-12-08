@@ -520,6 +520,8 @@ func (d Doctor) selfUpdate() (Check, bool) {
 		status = "Update ready: " + shortSHA(st.Ready.SHA) + " " + st.Ready.Subject + ". Approve it in Needs you."
 	case st.Warn != "":
 		status = "Warning: " + st.Warn
+	case st.Declined != nil:
+		status = "Update " + shortSHA(st.Declined.SHA) + " " + st.Declined.Subject + " was sent back; Swarm asks again when origin/main moves on."
 	case st.CheckedAt.IsZero():
 		status = "Not checked since the update ran."
 	default:

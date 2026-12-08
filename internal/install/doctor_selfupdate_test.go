@@ -24,6 +24,7 @@ func TestDoctorShowsTheSwarmUpdateState(t *testing.T) {
 		{"nothing written yet shows no row", nil, nil, false, nil, nil},
 		{"current", &SelfUpdateState{CheckedAt: now.Add(-time.Minute)}, nil, true, []string{"Up to date"}, []string{"ready", "failed"}},
 		{"update ready", &SelfUpdateState{CheckedAt: now, Ready: ready}, nil, true, []string{"0123456", "add the updater", "Needs you"}, []string{"0123456789abcdef"}},
+		{"sent back", &SelfUpdateState{CheckedAt: now, Declined: ready}, nil, true, []string{"sent back", "0123456", "add the updater"}, []string{"Up to date", "ready"}},
 		{"dirty checkout", &SelfUpdateState{CheckedAt: now, Warn: "/src/swarmrun has uncommitted changes"}, nil, true, []string{"/src/swarmrun has uncommitted changes"}, nil},
 		{"running", &SelfUpdateState{CheckedAt: now, Ready: ready}, &SelfUpdateRun{SHA: "0123456789abcdef", State: RunRunning, StartedAt: now.Add(-time.Minute)}, true, []string{"Updating to 0123456"}, nil},
 		{"a run that died long ago is not still running", &SelfUpdateState{CheckedAt: now}, &SelfUpdateRun{SHA: "abc", State: RunRunning, StartedAt: now.Add(-5 * time.Hour)}, true, []string{"Up to date"}, []string{"Updating"}},

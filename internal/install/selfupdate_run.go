@@ -148,7 +148,16 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 	}
 	save()
 	for _, s := range steps {
-		out, err := a.Run(ctx, s.dir, env, s.argv[0], s.argv[1:]...)
+		var out []byte
+		var err error
+		if s.name == "pull" { // the checkout may have been edited since the check that offered this update
+			if dirty, derr := a.Run(ctx, s.dir, env, "git", "status", "--porcelain", "--untracked-files=no"); derr != nil || strings.TrimSpace(string(dirty)) != "" {
+				out, err = dirty, errors.New("the checkout has uncommitted changes")
+			}
+		}
+		if err == nil {
+			out, err = a.Run(ctx, s.dir, env, s.argv[0], s.argv[1:]...)
+		}
 		step := SelfUpdateStep{Name: s.name, OK: err == nil, At: a.Now()}
 		if err != nil {
 			step.Error = err.Error()
