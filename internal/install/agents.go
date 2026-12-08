@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/grokhome"
@@ -26,6 +27,9 @@ type AgentsOpts struct {
 	LookPath       func(string) (string, error)
 	Out            io.Writer
 	ClaudeSessions ClaudeSessionsFunc // D3: the daemon's finished Claude sessions, for the trust prune
+	// PluginsLockWait sleeps between tries of plugins.lock while the plugin step
+	// waits for a running update or launch; nil sleeps for real.
+	PluginsLockWait func(context.Context, time.Duration) bool
 }
 
 // agentBinaries maps a kind to the CLI whose presence means "installed".
@@ -145,6 +149,9 @@ func Agents(ctx context.Context, o AgentsOpts) error {
 	return o.syncPlugins(ctx, installed)
 }
 
+// installLockWait is how long swarm install's plugin step waits for plugins.lock.
+const installLockWait = 5 * time.Minute
+
 func (o AgentsOpts) syncPlugins(ctx context.Context, installed []Kind) error {
 	log, err := os.OpenFile(o.Cfg.Logs("install.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
@@ -157,7 +164,16 @@ func (o AgentsOpts) syncPlugins(ctx context.Context, installed []Kind) error {
 	}
 	defer log.Close()
 	p := Plugins{Cfg: o.Cfg, Run: o.Run, HTTP: o.HTTP, MarketplaceURL: o.MarketplaceURL, Log: log}
-	for _, r := range p.Sync(ctx, installed) {
+	// The daemon's hourly update and every agent launch share plugins.lock: wait
+	// for them rather than rewrite plugin folders under a reader.
+	var results []PluginResult
+	if release, err := LockPluginsExclusive(ctx, o.Cfg.Home, installLockWait, o.PluginsLockWait); err != nil {
+		fmt.Fprintf(o.Out, "  skipped the plugins: %v; run swarm install again in a few minutes\n", err)
+	} else {
+		results = p.Sync(ctx, installed)
+		release()
+	}
+	for _, r := range results {
 		switch {
 		case r.Err != nil:
 			fmt.Fprintf(o.Out, "✗ %s: %s — %v\n", r.Kind, r.Plugin, r.Err)

@@ -64,6 +64,14 @@ func newLoopRig(t *testing.T, stop int) *loopRig {
 	return r
 }
 
+func (r *loopRig) waitedTotal() time.Duration {
+	var t time.Duration
+	for _, w := range r.waits {
+		t += w
+	}
+	return t
+}
+
 func TestPluginLoopFirstPassTwoMinutesAfterStartThenHourlyWithJitter(t *testing.T) {
 	r := newLoopRig(t, 3)
 	r.jitter = 4 * time.Minute

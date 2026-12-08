@@ -1635,8 +1635,11 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	// Every error after the insert must retire this session. Launch, pre-run,
 	// and stale-pane cleanup can fail before Tmux.Start; leaving their rows
 	// spawning would make a later exhausted retry look live forever.
+	// Hold the plugins still while this launch reads them, until its first hook.
+	s.holdPluginsForLaunch(ctx, ses.ID)
 	defer func() {
 		if retErr != nil {
+			s.releasePluginsForLaunch(ses.ID)
 			if err := s.failSession(context.WithoutCancel(ctx), a, ses, retErr.Error()); err != nil {
 				s.logf("start session %s: record failure: %v", a.Name, err)
 			}

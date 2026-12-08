@@ -2,12 +2,8 @@ package install
 
 import (
 	"context"
-	"errors"
 	"math/rand/v2"
-	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -22,8 +18,7 @@ const (
 	// pluginBackoffMax.
 	pluginBackoffBase = time.Hour
 	pluginBackoffMax  = 24 * time.Hour
-	// pluginLockPoll is how often a pass retries a held plugins.lock, for up to
-	// PluginLaunchWindow plus a poll: a launch holds it shared for that long.
+	// pluginLockPoll is how often a held plugins.lock is retried.
 	pluginLockPoll = 5 * time.Second
 )
 
@@ -76,7 +71,7 @@ func (u *PluginUpdater) Pass(ctx context.Context) {
 	if len(due) == 0 {
 		return
 	}
-	release, err := u.lock(ctx)
+	release, err := LockPluginsExclusive(ctx, u.Home, PluginLaunchWindow, u.wait)
 	if err != nil {
 		u.logf("plugin update skipped: %v", err)
 		return
@@ -85,19 +80,6 @@ func (u *PluginUpdater) Pass(ctx context.Context) {
 	u.record(ctx, now, due, u.Update(ctx, due, u.Live))
 	if err := WritePluginUpdateState(u.Home, u.state); err != nil {
 		u.logf("plugin update state not saved: %v", err)
-	}
-}
-
-// lock takes plugins.lock exclusively, waiting out a launch window.
-func (u *PluginUpdater) lock(ctx context.Context) (func(), error) {
-	for waited := time.Duration(0); ; waited += pluginLockPoll {
-		release, err := TryLockPlugins(u.Home)
-		if !errors.Is(err, ErrPluginsBusy) {
-			return release, err
-		}
-		if waited > PluginLaunchWindow || !u.wait(ctx, pluginLockPoll) {
-			return nil, err
-		}
 	}
 }
 
@@ -145,14 +127,7 @@ func (u *PluginUpdater) wait(ctx context.Context, d time.Duration) bool {
 	if u.Wait != nil {
 		return u.Wait(ctx, d)
 	}
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
+	return sleepCtx(ctx, d)
 }
 
 func (u *PluginUpdater) jitter() time.Duration {
@@ -166,32 +141,4 @@ func (u *PluginUpdater) logf(format string, args ...any) {
 	if u.Log != nil {
 		u.Log(format, args...)
 	}
-}
-
-// PluginLaunchWindow is how long an agent launch may hold plugins.lock shared
-// while it waits for its first hook.
-const PluginLaunchWindow = 2 * time.Minute
-
-// ErrPluginsBusy means plugins.lock is held by someone else.
-var ErrPluginsBusy = errors.New("plugins.lock is held by a launch or another update")
-
-// TryLockPlugins takes <home>/plugins.lock exclusively without waiting. The
-// kernel drops the lock if the holder dies.
-func TryLockPlugins(home string) (release func(), err error) {
-	return flockPlugins(home, syscall.LOCK_EX|syscall.LOCK_NB)
-}
-
-func flockPlugins(home string, how int) (func(), error) {
-	f, err := os.OpenFile(filepath.Join(home, "plugins.lock"), os.O_CREATE|os.O_RDWR, 0o600)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), how); err != nil {
-		f.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
-			return nil, ErrPluginsBusy
-		}
-		return nil, err
-	}
-	return func() { f.Close() }, nil // closing releases the lock
 }
