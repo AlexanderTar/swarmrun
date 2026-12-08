@@ -1,0 +1,14 @@
+Marketplace `superpowers-marketplace`
+/scratch/codex/ch/.tmp/marketplaces/superpowers-marketplace/.claude-plugin/marketplace.json
+
+PLUGIN                                                          STATUS              VERSION  SOURCE
+superpowers@superpowers-marketplace                             installed, enabled  7.0.2    https://github.com/obra/superpowers.git
+superpowers-chrome@superpowers-marketplace                      not installed                https://github.com/obra/superpowers-chrome.git
+elements-of-style@superpowers-marketplace                       not installed                https://github.com/obra/the-elements-of-style.git
+episodic-memory@superpowers-marketplace                         not installed                https://github.com/obra/episodic-memory.git
+superpowers-lab@superpowers-marketplace                         not installed                https://github.com/obra/superpowers-lab.git
+superpowers-developing-for-claude-code@superpowers-marketplace  not installed                https://github.com/obra/superpowers-developing-for-claude-code.git
+superpowers-dev@superpowers-marketplace                         not installed                https://github.com/obra/superpowers.git, ref `dev`
+claude-session-driver@superpowers-marketplace                   not installed                https://github.com/obra/claude-session-driver.git
+private-journal-mcp@superpowers-marketplace                     not installed                https://github.com/obra/private-journal-mcp.git
+double-shot-latte@superpowers-marketplace                       not installed                https://github.com/obra/double-shot-latte.git

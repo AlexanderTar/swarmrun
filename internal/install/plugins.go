@@ -220,10 +220,8 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		for _, line := range strings.Split(string(out), "\n") {
-			if name := strings.Fields(line); len(name) > 0 {
-				have[name[0]] = true
-			}
+		for _, pl := range ParseCodexPluginList(out) {
+			have[pl.Name] = true
 		}
 	case KindAgy:
 		out, err := p.run(ctx, "agy", "plugin", "list")
@@ -254,16 +252,9 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		var f struct {
-			Plugins []struct {
-				Record struct {
-					ID string `json:"id"`
-				} `json:"record"`
-			} `json:"plugins"`
-		}
-		if json.Unmarshal(out, &f) == nil {
-			for _, pl := range f.Plugins {
-				have[pl.Record.ID] = true
+		if list, err := ParseMusePluginList(out); err == nil {
+			for _, pl := range list {
+				have[pl.Name] = true
 			}
 		}
 	}

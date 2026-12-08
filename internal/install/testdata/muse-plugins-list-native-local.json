@@ -1,0 +1,158 @@
+{
+  "plugins": [
+    {
+      "record": {
+        "id": "superpowers",
+        "display_name": "Superpowers",
+        "version": "7.0.2",
+        "description": "Core skills library for Muse: TDD, debugging, collaboration patterns, and proven techniques",
+        "manifest_family": "native",
+        "enabled": true,
+        "trust": "user-local",
+        "source": {
+          "provenance": "native-local",
+          "path": "/Users/someone/GitHub/superpowers"
+        },
+        "installed_at": "2026-12-08T09:42:47.841351Z",
+        "updated_at": null,
+        "manifest_sha256": "sha256:56f1ce972975db8f6efe65e6b0136e7cbcc3a1c3ca22658e2fae01f132af7c9a",
+        "package_sha256": "sha256:6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610",
+        "cache_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package"
+      },
+      "warning": "third-party plugin: hooks require review before activation; skills are active without review while the plugin is enabled",
+      "plugin": {
+        "id": "superpowers",
+        "display_name": "Superpowers",
+        "version": "7.0.2",
+        "description": "Core skills library for Muse: TDD, debugging, collaboration patterns, and proven techniques",
+        "manifest_family": "native",
+        "capabilities": {
+          "skills": [
+            {
+              "id": "brainstorming",
+              "path": "skills/brainstorming/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/brainstorming/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "diagnosing-superpowers",
+              "path": "skills/diagnosing-superpowers/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/diagnosing-superpowers/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "dispatching-parallel-agents",
+              "path": "skills/dispatching-parallel-agents/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/dispatching-parallel-agents/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "executing-plans",
+              "path": "skills/executing-plans/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/executing-plans/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "finishing-a-development-branch",
+              "path": "skills/finishing-a-development-branch/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/finishing-a-development-branch/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "receiving-code-review",
+              "path": "skills/receiving-code-review/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/receiving-code-review/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "requesting-code-review",
+              "path": "skills/requesting-code-review/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/requesting-code-review/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "subagent-driven-development",
+              "path": "skills/subagent-driven-development/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/subagent-driven-development/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "systematic-debugging",
+              "path": "skills/systematic-debugging/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/systematic-debugging/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "test-driven-development",
+              "path": "skills/test-driven-development/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/test-driven-development/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "using-git-worktrees",
+              "path": "skills/using-git-worktrees/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/using-git-worktrees/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "using-superpowers",
+              "path": "skills/using-superpowers/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/using-superpowers/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "verification-before-completion",
+              "path": "skills/verification-before-completion/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/verification-before-completion/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "writing-plans",
+              "path": "skills/writing-plans/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/writing-plans/SKILL.md",
+              "enabled_default": true
+            },
+            {
+              "id": "writing-skills",
+              "path": "skills/writing-skills/SKILL.md",
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/skills/writing-skills/SKILL.md",
+              "enabled_default": true
+            }
+          ],
+          "hooks": [
+            {
+              "id": "session-start",
+              "event": "SessionStart",
+              "matcher": null,
+              "command": [
+                "bash",
+                "hooks/session-start"
+              ],
+              "shell_command": null,
+              "source_path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package/hooks/session-start",
+              "source_relative_path": "hooks/session-start",
+              "timeout_ms": 5000,
+              "async": false,
+              "compatibility_name": null
+            }
+          ],
+          "mcp_servers": [],
+          "commands": [],
+          "reminders": [],
+          "session_providers": []
+        }
+      },
+      "valid": true,
+      "active": true,
+      "active_scope": "installed-plugin",
+      "diagnostics": [
+        {
+          "code": "multiple-manifests",
+          "severity": "warning",
+          "message": "selected `.muse-plugin/plugin.json`; ignoring `.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`",
+          "path": "/scratch/muse/data/muse/plugins/cache/local/superpowers/6f446c8ce4ec58048c42f60c29d4e63576a47c18aebf42174f148a8916a28610/package"
+        }
+      ]
+    }
+  ]
+}
