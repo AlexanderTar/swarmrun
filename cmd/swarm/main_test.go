@@ -171,39 +171,8 @@ func startDaemon(t *testing.T) (url, home string, stop func()) {
 	t.Setenv("SWARM_TMUX_SOCKET", fmt.Sprintf("swarm-test-%d", os.Getpid()))
 	home = t.TempDir()
 	scan, _ := filepath.EvalSymlinks(t.TempDir())
-	ctx, cancel := context.WithCancel(context.Background())
-	ready := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() {
-		done <- serve(ctx, daemonConfig{UserHome: t.TempDir(), Home: home, Port: 0, ScanRoot: scan, Embedder: offlineEmb{}, Log: t.Logf,
-			Ready: func(addr string) { ready <- addr }})
-	}()
-	select {
-	case addr := <-ready:
-		url = "http://" + addr
-	case err := <-done:
-		t.Fatalf("serve: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("daemon did not start")
-	}
-	stopped := false
-	stop = func() {
-		if stopped {
-			return
-		}
-		stopped = true
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("serve returned %v", err)
-			}
-		case <-time.After(7 * time.Second):
-			t.Error("daemon did not stop")
-		}
-	}
-	t.Cleanup(stop)
-	return url, home, stop
+	addr, stop := startServe(t, daemonConfig{UserHome: t.TempDir(), Home: home, Port: 0, ScanRoot: scan, Embedder: offlineEmb{}, Log: t.Logf})
+	return "http://" + addr, home, stop
 }
 
 func TestDaemonAndClientCommands(t *testing.T) {
