@@ -6,7 +6,15 @@
 #                                                       diff it against skills/vendor/<skill>
 #   vendor-check.sh [--root DIR] --diff    skill        print the hand edits in skills/vendor/<skill>
 #                                                       that no patch covers yet, as a new patch
+#   vendor-check.sh [--root DIR] --refresh [skill...]   for each source whose upstream changed, re-copy
+#                                                       it, re-apply the patches and move the pin
+#                                                       (graphify also bumps the CLI pin and its docs)
 #
+# --refresh prints "refreshed <skill>" for a skill it moved and "patch-failed <skill> <patch>" for one
+# whose patch no longer applies (that skill is left untouched, the others still refresh, and the exit
+# code is 1). Any other failure exits 2.
+#
+# A "- Exclude: <path-in-skill>" line drops upstream files we don't ship (before the patches apply).
 # The pins live in each skill's VENDORED.md, one "- Pin:" line per upstream source:
 #   - Pin: git <repo-url>@<commit> <path-in-repo> [<dest-in-skill>]
 #   - Pin: pypi <package>@<version> <wheel-sha256> <path-in-wheel> [<dest-in-skill>]
@@ -28,13 +36,13 @@ SKILLS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --root) ROOT=$(cd "${2:?--root needs a directory}" && pwd); shift ;;
-    --verify | --diff) MODE=$1 ;;
+    --verify | --diff | --refresh) MODE=$1 ;;
     -*) die "unknown flag $1" ;;
     *) SKILLS+=("$1") ;;
   esac
   shift
 done
-[ -n "$MODE" ] || die "usage: vendor-check.sh [--root DIR] (--verify [skill...] | --diff skill)"
+[ -n "$MODE" ] || die "usage: vendor-check.sh [--root DIR] (--verify [skill...] | --refresh [skill...] | --diff skill)"
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -98,18 +106,24 @@ stage() {
   esac
 }
 
+# pypi_release PKG [VERSION]: "<version> <wheel-url> <wheel-sha256>" of that release, or the latest.
+pypi_release() {
+  curl -fsSL "$PYPI/pypi/$1${2:+/$2}/json" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+for u in d["urls"]:
+    if u["packagetype"] == "bdist_wheel":
+        print(d["info"]["version"], u["url"], u["digests"]["sha256"])
+        break' || die "cannot read PyPI release $1 ${2:-latest}"
+}
+
 # wheel PKG VERSION SHA256: download the release's wheel, check it against the pinned hash,
 # unpack it once per run; prints the directory.
 wheel() {
   local dir="$WORK/pypi/$1-$2" url got
   if [ ! -d "$dir" ]; then
     mkdir -p "$dir"
-    url=$(curl -fsSL "$PYPI/pypi/$1/$2/json" | python3 -I -c '
-import json, sys
-for u in json.load(sys.stdin)["urls"]:
-    if u["packagetype"] == "bdist_wheel":
-        print(u["url"])
-        break') || die "cannot read the PyPI release $1 $2"
+    url=$(pypi_release "$1" "$2" | cut -d' ' -f2)
     [ -n "$url" ] || die "$1 $2 has no wheel on PyPI"
     curl -fsSL -o "$WORK/pypi/$1-$2.whl" "$url" || die "cannot download $url"
     got=$(python3 -I -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest())' "$WORK/pypi/$1-$2.whl")
@@ -119,19 +133,23 @@ for u in json.load(sys.stdin)["urls"]:
   printf '%s\n' "$dir"
 }
 
-# build SKILL TREE: the skill's tree as its pins and patches produce it.
-# Returns 3 (after naming the patch) when a patch no longer applies.
+# build SKILL TREE [PINFILE]: the skill's tree as its pins (default: its VENDORED.md's) and patches
+# produce it. Returns 3 (naming the patch in FAILED_PATCH) when a patch no longer applies.
 build() {
-  local skill=$1 tree=$2 kind rest patch
+  local skill=$1 tree=$2 pinfile=${3:-} kind rest patch path
   mkdir -p "$tree"
   while read -r kind rest; do
     [ -n "$kind" ] || continue
     # shellcheck disable=SC2086 # the pin line is space-separated words by design
     stage "$tree" "$kind" $rest
-  done < <(pins "$skill")
+  done < <(if [ -n "$pinfile" ]; then cat "$pinfile"; else pins "$skill"; fi)
+  while read -r path; do
+    rm -rf "${tree:?}/$path"
+  done < <(sed -n 's/^- Exclude: //p' "$VENDOR/$skill/VENDORED.md")
   for patch in "$PATCHES/$skill"/*.patch; do
     if ! (cd "$tree" && git apply --whitespace=nowarn "$patch") 2>"$WORK/apply.err"; then
-      echo "vendor-check: $skill: patch $(basename "$patch") does not apply:" >&2
+      FAILED_PATCH=$(basename "$patch")
+      echo "vendor-check: $skill: patch $FAILED_PATCH does not apply:" >&2
       sed 's/^/  /' "$WORK/apply.err" >&2
       return 3
     fi
@@ -175,8 +193,103 @@ show_diff() {
   (cd "$out" && git diff --no-index --no-prefix --binary a b) || [ $? -eq 1 ]
 }
 
+# bump KIND ARGS...: print the pin line as it reads against the upstream's latest, which is the
+# same line when the pinned path (git) or the release (pypi) did not change.
+bump() {
+  local kind=$1 repo head latest wsha
+  shift
+  case "$kind" in
+    git)
+      repo=$(clone "${1%@*}")
+      head=$(git -C "$repo" rev-parse HEAD)
+      if git -C "$repo" diff --quiet "${1##*@}" "$head" -- "$2" 2>/dev/null; then
+        echo "git $*"
+      else
+        echo "git ${1%@*}@$head ${*:2}"
+      fi
+      ;;
+    pypi)
+      read -r latest _ wsha < <(pypi_release "${1%@*}")
+      if [ "$latest" = "${1##*@}" ]; then
+        echo "pypi $*"
+      else
+        echo "pypi ${1%@*}@$latest $wsha ${*:3}"
+      fi
+      ;;
+    *) die "unknown pin kind $kind" ;;
+  esac
+}
+
+# replace_literal FILE OLD NEW: swap OLD for NEW where it stands alone (not inside a longer
+# number or dotted version).
+replace_literal() {
+  OLD=$2 NEW=$3 perl -pi -e 's/(?<![0-9.])\Q$ENV{OLD}\E(?![0-9])/$ENV{NEW}/g' "$1"
+}
+
+# bump_graphify_cli OLD NEW: the graphify CLI pin (internal/install/graphify.go) and every doc and
+# test that names that version, outside the vendored trees and the generated mirror.
+bump_graphify_cli() {
+  local f files
+  files=$(grep -rlF --include='*.go' --include='*.md' -e "$1" "$ROOT/internal" "$ROOT/cmd" "$ROOT/skills" "$ROOT/README.md" 2>/dev/null |
+    grep -v -e '/internal/install/skills/' -e '/skills/vendor/[^/]*/' || true)
+  for f in $files; do
+    replace_literal "$f" "$1" "$2"
+  done
+}
+
+# refresh_pins SKILL OLDPINS NEWPINS: move the pin values and the date in VENDORED.md.
+refresh_pins() {
+  local skill=$1 old new oldv newv md="$VENDOR/$1/VENDORED.md"
+  while IFS= read -r old <&3 && IFS= read -r new <&4; do
+    [ "$old" != "$new" ] || continue
+    oldv=$(echo "$old" | cut -d' ' -f2)
+    newv=$(echo "$new" | cut -d' ' -f2)
+    echo "  ${newv%@*}: ${oldv##*@} -> ${newv##*@}"
+    replace_literal "$md" "${oldv##*@}" "${newv##*@}"
+    if [ "${old%% *}" = pypi ]; then
+      # a wheel's hash is the pin's third word
+      replace_literal "$md" "$(echo "$old" | cut -d' ' -f3)" "$(echo "$new" | cut -d' ' -f3)"
+      [ "$skill" != graphify ] || bump_graphify_cli "${oldv##*@}" "${newv##*@}"
+    fi
+  done 3<"$2" 4<"$3"
+  D=$(date +%F) perl -pi -e 's/^- Vendored on: .*/- Vendored on: $ENV{D}/' "$md"
+}
+
+refresh() {
+  local skill failed=0 tree newpins kind rest line moved
+  mkdir -p "$WORK/newpins"
+  for skill in "${SKILLS[@]}"; do
+    [ -f "$VENDOR/$skill/VENDORED.md" ] || die "$skill is not a vendored skill"
+    newpins="$WORK/newpins/$skill"
+    : >"$newpins"
+    moved=0
+    while read -r kind rest; do
+      [ -n "$kind" ] || continue
+      # shellcheck disable=SC2086 # the pin line is space-separated words by design
+      line=$(bump "$kind" $rest)
+      [ "$line" = "$kind $rest" ] || moved=1
+      printf '%s\n' "$line" >>"$newpins"
+    done < <(pins "$skill")
+    [ $moved -eq 1 ] || continue
+
+    tree="$WORK/tree/$skill"
+    if ! build "$skill" "$tree" "$newpins"; then
+      echo "patch-failed $skill $FAILED_PATCH"
+      failed=1
+      continue
+    fi
+    echo "refreshed $skill"
+    pins "$skill" >"$WORK/oldpins"
+    find "$VENDOR/$skill" -mindepth 1 -maxdepth 1 ! -name VENDORED.md -exec rm -rf {} +
+    cp -R "$tree/." "$VENDOR/$skill/"
+    refresh_pins "$skill" "$WORK/oldpins" "$newpins"
+  done
+  return $failed
+}
+
 case "$MODE" in
   --verify) verify ;;
+  --refresh) refresh ;;
   --diff)
     [ ${#SKILLS[@]} -eq 1 ] || die "--diff takes exactly one skill"
     show_diff "${SKILLS[0]}"
