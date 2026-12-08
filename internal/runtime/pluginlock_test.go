@@ -3,8 +3,10 @@ package runtime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -127,5 +129,41 @@ func TestAStuckUpdateNeverBlocksALaunchForever(t *testing.T) {
 	}
 	if len(tm.started) != 1 {
 		t.Fatalf("started = %v, want the agent to start unlocked", tm.started)
+	}
+}
+
+func TestALaunchBehindAPluginUpdateSaysSoInTheLog(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		updating  bool
+		wantLines int
+	}{
+		{"update running", true, 2}, // the wait starts, the wait ends
+		{"no update", false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _, _ := newStore(t)
+			var logs []string
+			s.Log = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+			if tc.updating {
+				endUpdate, err := install.TryLockPlugins(s.Home)
+				if err != nil {
+					t.Fatal(err)
+				}
+				s.PluginsWait = func(context.Context, time.Duration) bool { endUpdate(); return true }
+			}
+			if _, err := startFake(t, s, "log-wait"); err != nil {
+				t.Fatal(err)
+			}
+			var waitLines []string
+			for _, l := range logs {
+				if strings.Contains(strings.ToLower(l), "plugin") {
+					waitLines = append(waitLines, l)
+				}
+			}
+			if len(waitLines) != tc.wantLines {
+				t.Fatalf("plugin log lines = %q, want %d", waitLines, tc.wantLines)
+			}
+		})
 	}
 }

@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -29,7 +30,15 @@ func (s *Store) holdPluginsForLaunch(ctx context.Context, sessionID string) {
 	if s.Home == "" {
 		return
 	}
-	release, err := install.LockPluginsShared(ctx, s.Home, pluginLaunchWait, s.PluginsWait)
+	// startSession is synchronous (swarm_spawn, retries, resume), so a launch
+	// behind a running update stalls its caller: say so in the log.
+	release, err := install.LockPluginsShared(ctx, s.Home, 0, nil)
+	if errors.Is(err, install.ErrPluginsBusy) {
+		s.logf("start session %s: waiting for a running plugin update (up to %s)", sessionID, pluginLaunchWait)
+		start := s.now()
+		release, err = install.LockPluginsShared(ctx, s.Home, pluginLaunchWait, s.PluginsWait)
+		s.logf("start session %s: plugin update wait over after %s", sessionID, s.now().Sub(start).Round(time.Second))
+	}
 	if err != nil {
 		s.logf("start session %s: plugins.lock not held: %v", sessionID, err)
 		return
