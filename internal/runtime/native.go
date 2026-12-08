@@ -963,8 +963,8 @@ func NativeAnswerNextStep(req Request) string {
 	}
 	return fmt.Sprintf(`[swarm] Recorded %q for %s. Forward it now: `+
 		`swarm_ask kind:"native_answer", ref:%q, decide approve or request_changes from the user's text %q; `+
-		`if the text is neither an approval nor a change request, ask the user again instead of forwarding.`,
-		trimmed, binding.Ref, binding.Ref, trimmed)
+		`if the text is neither an approval nor a change request, answer it in chat%s`,
+		trimmed, binding.Ref, binding.Ref, trimmed, deferHint(binding.Ref))
 }
 
 // errNoNativeEvidence and errDecisionMismatch are native_answer's refusals
@@ -1025,7 +1025,7 @@ func requireNativeApprovalHook(a Agent, msgID string) error {
 
 // nativeDecisions is native_answer's decision enum.
 var nativeDecisions = map[string]bool{"approve": true, "request_changes": true,
-	"auto_merge": true, "manual_merge": true, "merge_locally": true}
+	"auto_merge": true, "manual_merge": true, "merge_locally": true, "defer": true}
 
 // finishMerge maps a finish decision to binding_json.$.merge.
 var finishMerge = map[string]string{"auto_merge": "auto", "manual_merge": "manual", "merge_locally": "local"}
@@ -1237,6 +1237,9 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 	if in.Ref == "" {
 		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: "ref is required."}
 	}
+	if in.Decision == "defer" && isMsgRef(in.Ref) {
+		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: errDeferNotFinish}
+	}
 	// Muse's observed-answer check runs here, before any tx: it is a file
 	// scan (Muse's own session.jsonl), not a DB read, and must never run
 	// inside the state-changing tx below (I2). A settled answer straight
@@ -1420,6 +1423,9 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 		}
 		return Request{}, &items.Error{Code: items.CodeConflict, Message: fmt.Sprintf(errRequestStale, in.Ref, key)}
 	}
+	if in.Decision == "defer" {
+		return s.deferFinish(ctx, req, responseText)
+	}
 	var np NativePrompt
 	if err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -1500,6 +1506,46 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 			return "approval_result", map[string]any{"decision": "approved",
 				"section_id": req.SectionID, "section_sha256": req.SectionSHA256, "evidence": evidence}
 		}, bindEvidence)
+}
+
+// deferHint finishes NativeAnswerNextStep's free-text instruction. A finish request (req_ ref) can be deferred when
+// the user asks not to be prompted or wants to decide later; a child's approval question (msg_ ref) cannot.
+func deferHint(ref string) string {
+	if isMsgRef(ref) {
+		return "; if it decides nothing, ask the user again instead of forwarding."
+	}
+	return fmt.Sprintf(`. If the user asks not to be prompted or wants to decide later, forward `+
+		`swarm_ask kind:"native_answer", ref:%q, decision:"defer" instead and don't open the dialog again; `+
+		`Swarm keeps the request open for the board and reminds you once in a new session.`, ref)
+}
+
+const errDeferNotFinish = "defer only applies to a finish request (accept_epic or accept_fix)."
+
+// deferFinish records that the user answered a finish question with text that decides nothing and will
+// decide later, on the board or in chat (BUG-224). The request stays open, so Needs you and the board keep
+// showing it, but wakes stop re-asking it (resurfaceOpenRequests); a fresh session gets a print-only
+// reminder. The mark lives in the request's binding, so a new integrated (a new request) starts clean.
+// A later decision in chat is asked once with swarm_ask native_prompt for_msg:<request id>, then forwarded as usual.
+func (s *Store) deferFinish(ctx context.Context, req Request, userText string) (Request, error) {
+	if !isAcceptKind(req.Kind) {
+		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: errDeferNotFinish}
+	}
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE requests SET binding_json = json_set(COALESCE(binding_json, '{}'),
+			'$.deferred_at', ?, '$.deferred_reason', ?) WHERE id = ? AND state = 'open'`,
+			db.Millis(s.Now()), capRunes(userText, 500), req.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return &items.Error{Code: items.CodeConflict, Message: "Already resolved."}
+		}
+		return nil
+	})
+	if err != nil {
+		return Request{}, err
+	}
+	return s.RequestByID(ctx, req.ID)
 }
 
 // nativeAnswerForMsg is native_answer's message-ref branch (spec section 2.3

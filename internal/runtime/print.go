@@ -15,6 +15,19 @@ import (
 // daemon checks the reply and sends the native question in a separate request_ask relay.
 
 const PrintNext = "End your turn now. Your whole reply is chat_block, verbatim: nothing before or after it, not restated, shortened or paraphrased. Swarm sends you the question next."
+
+// DeferredPrintNext is the request_open relay's next step for a finish request the user deferred (BUG-224):
+// print the block as a reminder and stop; Swarm sends no question.
+const DeferredPrintNext = "The user said they would decide on this later, on the board or in chat. End your turn now. Your whole reply is chat_block, verbatim, as a reminder. Don't open the question dialog and don't ask again. If the user decides in chat, get the question with swarm_ask kind:\"native_prompt\", for_msg: this request_id, ask it once with your native question tool, and forward the answer."
+
+// deferredTx reports whether a finish request carries the user's deferral (binding_json.$.deferred_at).
+func (s *Store) deferredTx(ctx context.Context, tx *sql.Tx, reqID string) bool {
+	var deferred bool
+	err := tx.QueryRowContext(ctx, `SELECT json_extract(binding_json, '$.deferred_at') IS NOT NULL FROM requests WHERE id = ?`,
+		reqID).Scan(&deferred)
+	return err == nil && deferred
+}
+
 const ReprintNext = "Your last reply must be chat_block, verbatim. Reply with it and end your turn. Swarm sends you the question next."
 
 const (

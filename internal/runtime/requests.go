@@ -615,7 +615,10 @@ func (s *Store) relayRequestTx(ctx context.Context, tx *sql.Tx, id string) error
 			delete(payload, "question")
 			delete(payload, "native_prompt")
 			payload["next"] = PrintNext
-			if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
+			if s.deferredTx(ctx, tx, req.ID) {
+				// BUG-224: the user said they'd decide later. A reminder to print, with no question after it.
+				payload["next"] = DeferredPrintNext
+			} else if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
 				return err
 			}
 		}
@@ -760,7 +763,8 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		args = append(args, a.ID, visible, visible)
 		rows, err := tx.QueryContext(ctx, `SELECT r.id,
 			EXISTS (SELECT 1 FROM messages m WHERE m.to_agent_id = r.agent_id AND m.request_id = r.id
-				AND m.kind = 'relay' AND (`+pendingCond+`))
+				AND m.kind = 'relay' AND (`+pendingCond+`)),
+			json_extract(r.binding_json, '$.deferred_at') IS NOT NULL
 			FROM requests r
 			WHERE r.agent_id = ? AND r.state = 'open' AND r.kind <> 'prompt'
 			  AND NOT (r.kind = 'question' AND json_extract(r.binding_json, '$.ref') IS NOT NULL)
@@ -774,13 +778,14 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		var relay []string
 		for rows.Next() {
 			var id string
-			var pending bool
-			if err := rows.Scan(&id, &pending); err != nil {
+			var pending, deferred bool
+			if err := rows.Scan(&id, &pending, &deferred); err != nil {
 				rows.Close()
 				return err
 			}
 			n++
-			if !pending {
+			// BUG-224: a deferred request stays open for the board; only a fresh session hears of it again.
+			if !pending && (fresh || !deferred) {
 				relay = append(relay, id)
 			}
 		}

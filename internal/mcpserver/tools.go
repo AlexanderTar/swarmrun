@@ -208,7 +208,7 @@ func askTool(s *Server) ToolDef {
 				"required":["repo","reason"]}},
 			"for_msg":{"type":"string","description":"kind native_prompt: the msg_id of a child's approval question addressed to you, or your own open request id to recover a request_ask acked before its prompt was read"},
 			"ref":{"type":"string","description":"kind native_answer: the request_id or msg_id a native_prompt was issued for"},
-			"decision":{"type":"string","enum":["approve","request_changes","auto_merge","manual_merge","merge_locally"],"description":"kind native_answer: the user's observed decision; finish requests use auto_merge, manual_merge, merge_locally or request_changes"},
+			"decision":{"type":"string","enum":["approve","request_changes","auto_merge","manual_merge","merge_locally","defer"],"description":"kind native_answer: the user's observed decision; finish requests use auto_merge, manual_merge, merge_locally or request_changes. defer (finish requests only): the user answered with text that decides nothing and wants to decide later or not be asked again; the request stays open and wakes stop re-asking it"},
 			"choice":{"type":"string","description":"kind native_answer, decision approve: the exact option label the user picked, for requests whose prompt carried your own options"},
 			"comment":{"type":"string","description":"kind native_answer: free text for request_changes, or when the adapter reports no answer text"},
 			"answer_text":{"type":"string","description":"kind native_answer: exact nonempty native question tool return for Cursor and Muse only; cancellation is not submitted"},
