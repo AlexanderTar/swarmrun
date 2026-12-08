@@ -1789,6 +1789,9 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	if err := s.Tmux.Kill(ctx, a.Name); err != nil {
 		return Session{}, err
 	}
+	// The kill above only reaches the server this daemon is connected to; a
+	// pane left on a lost one is ended by its recorded pid (BUG-199).
+	s.killStalePanes(ctx, a, ses.ID)
 	if err := s.Tmux.Start(ctx, a.Name, cwd, env, l.Argv); err != nil {
 		return Session{}, err
 	}
