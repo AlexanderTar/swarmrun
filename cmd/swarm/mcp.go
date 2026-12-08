@@ -14,11 +14,15 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/mcpshim"
 )
 
-// cmdMCP is `swarm mcp`: the stdio MCP server every agent launches (L16).
+// cmdMCP is `swarm mcp`: the stdio MCP server every agent launches (L16), or,
+// with a subcommand, the shared MCP server list (cmdMCPStore).
 func cmdMCP(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs, home, _ := flags("mcp", stderr, false)
 	if code, done := parse(fs, args); done {
 		return code
+	}
+	if fs.NArg() > 0 { // swarm mcp list|add|...: the shared server list, not the shim
+		return cmdMCPStore(fs.Args(), *home, stdin, stdout, stderr)
 	}
 	url, token, kind, bound := mcpshim.TokenFromEnv(os.Getenv)
 	if !bound {
