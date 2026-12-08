@@ -50,10 +50,12 @@ const worktreeGuardWorker = "[swarm] ~/.swarm/worktrees belongs to the daemon, n
 // wrapper is read), a trap action, or a git log --grep; anything on a line with
 // a pipe, an output redirect (a heredoc written to a file too), a ( ) group or
 // a function definition, because there the output of a data command may reach
-// a shell. Not covered, so a mutation could pass: a name that something else
-// redefines (a PATH script named echo or grep, a DEBUG trap that reads
-// $BASH_COMMAND), and a shell where # does not start a comment. The words
-// alias, function, trap and coproc and a $_ turn the masking off.
+// a shell; a comment on such a line too, since inside (( )) a # is arithmetic
+// text. Not covered, so a mutation could pass: a name that something else
+// redefines on an earlier line or in the environment (a PATH script named echo
+// or grep, a DEBUG trap that reads $BASH_COMMAND), and a shell where # does
+// not start a comment. The words alias, function, trap, coproc, hash and
+// enable, a PATH= assignment and a $_ turn the masking off for the line.
 func blocksWorktreeMutation(cmd, worktreesDir string) bool {
 	if worktreesDir == "" {
 		return false

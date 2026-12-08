@@ -9,7 +9,7 @@ import (
 // length, so offsets stay valid). The worktree guard's regex then runs on the
 // result: a match that needed data text to exist is gone, and one that stands
 // on real command text is untouched. Data is:
-//   - a `#` comment;
+//   - a `#` comment, unless the line already has a ( ) or a pipe;
 //   - every literal argument of echo, printf, grep, rg and cat, and a heredoc
 //     body fed to one of them;
 //   - the value of git commit -m/--message, which may be the usual
@@ -85,6 +85,12 @@ func (d *dataScan) run() bool {
 		case c == '\\' && d.peek(1) == '\n':
 			d.pos += 2
 		case c == '#':
+			// Inside (( )) a # is arithmetic text and a $( ) in it still runs,
+			// so after any ( ) or pipe it is not proven to be a comment.
+			if d.unsafe {
+				d.pos++
+				continue
+			}
 			end := strings.IndexByte(d.s[d.pos:], '\n')
 			if end < 0 {
 				end = len(d.s) - d.pos
@@ -502,8 +508,13 @@ func (d *dataScan) finish() {
 			}
 		case "git":
 			d.commitMessages(args)
-		case "alias", "function", "trap", "coproc":
+		case "alias", "function", "trap", "coproc", "hash", "enable":
 			d.unsafe = true
+		}
+	}
+	for _, w := range words {
+		if r := d.raw(w); strings.HasPrefix(r, "PATH=") || strings.HasPrefix(r, "PATH+=") {
+			d.unsafe = true // grep or cat may now be another program
 		}
 	}
 	for i := range d.here {
