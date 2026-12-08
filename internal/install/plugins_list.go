@@ -69,3 +69,18 @@ func ParseMusePluginList(out []byte) ([]InstalledPlugin, error) {
 	}
 	return got, nil
 }
+
+// ParseClaudePluginList reads `claude plugin list --json`: a bare array of
+// {id: "name@marketplace", version, ...}.
+func ParseClaudePluginList(out []byte) ([]InstalledPlugin, error) {
+	var list []struct{ ID, Version string }
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, err
+	}
+	var got []InstalledPlugin
+	for _, pl := range list {
+		name, marketplace, _ := strings.Cut(pl.ID, "@")
+		got = append(got, InstalledPlugin{Name: name, Marketplace: marketplace, Version: pl.Version})
+	}
+	return got, nil
+}

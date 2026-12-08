@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 )
@@ -107,6 +108,7 @@ type Plugins struct {
 	HTTP           *http.Client
 	MarketplaceURL string // S-6: no default
 	Log            io.Writer
+	Timeout        time.Duration // per command; zero means commandTimeout
 }
 
 func (p Plugins) logf(format string, args ...any) {
@@ -117,6 +119,12 @@ func (p Plugins) logf(format string, args ...any) {
 
 // run executes one command, logs its argv and output, and returns the error.
 func (p Plugins) run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	timeout := p.Timeout
+	if timeout <= 0 {
+		timeout = commandTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	out, err := p.Run(ctx, name, args...)
 	p.logf("$ %s %s\n%s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
 	if err != nil {
@@ -208,11 +216,9 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		// A bare array of {id: "name@marketplace", version, ...}.
-		var list []struct{ ID string }
-		if json.Unmarshal(out, &list) == nil {
+		if list, err := ParseClaudePluginList(out); err == nil {
 			for _, pl := range list {
-				have[strings.SplitN(pl.ID, "@", 2)[0]] = true
+				have[pl.Name] = true
 			}
 		}
 	case KindCodex:
@@ -378,11 +384,40 @@ func (p Plugins) vendorForCursor(ctx context.Context, m MarketplacePlugin, actio
 	if err := json.Unmarshal(body, &any); err != nil {
 		return fmt.Errorf("%s: %w", manifest, err)
 	}
-	local := p.Cfg.Cursor("plugins", "local", m.Name)
-	if err := os.RemoveAll(local); err != nil {
+	return swapInCopy(vendor, p.Cfg.Cursor("plugins", "local", m.Name))
+}
+
+// swapInCopy replaces dst with a copy of src without ever leaving a half-copied
+// dst: the copy is built beside it in .<name>.new, the old folder moves to
+// .<name>.old, the copy moves in, and the old folder is deleted. A failed copy
+// leaves dst as it was; a failed move back restores it.
+func swapInCopy(src, dst string) error {
+	dir, name := filepath.Dir(dst), filepath.Base(dst)
+	fresh, old := filepath.Join(dir, "."+name+".new"), filepath.Join(dir, "."+name+".old")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return copyTree(vendor, local)
+	// Leftovers of an earlier swap that was cut short.
+	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
+		return err
+	}
+	if err := copyTree(src, fresh); err != nil {
+		return errors.Join(err, os.RemoveAll(fresh))
+	}
+	_, statErr := os.Lstat(dst)
+	hadOld := statErr == nil
+	if hadOld {
+		if err := os.Rename(dst, old); err != nil {
+			return errors.Join(err, os.RemoveAll(fresh))
+		}
+	}
+	if err := os.Rename(fresh, dst); err != nil {
+		if hadOld {
+			err = errors.Join(err, os.Rename(old, dst))
+		}
+		return errors.Join(err, os.RemoveAll(fresh))
+	}
+	return os.RemoveAll(old)
 }
 
 // copyTree copies src to dst, skipping .git. A symlink anywhere inside the
