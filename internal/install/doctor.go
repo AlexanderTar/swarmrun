@@ -436,8 +436,9 @@ func (d Doctor) data() Check {
 const pluginUpdateStale = 24 * time.Hour
 
 // pluginUpdates is one "<Kind> plugin updates" row per installed agent, from
-// the hourly updater's state file. A row warns (fails, as superpowers-too-old
-// does: Check has no softer level) when the last attempt failed, the last
+// the hourly updater's state file. A row warns (OK with the warning in the
+// detail, like python3: it must never fail doctor, since a kind with agents
+// always running stays deferred for days) when the last attempt failed, the last
 // success is over a day old, or a running agent has held the update back for
 // over a day. A kind the updater has not attempted yet is fine: only the
 // installed daemon runs it.
@@ -469,16 +470,16 @@ func kindUpdateCheck(name string, s *KindUpdateState, now time.Time) Check {
 	}
 	switch {
 	case s.Error != "":
-		detail := "The last update failed: " + s.Error + "."
+		detail := "Warning: the last update failed: " + s.Error + "."
 		if !s.NextAttempt.IsZero() {
 			detail += " Next attempt " + s.NextAttempt.Local().Format("Jan 2 15:04") + "."
 		}
-		return Check{name, false, detail}
+		return Check{name, true, detail}
 	case !s.DeferredSince.IsZero() && now.Sub(s.DeferredSince) > pluginUpdateStale:
-		return Check{name, false, "Held back since " + s.DeferredSince.Local().Format("Jan 2 15:04") +
+		return Check{name, true, "Warning: held back since " + s.DeferredSince.Local().Format("Jan 2 15:04") +
 			" by a running agent of this kind; it updates once none is running."}
 	case !s.LastSuccess.IsZero() && now.Sub(s.LastSuccess) > pluginUpdateStale:
-		return Check{name, false, "Last updated " + s.LastSuccess.Local().Format("Jan 2 15:04") + ", over a day ago."}
+		return Check{name, true, "Warning: last updated " + s.LastSuccess.Local().Format("Jan 2 15:04") + ", over a day ago."}
 	case s.LastSuccess.IsZero():
 		return Check{name, true, "Not updated yet; held back since " + s.DeferredSince.Local().Format("Jan 2 15:04") + " by a running agent."}
 	}
