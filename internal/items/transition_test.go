@@ -1279,7 +1279,7 @@ func TestOverrideRefusals(t *testing.T) {
 	other := mk(t, s, items.Epic, "", "Other")
 	os := mk(t, s, items.Story, other.Key, "OS")
 	_, err = s.Update(ctx, os.Key, forceTo(os, items.Done, "x"), orch)
-	if err == nil || err.Error() != os.Key+" is outside "+e.Key+"." {
+	if err == nil || err.Error() != os.Key+" is outside "+e.Key+"; from outside its root only title, brief and acceptance can change, and this call also sets status, override_reason. Leave those to the orchestrator of that root, or put them in its brief." {
 		t.Fatalf("outside tree err = %v", err)
 	}
 }

@@ -115,6 +115,27 @@ func TestCreateMakesAWorktreeUnderHomeAndRecordsTheBase(t *testing.T) {
 	}
 }
 
+// BUG-179: a checkout on an empty orphan branch is not an empty repo when other branches have
+// commits. Create still refuses (there is no base on the checked-out branch) but must not claim the
+// repo has no commits, and names a branch that does.
+func TestCreateOnAnEmptyOrphanCheckoutNamesTheBranchesWithCommits(t *testing.T) {
+	repo := gitRepo(t) // main has a commit
+	run(t, repo, "checkout", "-q", "--orphan", "scratch")
+	run(t, repo, "rm", "-rf", "-q", ".")
+	s, repoID := newService(t, repo)
+	_, err := s.Create(context.Background(), CreateInput{RepoID: repoID, RepoPath: repo,
+		Branch: "spike/spike-85-research", OwnerAgentID: "agt_1", RootItemID: "itm_1"})
+	if err == nil {
+		t.Fatal("an unborn checkout has no base to branch from")
+	}
+	if strings.Contains(err.Error(), "has no commits") {
+		t.Errorf("err = %q: the repo does have commits, on main", err)
+	}
+	if !strings.Contains(err.Error(), "main") {
+		t.Errorf("err = %q, want it to name main, the branch that has commits", err)
+	}
+}
+
 // BUG-179: a repo with no commits has no base to branch from. Create refuses early, naming the repo and
 // the remedy, instead of surfacing git's "invalid reference: main"; it leaves no folder, branch or row.
 func TestCreateRefusesARepoWithNoCommitsAndSaysHowToFixIt(t *testing.T) {

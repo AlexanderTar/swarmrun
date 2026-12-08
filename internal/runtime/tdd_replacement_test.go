@@ -25,6 +25,9 @@ type replacementEnv struct {
 	ses    Session // the fresh agent's session
 	dir    string
 	record func(unit int)
+	// recordRed and recordGreen write one unit's red and green as the earlier
+	// agent in checkpoints of their own, so a commit can land between them.
+	recordRed, recordGreen func(unit int)
 	// recordRender writes a render entry for unit as the earlier agent.
 	recordRender func(unit int)
 	// recordRenderNote is recordRender with the entry's note chosen by the caller.
@@ -84,6 +87,20 @@ func replacementFixture(t *testing.T) replacementEnv {
 				Verification: []Verify{
 					{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: unit},
 					{Cmd: "go test ./x", Phase: "green", OK: true, Unit: unit}}}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		recordRed: func(unit int) {
+			t.Helper()
+			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("unit %d red", unit),
+				Verification: []Verify{{Cmd: "go test ./x", Phase: "red", OK: false, Note: "got 1, want 2", Unit: unit}}}); err != nil {
+				t.Fatal(err)
+			}
+		},
+		recordGreen: func(unit int) {
+			t.Helper()
+			if _, err := s.WriteCheckpoint(ctx, prevSes.ID, CheckpointInput{Kind: Progress, Summary: fmt.Sprintf("unit %d green", unit),
+				Verification: []Verify{{Cmd: "go test ./x", Phase: "green", OK: true, Unit: unit}}}); err != nil {
 				t.Fatal(err)
 			}
 		},
@@ -150,6 +167,44 @@ func TestTDDGateCarriesEarlierAgentUnitsInHistory(t *testing.T) {
 	head := commitAt(t, e.dir, "u3", e.endSec()+3600)
 	if err := completeUnit3(t, e.s, e.ses, head); err != nil {
 		t.Fatalf("units 1-2 carry from the earlier agent: %v", err)
+	}
+}
+
+// The earlier agent committed each unit before recording its green (red,
+// commit, green). The fresh agent's own commit comes later; both units still
+// carry, because each unit's commit is the one made between its red and green.
+func TestTDDGateCarriesEarlierAgentUnitsCommittedBeforeGreen(t *testing.T) {
+	t.Parallel()
+	e := replacementFixture(t)
+	e.recordRed(1)
+	commitAt(t, e.dir, "u1", e.endSec())
+	e.recordGreen(1)
+	e.recordRed(2)
+	commitAt(t, e.dir, "u2", e.endSec())
+	e.recordGreen(2)
+	head := commitAt(t, e.dir, "u3", e.endSec()+3600)
+	if err := completeUnit3(t, e.s, e.ses, head); err != nil {
+		t.Fatalf("units 1-2 carry from the earlier agent: %v", err)
+	}
+}
+
+// Same protocol, but the fresh agent rewrote the file of the commit made for
+// unit 2: unit 2 changed in this round and is owed again, unit 1 still carries.
+func TestTDDGateDoesNotCarryCommittedBeforeGreenUnitRewritten(t *testing.T) {
+	t.Parallel()
+	e := replacementFixture(t)
+	e.recordRed(1)
+	commitAt(t, e.dir, "u1", e.endSec())
+	e.recordGreen(1)
+	e.recordRed(2)
+	commitAt(t, e.dir, "u2", e.endSec())
+	e.recordGreen(2)
+	commitAt(t, e.dir, "u2", e.endSec()+3600) // same file, new content
+	head := commitAt(t, e.dir, "u3", e.endSec()+3601)
+	err := completeUnit3(t, e.s, e.ses, head)
+	want := `TDD evidence missing for unit(s) 2: record red then green with "unit": <n>.` + hintCopy
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
 

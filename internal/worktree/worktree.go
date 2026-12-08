@@ -521,6 +521,12 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Worktree, error) 
 	if newBranch {
 		if _, err := s.git(ctx, in.RepoPath, "rev-parse", "--verify", "--quiet", base+"^{commit}"); err != nil {
 			if _, herr := s.git(ctx, in.RepoPath, "rev-parse", "--verify", "--quiet", "HEAD"); herr != nil {
+				// An unborn checkout is an empty repo only when no branch has commits.
+				branches, _ := s.git(ctx, in.RepoPath, "for-each-ref", "--count=3", "--format=%(refname:short)", "refs/heads")
+				if names := strings.Fields(string(branches)); len(names) > 0 {
+					return Worktree{}, fmt.Errorf("worktree: %s is checked out on an empty branch, and %q does not exist; the repo has commits on %s. "+
+						"Check out one of them, or set the repo's default branch, and try again", in.RepoPath, base, strings.Join(names, ", "))
+				}
 				return Worktree{}, fmt.Errorf("worktree: %s has no commits, so there is nothing to branch a worktree from. "+
 					"Make the first commit there (for example `git -C %s commit --allow-empty -m \"Initial commit\"`) and try again", in.RepoPath, in.RepoPath)
 			}
