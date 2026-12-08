@@ -70,6 +70,8 @@ func TestRulesCoverSection175(t *testing.T) {
 		"item.merged": {"info", "{KEY} done", "{summary}", "swarm.info"},
 		// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it
 		// and the words it quoted as theirs.
+		"mcp.shared":                          {"info", "MCP server shared", "{name} added {server}. Every agent can use it from its next launch.", "swarm.info"},
+		"mcp.offered":                         {"action", "Share an MCP server?", "{name} added {server}. Approve it in Needs you to share it with every agent.", "swarm.approval"},
 		"swarm.update_failed":                 {"attention", "Swarm update failed", "{detail}", "swarm.info"},
 		"swarm.update_ready":                  {"action", "Swarm update ready", "{subject} is on origin/main. Approve it in Needs you to install it.", "swarm.approval"},
 		"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},

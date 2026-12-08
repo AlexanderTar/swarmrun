@@ -311,6 +311,8 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 			defer cancel()
 			su.WatchRun(wctx)
 		}, time.Now))
+	// A worker's MCP server add waits as an mcp_share request; approving it shares the server.
+	rt.RegisterRequestHandler(runtime.KindMCPShare, runtime.MCPShareHandler(cfg.Home))
 	wt.OnRetained = rt.OnWorktreeRetained               // the §17.5 "Worktree kept" notification
 	it.RequestPayload = rt.RequestPayload               // R5: full Request on request.*
 	it.RequestOpened = rt.OnRequestOpened               // §17.5 for the daemon-opened accept requests

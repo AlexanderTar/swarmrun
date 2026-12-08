@@ -115,7 +115,7 @@ func (s *Store) sweepMCPAdds(ctx context.Context) {
 	}
 }
 
-// handleMCPAdds routes servers an agent added to the share policy.
+// handleMCPAdds routes servers an agent added to the share policy (mcpshare.go).
 func (s *Store) handleMCPAdds(ctx context.Context, agentID string, adds []mcpdetect.Added) {
 	if len(adds) == 0 {
 		return
@@ -127,5 +127,7 @@ func (s *Store) handleMCPAdds(ctx context.Context, agentID string, adds []mcpdet
 	}
 	if s.MCPAdds != nil {
 		s.MCPAdds(ctx, a, adds)
+		return
 	}
+	s.shareMCPAdds(ctx, a, adds)
 }
