@@ -53,6 +53,22 @@ func TestUpdateApplyRunsTheHelperAndReportsItsFailure(t *testing.T) {
 	}
 }
 
+func TestUpdateApplyRemovesItsOwnJobWhateverTheResult(t *testing.T) {
+	savedApply, savedRemove := updateApply, updateRemoveJob
+	t.Cleanup(func() { updateApply, updateRemoveJob = savedApply, savedRemove })
+	for name, applyErr := range map[string]error{"success": nil, "failure": errors.New("build: exit status 2")} {
+		t.Run(name, func(t *testing.T) {
+			var order []string
+			updateApply = func(context.Context, install.Config) error { order = append(order, "apply"); return applyErr }
+			updateRemoveJob = func(context.Context, install.Config) { order = append(order, "remove") }
+			run([]string{"update", "--apply", "--home", t.TempDir()}, &bytes.Buffer{}, &bytes.Buffer{})
+			if strings.Join(order, ",") != "apply,remove" {
+				t.Fatalf("order = %v, want the helper to remove its launchd job after the run so launchd does not relaunch it", order)
+			}
+		})
+	}
+}
+
 func TestUpdateNeedsAMode(t *testing.T) {
 	if code := run([]string{"update", "--home", t.TempDir()}, &bytes.Buffer{}, &bytes.Buffer{}); code != 2 {
 		t.Fatalf("code = %d, want 2", code)

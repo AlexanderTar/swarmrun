@@ -23,6 +23,10 @@ var updateApply = func(ctx context.Context, cfg install.Config) error {
 	return install.SelfUpdateApply{Cfg: cfg, Run: install.RunStep, Now: time.Now}.Do(ctx)
 }
 
+// updateRemoveJob removes the helper's own launchd job when `swarm update --apply` is over; tests
+// replace it so no test touches launchd.
+var updateRemoveJob = func(ctx context.Context, cfg install.Config) { cfg.RemoveSelfUpdateHelper(ctx, execx.Run) }
+
 // cmdUpdate is the Swarm self-update's own command: --check-env shows what the update helper can
 // find, --apply is the helper itself (started by approving the update request, never by hand).
 func cmdUpdate(args []string, stdout, stderr io.Writer) int {
@@ -41,10 +45,13 @@ func cmdUpdate(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	if *apply {
-		if err := updateApply(context.Background(), cfg); err != nil {
-			return fail(stderr, err)
+		err := updateApply(context.Background(), cfg)
+		code := 0
+		if err != nil {
+			code = fail(stderr, err)
 		}
-		return 0
+		updateRemoveJob(context.Background(), cfg) // last: on launchd this stops the process
+		return code
 	}
 	code := 0
 	for _, c := range cfg.CheckSelfUpdateEnv(context.Background(), execx.Run) {

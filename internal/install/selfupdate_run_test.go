@@ -40,6 +40,9 @@ func newApply(t *testing.T, manager ServiceManager) (SelfUpdateApply, *stepRig, 
 	}
 	rig := &stepRig{}
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	if err := BeginSelfUpdateRun(cfg.Home, "approved-sha", now); err != nil { // approving the request is what starts a run
+		t.Fatal(err)
+	}
 	return SelfUpdateApply{Cfg: cfg, Run: rig.run, Now: func() time.Time { now = now.Add(time.Second); return now }}, rig, cfg
 }
 
@@ -268,5 +271,48 @@ func TestWatchRunStopsOnceTheHelperFinishesAndAnnouncesAFailure(t *testing.T) {
 	r.up.WatchRun(context.Background())
 	if told != 1 || polls != 2 {
 		t.Fatalf("told %d times after %d polls, want 1 after 2", told, polls)
+	}
+}
+
+func TestApplyDoesNothingWhenNoApprovedRunIsInProgress(t *testing.T) {
+	for _, state := range []string{RunFailed, RunOK} { // what a launchd relaunch of the helper finds
+		t.Run(state, func(t *testing.T) {
+			a, rig, cfg := newApply(t, Launchd)
+			if err := writeSelfUpdateRun(cfg.Home, SelfUpdateRun{SHA: "abc", State: state, Failed: "build", Error: "boom", Reported: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.Do(context.Background()); err == nil {
+				t.Fatal("Do succeeded without an approved run")
+			}
+			if len(rig.calls) != 0 {
+				t.Fatalf("commands = %q, want none: a relaunched helper must not pull, build or install again", rig.calls)
+			}
+			if run, _ := ReadSelfUpdateRun(cfg.Home); run.State != state || !run.Reported {
+				t.Fatalf("run = %+v, want the finished run left as it was, still announced", run)
+			}
+		})
+	}
+}
+
+func TestSelfUpdateHelperJobIsRemovedWhenItFinishes(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		manager ServiceManager
+		want    string // "" when the service manager cleans up by itself
+	}{
+		{"launchd", Launchd, "launchctl remove " + helperLabel},
+		{"systemd", Systemd, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := Config{Home: t.TempDir(), Manager: tc.manager}
+			var calls []string
+			cfg.RemoveSelfUpdateHelper(context.Background(), func(_ context.Context, name string, args ...string) ([]byte, error) {
+				calls = append(calls, strings.Join(append([]string{name}, args...), " "))
+				return nil, nil
+			})
+			if tc.want == "" && len(calls) != 0 || tc.want != "" && !slices.Equal(calls, []string{tc.want}) {
+				t.Fatalf("commands = %q, want %q: launchd keeps a submitted job alive and reruns it unless it is removed", calls, tc.want)
+			}
+		})
 	}
 }

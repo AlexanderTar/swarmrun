@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -132,11 +133,14 @@ func (a SelfUpdateApply) Do(ctx context.Context) error {
 		{"restart", "", []string{bin, "restart", "--home", a.Cfg.Home}},
 	}
 
+	// Only an approval starts a run. A helper that finds none (launchd relaunching it after a
+	// finished run, or someone running it by hand) does nothing, so it can't redo a failed update
+	// or announce it again.
 	run, ok := ReadSelfUpdateRun(a.Cfg.Home)
 	if !ok || run.State != RunRunning {
-		run = SelfUpdateRun{State: RunRunning, StartedAt: a.Now()}
+		return errors.New("no approved Swarm update is running")
 	}
-	run.Steps, run.Failed, run.Error, run.FinishedAt, run.Reported = nil, "", "", time.Time{}, false
+	run.Steps, run.Failed, run.Error, run.FinishedAt = nil, "", "", time.Time{}
 	save := func() {
 		if err := writeSelfUpdateRun(a.Cfg.Home, run); err != nil {
 			fmt.Fprintf(os.Stderr, "swarm update: state not saved: %v\n", err)
@@ -200,6 +204,15 @@ func (c Config) StartSelfUpdateHelper(ctx context.Context, run execx.Runner) err
 		return fmt.Errorf("launchctl submit: %w", err)
 	}
 	return nil
+}
+
+// RemoveSelfUpdateHelper removes the helper's launchd job once its run is over. launchd keeps a
+// submitted job alive and starts it again after it exits, whatever its exit status, so the job
+// must go. A transient systemd unit is collected when it exits.
+func (c Config) RemoveSelfUpdateHelper(ctx context.Context, run execx.Runner) {
+	if c.Manager != Systemd {
+		_, _ = run(ctx, "launchctl", "remove", helperLabel)
+	}
 }
 
 // ReportRun announces a failed update run once, however it was noticed: by WatchRun while the
