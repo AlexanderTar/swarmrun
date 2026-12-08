@@ -599,6 +599,9 @@ type earlierProof struct {
 	render bool // a render entry (a render unit's proof), not a red-then-green pair
 	heads  map[string]string
 	endMs  int64
+	// redMs and greenMs are when the unit's first red and its green were
+	// recorded (unix milliseconds); both are 0 for a render entry.
+	redMs, greenMs int64
 }
 
 // carryFromEarlierAgents drops from left the units an earlier agent of this
@@ -607,15 +610,19 @@ type earlierProof struct {
 //   - this round's evidence (entries) does not mention it (touching it again
 //     needs its own red then green),
 //   - its green was recorded with the worktree HEAD at that moment, and the
-//     first commit after that HEAD on the way to the new sha is a plain
-//     commit the earlier agent made while active (so it is in the history of
-//     what is being completed, not merged in and not the fresh agent's), and
+//     unit's commit is a plain commit the earlier agent made while active (so
+//     it is in the history of what is being completed, not merged in and not
+//     the fresh agent's): that HEAD itself when it was made between the
+//     unit's red and its green (red, commit, green), otherwise the first
+//     commit after it (red, green, commit), and
 //   - no commit made after the earlier agent ended touches a file that
 //     commit changed (the unit's code did not change in this round).
 //
-// ponytail: the unit's commit is "the first commit after its green", which
-// holds for the one-commit-per-unit protocol (green, commit, next unit); two
-// greens anchored to the same HEADs are ambiguous, so neither carries. Change
+// ponytail: the unit's commit is the recorded HEAD when its time falls between
+// the unit's red and green, else "the first commit after its green": both
+// orders of the one-commit-per-unit protocol. A previous unit's commit made
+// late, between this unit's red and green, would be taken for this unit's;
+// two greens anchored to the same HEADs are ambiguous, so neither carries. Change
 // detection is by file: a fresh agent editing a file a carried unit's commit
 // touched (even for another unit) forces new red/green or a waiver.
 func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int, proofOf func(int) string) ([]int, error) {
@@ -685,7 +692,7 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 	}
 	defer rows.Close()
 	var endMs int64
-	reds := map[int]bool{}
+	reds := map[int]int64{} // unit -> first red's checkpoint time
 	proofs := map[int]earlierProof{}
 	for rows.Next() {
 		var at int64
@@ -704,9 +711,13 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 			}
 			switch {
 			case v.Phase == "red" && !v.OK:
-				reds[v.Unit] = true
-			case v.Phase == "green" && v.OK && reds[v.Unit] && len(v.Heads) > 0:
-				proofs[v.Unit] = earlierProof{heads: v.Heads}
+				if _, seen := reds[v.Unit]; !seen {
+					reds[v.Unit] = at
+				}
+			case v.Phase == "green" && v.OK && len(v.Heads) > 0:
+				if redAt, seen := reds[v.Unit]; seen {
+					proofs[v.Unit] = earlierProof{heads: v.Heads, redMs: redAt, greenMs: at}
+				}
 			case v.Phase == "render" && v.OK && hasPath(v.Note) && len(v.Heads) > 0:
 				proofs[v.Unit] = earlierProof{render: true, heads: v.Heads}
 			}
@@ -761,16 +772,8 @@ func (s *Store) unitCommitCarries(ctx context.Context, wts []rwWorktree, refs []
 			if strings.HasPrefix(g.SHA, "-") {
 				continue // never let a declared sha pose as a git option
 			}
-			// First commit descending from the anchor on the way to g.SHA.
-			out, err := s.git(ctx, w.Path, "rev-list", "--reverse", "--first-parent", "--ancestry-path", "--parents", anchor+".."+g.SHA)
-			first, _, _ := strings.Cut(out, "\n")
-			f := strings.Fields(first)
-			if err != nil || len(f) != 2 { // none, or a merge commit
-				continue
-			}
-			c := f[0]
-			ct, err := s.git(ctx, w.Path, "show", "-s", "--format=%ct", c)
-			if n, perr := strconv.ParseInt(ct, 10, 64); err != nil || perr != nil || n > endSec {
+			c := s.unitCommit(ctx, w.Path, anchor, g.SHA, p)
+			if c == "" {
 				continue
 			}
 			files, err := s.git(ctx, w.Path, "diff-tree", "-z", "--root", "--no-commit-id", "--name-only", "-r", c)
@@ -794,6 +797,38 @@ func (s *Store) unitCommitCarries(ctx context.Context, wts []rwWorktree, refs []
 		}
 	}
 	return false
+}
+
+// unitCommit returns the commit that holds p's unit on the way to sha, or "".
+// It is the recorded anchor itself when that is a plain commit made between
+// the unit's red and green (red, commit, green); otherwise the first commit
+// descending from the anchor, which the earlier agent made before it ended
+// (red, green, commit).
+func (s *Store) unitCommit(ctx context.Context, path, anchor, sha string, p earlierProof) string {
+	endSec := p.endMs / 1000
+	plain := func(c string) bool {
+		ct, err := s.git(ctx, path, "show", "-s", "--format=%ct", c)
+		n, perr := strconv.ParseInt(ct, 10, 64)
+		return err == nil && perr == nil && n <= endSec
+	}
+	if p.greenMs > p.redMs { // red and green in one checkpoint leave no room for a commit between
+		out, err := s.git(ctx, path, "show", "-s", "--format=%P %ct", anchor)
+		parents, ct, _ := strings.Cut(out, " ")
+		if n, perr := strconv.ParseInt(ct, 10, 64); err == nil && perr == nil && n >= p.redMs/1000 && n <= p.greenMs/1000 && n <= endSec &&
+			len(strings.Fields(parents)) == 1 { // a merge or root commit is not a unit's own
+			if _, err := s.git(ctx, path, "merge-base", "--is-ancestor", anchor, sha); err == nil {
+				return anchor
+			}
+		}
+	}
+	// First commit descending from the anchor on the way to sha.
+	out, err := s.git(ctx, path, "rev-list", "--reverse", "--first-parent", "--ancestry-path", "--parents", anchor+".."+sha)
+	first, _, _ := strings.Cut(out, "\n")
+	f := strings.Fields(first)
+	if err != nil || len(f) != 2 || !plain(f[0]) { // none, a merge commit, or after the agent ended
+		return ""
+	}
+	return f[0]
 }
 
 // stampHeads returns vs with each unit-tagged green or render carrying the HEAD of
