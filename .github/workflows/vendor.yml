@@ -1,0 +1,104 @@
+name: Vendored skills refresh
+
+# Every Monday (and on manual dispatch) re-vendors the skills under skills/vendor whose upstream moved
+# (scripts/vendor-check.sh --refresh; its patches live in vendor-patches/). What moved goes into one
+# standing PR on the branch vendor/refresh. A PR opened with GITHUB_TOKEN does not start pull_request
+# workflows, so this job also dispatches ci.yml on that branch. A skill whose patch no longer applies is
+# left as it was and listed in an issue instead.
+#
+# Needs the repo setting "Allow GitHub Actions to create and approve pull requests".
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  actions: write
+
+# One refresh at a time; a refresh in flight is never cancelled half way through its push.
+concurrency:
+  group: vendor-refresh
+  cancel-in-progress: false
+
+env:
+  BRANCH: vendor/refresh
+  ISSUE_TITLE: Vendored skill patches need updating
+
+jobs:
+  refresh:
+    name: Refresh vendored skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Refresh moved upstreams
+        id: refresh
+        run: |
+          # Exit 0: all done. 1: some patch no longer applies (the others still refreshed). Anything else: broken run.
+          rc=0
+          scripts/vendor-check.sh --refresh >"$RUNNER_TEMP/refresh.txt" 2>"$RUNNER_TEMP/refresh.err" || rc=$?
+          cat "$RUNNER_TEMP/refresh.txt" "$RUNNER_TEMP/refresh.err"
+          [ "$rc" -le 1 ] || exit "$rc"
+          echo "failed=$rc" >>"$GITHUB_OUTPUT"
+      - name: Regenerate the skills mirror and check the refreshed trees
+        run: |
+          make skills-sync
+          scripts/vendor-check.sh --verify
+      - name: Commit and open or update the PR
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No vendored skill moved."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add -A
+          git commit -m "chore(vendor): refresh vendored skills"
+          # The mirror must already be what skills-sync produces: nothing may be left over.
+          make skills-sync
+          git diff --exit-code -- internal/install/skills
+          test -z "$(git status --porcelain)"
+          git push --force origin "HEAD:refs/heads/$BRANCH"
+          {
+            echo "Weekly refresh of the vendored skills (scripts/vendor-check.sh --refresh)."
+            echo
+            echo '```'
+            grep -v '^patch-failed ' "$RUNNER_TEMP/refresh.txt" || true
+            echo '```'
+          } >"$RUNNER_TEMP/pr-body.md"
+          if [ -z "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')" ]; then
+            gh pr create --base main --head "$BRANCH" --title "chore(vendor): refresh vendored skills" --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/pr-body.md"
+          fi
+          # GITHUB_TOKEN pushes and PRs start no pull_request runs; ci.yml has workflow_dispatch.
+          gh workflow run ci.yml --ref "$BRANCH"
+      - name: Open an issue for patches that no longer apply
+        if: steps.refresh.outputs.failed == '1'
+        run: |
+          {
+            echo "The weekly vendored-skill refresh found upstream changes that these patches no longer apply to. The skills are left as they were."
+            echo
+            echo '```'
+            grep '^patch-failed ' "$RUNNER_TEMP/refresh.txt"
+            echo '```'
+            echo
+            echo "Fix: run \`scripts/vendor-check.sh --refresh <skill>\` locally, update the patch under vendor-patches/<skill>/ against the new upstream, then \`scripts/vendor-check.sh --verify\`. See skills/vendor/README.md."
+            echo
+            echo "Log:"
+            echo '```'
+            head -c 20000 "$RUNNER_TEMP/refresh.err"
+            echo '```'
+          } >"$RUNNER_TEMP/issue-body.md"
+          number=$(gh issue list --state open --search "$ISSUE_TITLE in:title" --json number --jq '.[0].number')
+          if [ -z "$number" ]; then
+            gh issue create --title "$ISSUE_TITLE" --body-file "$RUNNER_TEMP/issue-body.md"
+          else
+            gh issue comment "$number" --body-file "$RUNNER_TEMP/issue-body.md"
+          fi
