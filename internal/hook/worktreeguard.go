@@ -39,20 +39,6 @@ const worktreeGuardWorker = "[swarm] ~/.swarm/worktrees belongs to the daemon, n
 // in the command: `git -C ~/.swarm/worktrees/x commit -m "worktree add fix"`
 // contains both the directory and a matching verb, and blocking a legitimate
 // commit would be worse than the leak this guard prevents.
-//
-// The verdict is the text match and nothing else. No text is treated as data:
-// a mention inside an echo, a grep pattern, a commit message, a comment or a
-// heredoc is blocked like a real command, because a reader that decided what
-// is data has to imitate the shell, and every imitation so far (bash, zsh's
-// `} always {`, $'..' quote removal, \r, (( )), heredoc delimiters, PATH and
-// alias redefinition) was talked into clearing a real mutation. Clearing data
-// mentions is a separate security item that needs its own design.
-//
-// Known limits, none of them loosened by this check: a harmless mention is
-// blocked (rephrase it, or put the text in a file); a command that builds the
-// text at run time (trap substitution, sh -c, eval or $( ) assembling the verb
-// or the directory, a variable or an alias for git) can pass, as it always
-// could.
 func blocksWorktreeMutation(cmd, worktreesDir string) bool {
 	if worktreesDir == "" {
 		return false
