@@ -18,7 +18,7 @@ import (
 
 // serviceManagers are the commands that reach the machine-wide service
 // manager: launchd on macOS, systemd (and logind's linger) on Linux.
-var serviceManagers = map[string]bool{"launchctl": true, "systemctl": true, "loginctl": true}
+var serviceManagers = map[string]bool{"launchctl": true, "systemctl": true, "loginctl": true, "systemd-run": true}
 
 // refuseUnderTest stops every real runner and starter from reaching the
 // service manager inside a test binary. The service names (dev.swarm.daemon,

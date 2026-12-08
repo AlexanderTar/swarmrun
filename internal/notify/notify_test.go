@@ -70,6 +70,7 @@ func TestRulesCoverSection175(t *testing.T) {
 		"item.merged": {"info", "{KEY} done", "{summary}", "swarm.info"},
 		// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it
 		// and the words it quoted as theirs.
+		"swarm.update_failed":                 {"attention", "Swarm update failed", "{detail}", "swarm.info"},
 		"swarm.update_ready":                  {"action", "Swarm update ready", "{subject} is on origin/main. Approve it in Needs you to install it.", "swarm.approval"},
 		"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},
 		"request.assistant_changes_requested": {"attention", "Sent back by {client}", "{KEY}: {client} sent back {subject}: “{comment}”", "swarm.approval"},

@@ -298,6 +298,19 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 		Adapters: rt.Adapters, Catalog: cat, Run: execx.RunFor(240 * time.Second), RunEnv: execx.RunEnv, Now: now, Log: cfg.Log,
 		MaxConcurrent: 2, Timeout: 240 * time.Second, Deliver: rt.DeliverAdvice}
 	rt.Advisor = adv
+	// The Swarm self-update: the hourly check (production only, see pluginUpdaterFor) opens the
+	// request, and approving it starts the detached helper. The handler is registered in every
+	// daemon so a request is never left with nothing to decide it, but only the installed daemon
+	// starts the real helper.
+	ucfg := updateConfig(os.Getenv, cfg.Home, userHome)
+	su := selfUpdaterFor(ucfg, rt, nt, cfg.Log)
+	rt.RegisterRequestHandler(runtime.KindSwarmUpdate, swarmUpdateHandler(ucfg, os.Getenv("SWARM_TMUX_SOCKET") != "",
+		func(ctx context.Context) error { return ucfg.StartSelfUpdateHelper(ctx, execx.Run) },
+		func() {
+			wctx, cancel := context.WithTimeout(context.Background(), staleRun)
+			defer cancel()
+			su.WatchRun(wctx)
+		}, time.Now))
 	wt.OnRetained = rt.OnWorktreeRetained               // the §17.5 "Worktree kept" notification
 	it.RequestPayload = rt.RequestPayload               // R5: full Request on request.*
 	it.RequestOpened = rt.OnRequestOpened               // §17.5 for the daemon-opened accept requests
@@ -347,7 +360,7 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	lm.Handler = tn.Handler
 	return &daemon{cfg: cfg, db: d, ev: ev, cat: cat, st: st, rp: rp, idx: idx, api: api,
 		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log),
-		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, rt, nt, cfg.Log)}, nil
+		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, su, cfg.Log)}, nil
 }
 
 // notifierFor is the desktop notifier's loop, or nil. Only Linux has one (the

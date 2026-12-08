@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -21,7 +22,7 @@ import (
 // installed daemon runs it: it opts in the way the production tmux socket does,
 // with SWARM_TMUX_SOCKET set by the launchd or systemd unit, so a daemon started
 // by a test, scripts/e2e.sh or `make dev` never updates the machine's plugins.
-func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.DB, rt *runtime.Store, nt *notify.Service, log logf) func(context.Context) {
+func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.DB, su *install.SelfUpdater, log logf) func(context.Context) {
 	if getenv("SWARM_TMUX_SOCKET") == "" {
 		return nil
 	}
@@ -38,7 +39,7 @@ func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.D
 		u := &install.PluginUpdater{Home: home, Installed: install.InstalledKinds(exec.LookPath),
 			Update: p.Update, Live: func(k install.Kind) bool { return liveKind(ctx, d, home, k) },
 			Versions: p.Versions, Now: time.Now, Log: log,
-			AfterPass: selfUpdaterFor(cfg, rt, nt, log).Pass}
+			AfterPass: su.Pass}
 		u.Loop(ctx)
 	}
 }
@@ -57,7 +58,27 @@ func selfUpdaterFor(cfg install.Config, rt *runtime.Store, nt *notify.Service, l
 				Args: map[string]string{"subject": u.Subject}}); err != nil {
 				log("swarm update: notification: %v", err)
 			}
+		},
+		NotifyFailed: func(ctx context.Context, run install.SelfUpdateRun) {
+			detail := fmt.Sprintf("The update stopped at the %s step: %s", run.Failed, run.Error)
+			if run.Failed == "pull" || run.Failed == "build" {
+				detail = fmt.Sprintf("The update stopped at the %s step; the installed Swarm is unchanged. %s", run.Failed, run.Error)
+			}
+			if err := nt.Raise(ctx, nil, runtime.NotifyInput{Kind: "swarm.update_failed", Args: map[string]string{"detail": detail}}); err != nil {
+				log("swarm update: failure notification: %v", err)
+			}
 		}}
+}
+
+// updateConfig is the install configuration the self-update needs from a running daemon: the
+// service manager, the daemon's PATH (the fallback when none was recorded) and the user.
+func updateConfig(getenv func(string) string, home, userHome string) install.Config {
+	cfg := install.Config{Home: home, UserHome: userHome, User: getenv("USER"), Path: install.LaunchPath(getenv("PATH"), userHome)}
+	if goos == "linux" {
+		cfg.Manager = install.Systemd
+		cfg.Path = install.LinuxPath(cfg.Path, dirExists)
+	}
+	return cfg
 }
 
 // liveKind reports whether an agent of kind k has a session that is starting,

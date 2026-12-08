@@ -47,12 +47,16 @@ type SelfUpdater struct {
 	Open   func(ctx context.Context, u UpdateInfo) error // keeps one open swarm_update request for u
 	Notify func(ctx context.Context, u UpdateInfo)       // tells the user; called once per origin/main sha
 	Log    func(format string, args ...any)
+
+	NotifyFailed func(ctx context.Context, run SelfUpdateRun)    // tells the user an approved update failed; nil says nothing
+	Wait         func(ctx context.Context, d time.Duration) bool // WatchRun's pause; false once ctx is done; nil sleeps for real
 }
 
 // Pass fetches the recorded checkout and records whether an update is ready: origin/main is
 // ahead and the checkout is on main, clean and fast-forwardable. Anything else that stops an
 // update is a WARN reason in the state file, never a request.
 func (u *SelfUpdater) Pass(ctx context.Context) {
+	u.ReportRun(ctx) // a failure the daemon missed because it restarted
 	st := ReadSelfUpdateState(u.Cfg.Home)
 	st.CheckedAt = u.Now()
 	st.Ready, st.Warn = nil, ""

@@ -30,7 +30,7 @@ func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
 		"installed service":            {map[string]string{"SWARM_TMUX_SOCKET": "swarm", "SWARM_USAGE": "live"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, nil, nil, t.Logf)
+			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, nil, t.Logf)
 			if (got != nil) != tc.runs {
 				t.Fatalf("loop started = %v, want %v", got != nil, tc.runs)
 			}
