@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
@@ -120,7 +122,7 @@ func (s *Store) enqueueRaw(ctx context.Context, tx *sql.Tx, m Message) (Message,
 }
 
 // holdIfExhausted reports whether a daemon relay/digest/advice to toAgentID must
-// be held instead of enqueued: the target's kind reads exhausted (kindExhausted:
+// be held instead of enqueued: the target is idle (recipientWorking) and its kind reads exhausted (kindExhausted:
 // the usage poller via Store.Usage, or a usage-limit line a pane showed) --
 // 2026-09-23: queueing hundreds of relays to a quota-dead parent burns its whole
 // reset window on wakeup. When holding, it upserts one suppressed_relays row per
@@ -137,19 +139,66 @@ func (s *Store) holdIfExhausted(ctx context.Context, tx *sql.Tx, toAgentID, even
 	if !s.kindExhausted(ctx, a.Kind) {
 		return false, nil
 	}
+	// The kind reads exhausted, but this agent may still be working (a limit
+	// line on another session of the kind sets the mark kind-wide). Only an
+	// idle recipient has relays held for it.
+	if working, err := s.recipientWorking(ctx, tx, toAgentID); err != nil || working {
+		return false, err
+	}
 	now := db.Millis(s.Now())
 	sampleStr := string(sample)
 	if len(sampleStr) > 500 {
 		sampleStr = sampleStr[:500]
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO suppressed_relays (agent_id, event, count, first_at, last_at, sample_json)
+	upsert := `INSERT INTO suppressed_relays (agent_id, event, count, first_at, last_at, sample_json)
 		VALUES (?, ?, 1, ?, ?, ?)
-		ON CONFLICT (agent_id, event) DO UPDATE SET count = count + 1, last_at = excluded.last_at`,
-		toAgentID, event, now, now, sampleStr)
-	if err != nil {
+		ON CONFLICT (agent_id, event) DO UPDATE SET count = count + 1, last_at = excluded.last_at`
+	if wholeRelayEvents[event] && json.Valid(sample) {
+		// An outcome relay is kept whole, as a JSON array of payloads, so the
+		// reset flush can deliver each one as its own relay (BUG-198). Past
+		// heldPayloadCap the count still rises and the digest names the rest.
+		sampleStr = "[" + string(sample) + "]"
+		upsert += `, sample_json = CASE WHEN json_valid(sample_json) AND json_type(sample_json) = 'array'
+			AND json_array_length(sample_json) < ` + strconv.Itoa(heldPayloadCap) + `
+			THEN json_insert(sample_json, '$[#]', json(json_extract(excluded.sample_json, '$[0]')))
+			ELSE sample_json END`
+	}
+	if _, err = tx.ExecContext(ctx, upsert, toAgentID, event, now, now, sampleStr); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// wholeRelayEvents are the held events delivered as their own relay messages
+// with the full payload when the hold lifts; every other event keeps the digest.
+var wholeRelayEvents = map[string]bool{"workflow_succeeded": true, "workflow_escalated": true, "blocked": true, "failed": true}
+
+// heldPayloadCap bounds the payloads kept per (agent, event) while held.
+const heldPayloadCap = 20
+
+// relayHoldIdleAfter is how long an agent's hooks may stay silent before it
+// counts as idle for the relay hold.
+const relayHoldIdleAfter = 3 * time.Minute
+
+// recipientWorking reports whether agentID's live session made a hook call
+// within relayHoldIdleAfter. turn_open is not consulted: a Claude turn cut off
+// by a usage limit gets no Stop or StopFailure and stays open until the next
+// wake, so it would read a quota-dead parent as working.
+func (s *Store) recipientWorking(ctx context.Context, tx *sql.Tx, agentID string) (bool, error) {
+	var state string
+	var lastSeen sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT state, last_seen_at FROM sessions
+		WHERE agent_id = ? ORDER BY generation DESC LIMIT 1`, agentID).Scan(&state, &lastSeen)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !SessionState(state).Live() {
+		return false, nil
+	}
+	return lastSeen.Valid && s.Now().Sub(db.FromMillis(lastSeen.Int64)) <= relayHoldIdleAfter, nil
 }
 
 // sessionAndAgent loads a session and its agent inside the caller's transaction,

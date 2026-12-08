@@ -1478,25 +1478,46 @@ func (s *Store) runAgentIDAt(ctx context.Context, workflowID, stepID string, rou
 // the (deduplicated) review worktree(s) recorded on (workflowID, stepID,
 // round)'s runs.
 func (s *Store) removeReviewWorktrees(ctx context.Context, wf wfRow, stepID string, round int) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT review_worktree_id, COALESCE(agent_id, '') FROM workflow_runs
+	rows, err := s.DB.QueryContext(ctx, `SELECT review_worktree_id, COALESCE(agent_id, ''), state FROM workflow_runs
 		WHERE workflow_id = ? AND step_id = ? AND round = ? AND review_worktree_id IS NOT NULL`, wf.ID, stepID, round)
 	if err != nil {
 		return err
 	}
 	var found []struct{ wt, agent string }
+	runActive := map[string]bool{} // agent -> its run here has not reported
 	for rows.Next() {
 		var r struct{ wt, agent string }
-		if err := rows.Scan(&r.wt, &r.agent); err != nil {
+		var state string
+		if err := rows.Scan(&r.wt, &r.agent, &state); err != nil {
 			rows.Close()
 			return err
 		}
 		found = append(found, r)
+		runActive[r.agent] = state == string(workflow.RunStateActive)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	rows.Close()
-	return s.releaseAndRemove(ctx, wf, found)
+	// A tree an agent still running its review holds stays: releasing its lease
+	// and removing the directory would pull the files out from under it. A
+	// reviewer that already reported keeps its session open but no longer reads.
+	held := map[string]bool{}
+	for _, r := range found {
+		if r.agent == "" || !runActive[r.agent] {
+			continue
+		}
+		if ses, err := s.LatestSession(ctx, r.agent); err == nil && ses.State.Live() {
+			held[r.wt] = true
+		}
+	}
+	kept := found[:0]
+	for _, r := range found {
+		if !held[r.wt] {
+			kept = append(kept, r)
+		}
+	}
+	return s.releaseAndRemove(ctx, wf, kept)
 }
 
 func (s *Store) releaseAndRemove(ctx context.Context, wf wfRow, found []struct{ wt, agent string }) error {
@@ -2060,6 +2081,75 @@ func resumeBumpsRound(spec workflow.Spec, runs []wfRunRow, round, extraRounds in
 	return workflow.Next(spec, toWorkflowRuns(runs), round, extraRounds+1).Kind == workflow.ActionEscalate
 }
 
+// cancelRoundAgents ends every agent still running a run of round, right after
+// a round bump. The runs are the old round's, read before the bump; Cancel's own
+// advance only sees the new round, and the resume's advance heals the cancelled
+// sessions' runs.
+func (s *Store) cancelRoundAgents(ctx context.Context, runs []wfRunRow, round int) {
+	for _, r := range runs {
+		if r.Round != round || r.State != string(workflow.RunStateActive) || r.AgentID == "" {
+			continue
+		}
+		a, err := s.agentByID(ctx, r.AgentID)
+		if err != nil {
+			s.logf("resume: cancel %s run agent %s: %v", r.StepID, r.AgentID, err)
+			continue
+		}
+		if _, err := s.Cancel(ctx, a.Name, "", ""); err != nil {
+			s.logf("resume: cancel %s: %v", a.Name, err)
+		}
+	}
+}
+
+// sameRoundReviewerRestart reports the one run a resume can restart in place:
+// the only failed or cancelled run in the round belongs to a parallel review
+// step, every sibling reviewer is active or has passed, and the failed run
+// reviewed the build's current sha. Anything else (a sibling asking for
+// changes, a stale sha, a second failure) needs the round bump.
+func sameRoundReviewerRestart(spec workflow.Spec, runs []wfRunRow, round int) (wfRunRow, bool) {
+	var bad []wfRunRow
+	for _, r := range runs {
+		if r.Round == round && (r.State == string(workflow.RunStateFailed) || r.State == string(workflow.RunStateCancelled)) {
+			bad = append(bad, r)
+		}
+	}
+	if len(bad) != 1 || bad[0].SHA == "" {
+		return wfRunRow{}, false
+	}
+	run := bad[0]
+	var step workflow.Step
+	for _, st := range spec.EffectiveSteps() {
+		if st.ID == run.StepID {
+			step = st
+		}
+	}
+	if len(step.Review) < 2 {
+		return wfRunRow{}, false
+	}
+	builtSHA, builtRound := "", 0
+	for _, r := range runs {
+		if r.StepID == step.Of && r.State == string(workflow.RunStateCompleted) && r.Round <= round && r.Round >= builtRound {
+			builtSHA, builtRound = r.SHA, r.Round
+		}
+	}
+	if builtSHA != run.SHA {
+		return wfRunRow{}, false
+	}
+	siblings := 0
+	for _, r := range runs {
+		if r.StepID != run.StepID || r.Round != round || r.ID == run.ID {
+			continue
+		}
+		okState := r.State == string(workflow.RunStateActive) || r.State == string(workflow.RunStateCompleted)
+		blocking := r.Verdict == string(workflow.VerdictChangesRequested) || r.Verdict == string(workflow.VerdictBlocked)
+		if !okState || blocking || r.SHA != builtSHA {
+			return wfRunRow{}, false
+		}
+		siblings++
+	}
+	return run, siblings == len(step.Review)-1
+}
+
 // resumeRetryFixNeedsFreshBuilder reports whether granting one more extra
 // round hands the fix step back to a builder whose latest session already
 // finished (completed, failed, crashed, cancelled). Reviving that agent would
@@ -2067,17 +2157,26 @@ func resumeBumpsRound(spec workflow.Spec, runs []wfRunRow, round, extraRounds in
 // the resume bumps the round instead and the engine spawns a fresh builder
 // (BUG-178). A builder with a live session keeps it: applyRetryFix closes and
 // retries it as in any fix round.
-func (s *Store) resumeRetryFixNeedsFreshBuilder(ctx context.Context, spec workflow.Spec, runs []wfRunRow, wf wfRow) bool {
+func (s *Store) resumeRetryFixNeedsFreshBuilder(ctx context.Context, spec workflow.Spec, runs []wfRunRow, wf wfRow) (bool, error) {
 	act := workflow.Next(spec, toWorkflowRuns(runs), wf.Round, wf.ExtraRounds+1)
 	if act.Kind != workflow.ActionRetryFix {
-		return false
+		return false, nil
 	}
 	agentID, err := s.runAgentIDAt(ctx, wf.ID, act.StepID, wf.Round)
-	if err != nil || agentID == "" {
-		return false
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && agentID == "") {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
 	}
 	ses, err := s.LatestSession(ctx, agentID)
-	return err == nil && slices.Contains([]SessionState{Completed, Failed, Crashed, Cancelled}, ses.State)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains([]SessionState{Completed, Failed, Crashed, Cancelled}, ses.State), nil
 }
 
 // appendWorkflowContext appends line to workflowID's own workflows.
@@ -2218,17 +2317,35 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 			return WorkflowState{}, err
 		}
 	}
-	var bumped bool
+	var bumped, restarted bool
+	var restart wfRunRow
+	var oldRuns []wfRunRow
+	extra := 1
+	if decision == "retry" {
+		runs, err := s.loadWorkflowRuns(ctx, wf.ID)
+		if err != nil {
+			return WorkflowState{}, err
+		}
+		if it.Workflow != nil {
+			// One missing parallel reviewer at an unchanged sha restarts in place:
+			// the round, its other reviewers and their review worktree stay.
+			if restart, restarted = sameRoundReviewerRestart(resumeSpec, runs, wf.Round); restarted {
+				extra = 0
+			} else {
+				bumped = resumeBumpsRound(resumeSpec, runs, wf.Round, wf.ExtraRounds)
+				if !bumped {
+					if bumped, err = s.resumeRetryFixNeedsFreshBuilder(ctx, resumeSpec, runs, wf); err != nil {
+						return WorkflowState{}, err
+					}
+				}
+			}
+		}
+		oldRuns = runs
+	}
 	ran, err := IdemTx(ctx, s, sessionID, requestID, "swarm_workflow", &st, func(tx *sql.Tx) error {
 		switch decision {
 		case "retry":
-			runs, err := s.loadWorkflowRuns(ctx, wf.ID)
-			if err != nil {
-				return err
-			}
 			newRound := wf.Round
-			bumped = it.Workflow != nil && (resumeBumpsRound(resumeSpec, runs, wf.Round, wf.ExtraRounds) ||
-				s.resumeRetryFixNeedsFreshBuilder(ctx, resumeSpec, runs, wf))
 			if bumped {
 				newRound++
 			}
@@ -2237,14 +2354,23 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 			// guarded flips -- a concurrent resume (or a fresh escalation
 			// racing this one) must not double-apply.
 			res, err := tx.ExecContext(ctx, `UPDATE workflows SET state = 'running', round = ?,
-				extra_rounds = extra_rounds + 1, escalation = NULL, worktrees_json = COALESCE(?, worktrees_json),
+				extra_rounds = extra_rounds + ?, escalation = NULL, worktrees_json = COALESCE(?, worktrees_json),
 				updated_at = ? WHERE id = ? AND state = 'escalated'`,
-				newRound, newWTJSON, db.Millis(s.now()), wf.ID)
+				newRound, extra, newWTJSON, db.Millis(s.now()), wf.ID)
 			if err != nil {
 				return err
 			}
 			if n, _ := res.RowsAffected(); n == 0 {
 				return errLostRace
+			}
+			if restarted {
+				// Back to 'waiting' with its sha and review worktree kept: the
+				// advance below spawns a fresh agent for the role in the same tree.
+				if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET state = 'waiting', agent_id = NULL,
+					auto_retries = 0, error = NULL, error_fatal = 0, ended_at = NULL
+					WHERE id = ? AND state IN ('failed', 'cancelled')`, restart.ID); err != nil {
+					return err
+				}
 			}
 			// Persist the note into workflows.context_json BEFORE advance runs
 			if note != "" {
@@ -2261,7 +2387,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				ItemKey:     it.Key,
 				State:       "running",
 				Round:       newRound,
-				ExtraRounds: wf.ExtraRounds + 1,
+				ExtraRounds: wf.ExtraRounds + extra,
 			}
 			return nil
 
@@ -2344,6 +2470,13 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 
 	switch decision {
 	case "retry":
+		if bumped {
+			// The old round ends here: stop its still-running agents before the
+			// advance and the worktree removal below, so none keeps reading a
+			// review worktree the bump removes. Only after the guarded flip won,
+			// so a lost race or an idempotent replay cancels nothing.
+			s.cancelRoundAgents(ctx, oldRuns, wf.Round)
+		}
 		if err := s.advance(context.WithoutCancel(ctx), wf.ID); err != nil {
 			return WorkflowState{}, err
 		}
@@ -2359,7 +2492,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				}
 			}
 		}
-		if note != "" && !bumped {
+		if note != "" && !bumped && !restarted {
 			var activeAgentID string
 			err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(agent_id, '') FROM workflow_runs
 				WHERE workflow_id = ? AND state = 'active' ORDER BY round DESC, created_at DESC LIMIT 1`, wf.ID).
