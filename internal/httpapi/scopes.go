@@ -81,6 +81,7 @@ var routeScopes = map[string]assistant.Scope{
 	"GET /api/bugs":                           never,
 	"GET /api/bugs/{id}":                      never,
 	"POST /api/bugs/{id}/issue":               never,
+	"POST /api/mcp/offers":                    never,
 	"GET /api/kb/search":                      never,
 	"GET /api/kb/status":                      never,
 	"GET /api/kb/{slug...}":                   never,
