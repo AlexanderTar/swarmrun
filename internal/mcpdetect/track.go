@@ -26,7 +26,7 @@ type Tracker struct {
 	mu      sync.Mutex
 	bases   map[string]*Baseline // by agent id, loaded from disk on first use
 	windows map[string]*window   // by session id: an open prefiltered tool call
-	claimed map[string]bool      // shared-file adds some session already took
+	claimed map[string]bool      // shared-file adds some session already took, while the server stays in the file
 }
 
 // window is one prefiltered tool call between its PreToolUse and PostToolUse.
@@ -133,15 +133,21 @@ func userClaude(b *Baseline) string {
 
 // End is the matching PostToolUse. It reports the servers new in the agent's
 // own files, and the servers new in a shared file that this call's text names
-// and no other session took. A call that Begin did not open a window for is
-// an unrelated one: nothing is read.
+// and no other session took. Only the call Begin opened the window for closes
+// it: tools run in parallel, so another call's end must neither read a file
+// nor consume the window. A shared-file add is attributed only when the call
+// names the server; one made some other way (a script, JSON on stdin) is left
+// to the next turn's diff of the agent's own files and never claimed.
 func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	w := t.windows[sessionID]
+	if w == nil || w.text != text {
+		return nil, nil
+	}
 	delete(t.windows, sessionID)
 	b := t.base(agentID)
-	if w == nil || b == nil || b.SessionID != sessionID {
+	if b == nil || b.SessionID != sessionID {
 		return nil, nil
 	}
 	adds, errs := t.diffOwn(b)
@@ -151,6 +157,15 @@ func (t *Tracker) End(sessionID, agentID, text string) ([]Added, error) {
 		if err != nil {
 			errs = append(errs, err)
 			continue
+		}
+		// a server that left the file may be added again by any session
+		prefix := strings.Join([]string{snap.Path, string(snap.Format), snap.Key, ""}, "|")
+		for k := range t.claimed {
+			if name, ok := strings.CutPrefix(k, prefix); ok {
+				if _, there := entries[name]; !there {
+					delete(t.claimed, k)
+				}
+			}
 		}
 		for name, e := range entries {
 			if _, had := snap.Servers[name]; had || !strings.Contains(call, name) {

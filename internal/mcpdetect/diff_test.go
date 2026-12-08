@@ -256,3 +256,74 @@ func TestTwoGrokSessionsDoNotClaimEachOthersAdd(t *testing.T) {
 		t.Errorf("session a claimed b-srv after b did: %v", names(adds))
 	}
 }
+
+func TestAnUnrelatedCallEndingFirstDoesNotConsumeAnMCPAddsWindow(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	base := mcpdetect.Record(mcpdetect.OS{}, a.l)
+	fsys := &countingFS{}
+	tr := mcpdetect.NewTracker(fsys, d.Home)
+	tr.Rebase(base)
+	var shared mcpdetect.File
+	for _, f := range base.Files {
+		if f.Shared {
+			shared = f
+		}
+	}
+
+	// parallel tool calls: the add opens a window, an unrelated call starts
+	// and ends first, then the add lands and its call ends
+	add := "grok mcp add wanted -- npx wanted"
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, add)
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, "go test ./...")
+	before := fsys.stats + fsys.reads
+	if adds, _ := tr.End(a.l.SessionID, a.l.AgentID, "go test ./..."); len(adds) != 0 {
+		t.Fatalf("the unrelated call claimed %v", names(adds))
+	}
+	if got := fsys.stats + fsys.reads; got != before {
+		t.Errorf("the unrelated call's end touched the watched files %d times", got-before)
+	}
+	addServer(t, shared, "wanted")
+	adds, err := tr.End(a.l.SessionID, a.l.AgentID, add)
+	if err != nil || !slices.Equal(names(adds), []string{"wanted"}) {
+		t.Fatalf("End of the add = %+v, %v; want wanted", adds, err)
+	}
+}
+
+func TestASharedServerRemovedAndAddedAgainCanBeClaimedAgain(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	base := mcpdetect.Record(mcpdetect.OS{}, a.l)
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(base)
+	var shared mcpdetect.File
+	for _, f := range base.Files {
+		if f.Shared {
+			shared = f
+		}
+	}
+	add := "grok mcp add again -- npx again"
+	addAndEnd := func() []string {
+		tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, add)
+		addServer(t, shared, "again")
+		adds, err := tr.End(a.l.SessionID, a.l.AgentID, add)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return names(adds)
+	}
+	if got := addAndEnd(); !slices.Equal(got, []string{"again"}) {
+		t.Fatalf("first add claimed %v", got)
+	}
+	// the daemon removes the claimed entry from the shared file
+	if err := tr.RemoveShared([]mcpdetect.Added{{Name: "again", Path: shared.Path, Format: shared.Format, Key: shared.Key, Shared: true}}); err != nil {
+		t.Fatal(err)
+	}
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, "grok mcp list")
+	if _, err := tr.End(a.l.SessionID, a.l.AgentID, "grok mcp list"); err != nil {
+		t.Fatal(err)
+	}
+	if got := addAndEnd(); !slices.Equal(got, []string{"again"}) {
+		t.Errorf("the same server added again claimed %v, want it claimed again", got)
+	}
+}
