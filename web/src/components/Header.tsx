@@ -303,7 +303,7 @@ function ViewTabs({
 }: Pick<HeaderProps, "url" | "setUrl"> & { className?: string }) {
   return (
     <Tabs value={url.view} onValueChange={(v) => setUrl({ view: v as View })} className={className}>
-      <TabsList aria-label={C.view} className={className && "w-full"}>
+      <TabsList aria-label={C.view} className={className && "w-full flex-wrap"}>
         {VIEWS.map((v) => (
           <TabsTrigger key={v.value} value={v.value} className={className && "px-1"}>
             {v.label}
@@ -321,12 +321,12 @@ function NarrowHeader(p: HeaderProps) {
   return (
     <header className={cn("space-y-2 border-b border-border bg-card px-4 py-2", SAFE_AREA)}>
       <h1 className="sr-only">{C.appTitle}</h1>
-      <div className="flex items-center gap-2">
-        <ViewTabs url={url} setUrl={setUrl} className="min-w-0 flex-1" />
+      <div className="flex flex-wrap items-center gap-2">
+        <ViewTabs url={url} setUrl={setUrl} className="min-w-0 flex-auto" />
         <NeedsYouButton compact count={p.needsYou} onClick={() => setUrl({ view: "inbox" })} />
       </div>
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-auto basis-36">
           <Search className="pointer-events-none absolute left-2 top-3.5 size-4 text-muted-foreground" />
           <Input
             type="search"
@@ -352,7 +352,7 @@ export function Header(p: HeaderProps) {
   const inline = "flex items-center gap-1.5";
   return (
     <header className={cn("space-y-2 border-b border-border bg-card px-4 py-2", SAFE_AREA)}>
-      <div className="flex min-h-12 flex-wrap items-center gap-2 py-2 sm:h-12 sm:flex-nowrap sm:py-0">
+      <div className="flex min-h-12 flex-wrap items-center gap-2 py-2">
         <h1 className="text-[14px] font-semibold">{C.appTitle}</h1>
         <NeedsYouButton
           count={p.needsYou}
