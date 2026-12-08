@@ -173,3 +173,39 @@ func TestMCPUsageErrorsExitTwo(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPAddHeaderWithoutValueTakesItFromTheEnvironment(t *testing.T) {
+	t.Setenv("X-Env-Auth", "Bearer FROMENV")
+	home := t.TempDir()
+	mustRun(t, home, "", "add", "granola", "--url", "https://h/mcp", "--header", "Authorization=Bearer X", "--header", "X-Env-Auth")
+	got, err := mcpshare.Open(home).Get("granola")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, _ := mcpshare.Open(home).Resolve(got)
+	if res.Headers["X-Env-Auth"] != "Bearer FROMENV" {
+		t.Errorf("header not taken from the environment: %+v", res.Headers)
+	}
+}
+
+func TestMCPAddHeaderNamedButUnsetInTheEnvironmentIsRefused(t *testing.T) {
+	home := t.TempDir()
+	code, _, errOut := runMCPStore(t, home, "", "add", "granola", "--url", "https://h/mcp", "--header", "MCP_TEST_UNSET_HEADER")
+	if code != 2 || !strings.Contains(errOut, "MCP_TEST_UNSET_HEADER") {
+		t.Errorf("exit %d stderr %q, want 2 naming the unset variable", code, errOut)
+	}
+}
+
+func TestMCPListShowsOnlySchemeAndHostOfAURL(t *testing.T) {
+	home := t.TempDir()
+	mustRun(t, home, "", "add", "tokenpath", "--url", "https://user:PASS@mcp.example.com/mcp/PATHTOKEN-abc123?k=Q")
+	out := mustRun(t, home, "", "list")
+	if !strings.Contains(out, "https://mcp.example.com") {
+		t.Errorf("list lacks the host:\n%s", out)
+	}
+	for _, leak := range []string{"PATHTOKEN", "PASS", "k=Q"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("list output leaks %q:\n%s", leak, out)
+		}
+	}
+}

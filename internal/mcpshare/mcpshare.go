@@ -70,12 +70,25 @@ func ref(server, key string) string { return "${secret:" + server + "/" + key + 
 // isSecretHeader and isSecretEnv are the key patterns whose values are secrets.
 func isSecretHeader(key string) bool {
 	k := strings.ToLower(key)
-	return strings.HasSuffix(k, "authorization") || strings.HasSuffix(k, "-key") || strings.HasSuffix(k, "-token")
+	switch k {
+	case "token", "secret", "password", "apikey":
+		return true
+	}
+	for _, suf := range []string{"authorization", "-key", "-token", "-secret", "-password", "apikey"} {
+		if strings.HasSuffix(k, suf) {
+			return true
+		}
+	}
+	return false
 }
 
 func isSecretEnv(key string) bool {
 	k := strings.ToUpper(key)
-	for _, suf := range []string{"_TOKEN", "_KEY", "_SECRET", "_PASSWORD"} {
+	switch k {
+	case "TOKEN", "SECRET", "PASSWORD", "APIKEY":
+		return true
+	}
+	for _, suf := range []string{"_TOKEN", "_KEY", "_SECRET", "_PASSWORD", "APIKEY"} {
 		if strings.HasSuffix(k, suf) {
 			return true
 		}
@@ -191,7 +204,16 @@ func validate(sv Server) error {
 // Put adds or replaces a server, moving secret-looking values to secrets.json.
 // A value that already is a ${secret:...} reference to a stored secret stays a
 // reference, so a stored server can be put back after an edit.
-func (s *Store) Put(sv Server) error {
+func (s *Store) Put(sv Server) error { return s.put(sv, false) }
+
+// ErrExists is what PutNew returns when the name is already taken.
+var ErrExists = errors.New("mcpshare: a server with that name already exists")
+
+// PutNew is Put that refuses to replace: the existence check and the write
+// happen under one lock, so two concurrent adds cannot overwrite each other.
+func (s *Store) PutNew(sv Server) error { return s.put(sv, true) }
+
+func (s *Store) put(sv Server, mustBeNew bool) error {
 	if err := validate(sv); err != nil {
 		return err
 	}
@@ -200,8 +222,14 @@ func (s *Store) Put(sv Server) error {
 		if err != nil {
 			return err
 		}
+		if _, ok := servers[sv.Name]; ok && mustBeNew {
+			return fmt.Errorf("%w: %s", ErrExists, sv.Name)
+		}
 		old, err := s.loadSecrets()
 		if err != nil {
+			return err
+		}
+		if err := checkRefs(sv, old); err != nil {
 			return err
 		}
 		secrets := make(map[string]string, len(old))
@@ -226,6 +254,24 @@ func (s *Store) Put(sv Server) error {
 	})
 }
 
+// checkRefs refuses a ${secret:...} reference anywhere in sv unless it points
+// at one of sv's own stored secrets: a server could otherwise read another
+// server's token by naming it in its own URL, args, env or headers.
+func checkRefs(sv Server, secrets map[string]string) error {
+	vals := slices.Concat([]string{sv.URL}, sv.Args, slices.Collect(maps.Values(sv.Env)), slices.Collect(maps.Values(sv.Headers)))
+	for _, v := range vals {
+		for _, m := range refRe.FindAllStringSubmatch(v, -1) {
+			if !strings.HasPrefix(m[1], sv.Name+"/") {
+				return fmt.Errorf("%w: %s may only refer to its own secrets", ErrInvalid, sv.Name)
+			}
+			if _, ok := secrets[m[1]]; !ok {
+				return fmt.Errorf("%w: %s refers to a secret that does not exist", ErrInvalid, sv.Name)
+			}
+		}
+	}
+	return nil
+}
+
 // extract returns a copy of vals with secret values replaced by references,
 // filling secrets with the values it moved or carried over from old.
 func extract(server string, vals map[string]string, isSecret func(string) bool, old, secrets map[string]string) (map[string]string, error) {
@@ -234,13 +280,9 @@ func extract(server string, vals map[string]string, isSecret func(string) bool, 
 	}
 	out := make(map[string]string, len(vals))
 	for k, v := range vals {
-		if m := refRe.FindStringSubmatch(v); m != nil {
-			val, ok := old[m[1]]
-			if !ok {
-				return nil, fmt.Errorf("%w: %s refers to a secret that does not exist", ErrInvalid, server)
-			}
-			if strings.HasPrefix(m[1], server+"/") {
-				secrets[m[1]] = val
+		if ms := refRe.FindAllStringSubmatch(v, -1); ms != nil {
+			for _, m := range ms {
+				secrets[m[1]] = old[m[1]] // checkRefs: it is this server's own and exists
 			}
 			out[k] = v
 			continue
@@ -324,14 +366,12 @@ func (s *Store) Resolve(sv Server) (Server, error) {
 	if err != nil {
 		return Server{}, err
 	}
-	var missing error
+	if err := checkRefs(sv, secrets); err != nil {
+		return Server{}, err
+	}
 	sub := func(v string) string {
 		return refRe.ReplaceAllStringFunc(v, func(r string) string {
-			val, ok := secrets[refRe.FindStringSubmatch(r)[1]]
-			if !ok {
-				missing = fmt.Errorf("%w: %s refers to a secret that does not exist", ErrInvalid, sv.Name)
-			}
-			return val
+			return secrets[refRe.FindStringSubmatch(r)[1]] // checkRefs: own and present
 		})
 	}
 	mapVals := func(m map[string]string) map[string]string {
@@ -351,7 +391,7 @@ func (s *Store) Resolve(sv Server) (Server, error) {
 	for i := range out.Args {
 		out.Args[i] = sub(out.Args[i])
 	}
-	return out, missing
+	return out, nil
 }
 
 // WriteSecretFile writes data to path atomically (temp file in the same
