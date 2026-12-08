@@ -984,7 +984,7 @@ const errRequestStale = "%s is stale: %s changed after the question was asked. D
 // k: the asking agent's own approvals plus accept rows once routeAcceptTx
 // has bound them to the root orchestrator (2026-09-26 epic-approval-lane).
 func nativeAnswerKind(k RequestKind) bool {
-	return approvalTerminalKinds[k] || k == KindAcceptEpic || k == KindAcceptFix
+	return approvalTerminalKinds[k] || k == KindAcceptEpic || k == KindAcceptFix || itemlessKinds[k]
 }
 
 // errChildApprovalNoNativePath is native_prompt/native_answer's refusal for

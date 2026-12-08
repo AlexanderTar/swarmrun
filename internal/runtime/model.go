@@ -42,6 +42,11 @@ const (
 	KindAcceptEpic     RequestKind = "accept_epic"
 	KindAcceptFix      RequestKind = "accept_fix"
 	KindCloseSpike     RequestKind = "close_spike"
+	// KindSwarmUpdate (a newer Swarm is on origin/main) and KindMCPShare (an MCP server a worker
+	// added could be shared with every agent) belong to the installation, not to an item: their
+	// requests have no ItemID and are decided by a handler registered with RegisterRequestHandler.
+	KindSwarmUpdate RequestKind = "swarm_update"
+	KindMCPShare    RequestKind = "mcp_share"
 )
 
 type RequestState string
@@ -394,6 +399,8 @@ type UsageReader interface {
 // Task 12 adds Tmux/Adapters/Worktree/Notify/Bin/DaemonURL/OSEnv/BaseEnv/After;
 // Task 26 adds Advisor.
 type Store struct {
+	reqHandlers reqHandlers // item-less request kinds' decision handlers (requesthandlers.go)
+
 	DB        *db.DB
 	Events    *events.Store
 	Items     *items.Store

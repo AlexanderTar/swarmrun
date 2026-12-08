@@ -193,7 +193,7 @@ func (s *Store) requestTx(ctx context.Context, q txQuerier, id string) (Request,
 	var artifactRevision sql.NullInt64
 	var respondedAt sql.NullInt64
 	var created int64
-	err := q.QueryRowContext(ctx, `SELECT id, kind, is_hitl, COALESCE(agent_id,''), COALESCE(session_id,''), item_id,
+	err := q.QueryRowContext(ctx, `SELECT id, kind, is_hitl, COALESCE(agent_id,''), COALESCE(session_id,''), COALESCE(item_id,''),
 		COALESCE(artifact_id,''), COALESCE(section_id,''), COALESCE(section_sha256,''), prompt, options_json,
 		state, COALESCE(confirmed_json,'[]'), artifact_revision, COALESCE(binding_json,''),
 		COALESCE(response_text,''), COALESCE(responded_via,''), responded_at, created_at
@@ -402,13 +402,15 @@ func (s *Store) RequestWireTx(ctx context.Context, tx *sql.Tx, id string) (Reque
 	if err != nil {
 		return RequestWire{}, err
 	}
-	key, err := s.itemKey(ctx, tx, r.ItemID)
-	if err != nil {
-		return RequestWire{}, err
-	}
-	it, err := s.Items.GetTx(ctx, tx, key)
-	if err != nil {
-		return RequestWire{}, err
+	var key string
+	var it items.Item // zero for an item-less request
+	if r.ItemID != "" {
+		if key, err = s.itemKey(ctx, tx, r.ItemID); err != nil {
+			return RequestWire{}, err
+		}
+		if it, err = s.Items.GetTx(ctx, tx, key); err != nil {
+			return RequestWire{}, err
+		}
 	}
 	confirmed := r.Confirmed
 	if confirmed == nil {
@@ -1543,11 +1545,21 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 				return err
 			}
 		}
+		if err := s.dispatchRequestHandler(ctx, tx, req, RequestDecision{State: RequestState(state), Comment: responseText, Via: via}); err != nil {
+			return err
+		}
 		// An accept row routed to the root orchestrator (routeAcceptTx) has an
 		// agent and gets its approval_result like any approval; an unrouted one
 		// (no live orchestrator) has nobody to tell, so the enqueue is skipped.
 		if req.AgentID != "" {
-			rootID, err := s.rootItemID(ctx, tx, req.ItemID)
+			var rootID string
+			if req.ItemID != "" {
+				rootID, err = s.rootItemID(ctx, tx, req.ItemID)
+			} else { // an item-less request has no item to root the reply in: use the asking agent's
+				var a Agent
+				a, err = s.agentByIDTx(ctx, tx, req.AgentID)
+				rootID = a.RootItemID
+			}
 			if err != nil {
 				return err
 			}
@@ -1556,9 +1568,11 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 				return err
 			}
 		}
-		key, err := s.itemKey(ctx, tx, req.ItemID)
-		if err != nil {
-			return err
+		var key string
+		if req.ItemID != "" {
+			if key, err = s.itemKey(ctx, tx, req.ItemID); err != nil {
+				return err
+			}
 		}
 		w, err := s.RequestWireTx(ctx, tx, id)
 		if err != nil {
@@ -1570,8 +1584,10 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 		if err := s.notifyAssistantResolved(ctx, tx, req, state, responseText, key); err != nil {
 			return err
 		}
-		if err := s.Items.ReconcileTx(ctx, tx, key); err != nil {
-			return err
+		if key != "" {
+			if err := s.Items.ReconcileTx(ctx, tx, key); err != nil {
+				return err
+			}
 		}
 		out, err = s.requestTx(ctx, tx, id)
 		return err
