@@ -2063,9 +2063,10 @@ func resumeBumpsRound(spec workflow.Spec, runs []wfRunRow, round, extraRounds in
 	return workflow.Next(spec, toWorkflowRuns(runs), round, extraRounds+1).Kind == workflow.ActionEscalate
 }
 
-// cancelRoundAgents ends every agent still running a run of round, ahead of a
-// round bump. The workflow is escalated at that point, so Cancel's own advance
-// is a no-op; the next advance heals the cancelled sessions' runs.
+// cancelRoundAgents ends every agent still running a run of round, right after
+// a round bump. The runs are the old round's, read before the bump; Cancel's own
+// advance only sees the new round, and the resume's advance heals the cancelled
+// sessions' runs.
 func (s *Store) cancelRoundAgents(ctx context.Context, runs []wfRunRow, round int) {
 	for _, r := range runs {
 		if r.Round != round || r.State != string(workflow.RunStateActive) || r.AgentID == "" {
@@ -2300,6 +2301,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 	}
 	var bumped, restarted bool
 	var restart wfRunRow
+	var oldRuns []wfRunRow
 	extra := 1
 	if decision == "retry" {
 		runs, err := s.loadWorkflowRuns(ctx, wf.ID)
@@ -2320,12 +2322,7 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 				}
 			}
 		}
-		if bumped {
-			// The old round ends here: stop its still-running agents first, while
-			// the workflow is still escalated, so none keeps reading a review
-			// worktree the bump removes.
-			s.cancelRoundAgents(ctx, runs, wf.Round)
-		}
+		oldRuns = runs
 	}
 	ran, err := IdemTx(ctx, s, sessionID, requestID, "swarm_workflow", &st, func(tx *sql.Tx) error {
 		switch decision {
@@ -2455,6 +2452,13 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 
 	switch decision {
 	case "retry":
+		if bumped {
+			// The old round ends here: stop its still-running agents before the
+			// advance and the worktree removal below, so none keeps reading a
+			// review worktree the bump removes. Only after the guarded flip won,
+			// so a lost race or an idempotent replay cancels nothing.
+			s.cancelRoundAgents(ctx, oldRuns, wf.Round)
+		}
 		if err := s.advance(context.WithoutCancel(ctx), wf.ID); err != nil {
 			return WorkflowState{}, err
 		}
