@@ -22,6 +22,12 @@ import (
 // maxShellDepth is blocked unread; it does not fail closed on input it cannot
 // read.
 //
+// Outside the plain grammar of plainShell (a control character such as \r,
+// $'..' or $"..", (( or [[, a heredoc delimiter that is not a plain word) the
+// scanner's reading is not trusted: the command line is also judged by the text
+// match below, so a form the scanner and the shell read differently can only
+// add blocks, never lift one the text match had.
+//
 // Known limits, shared with the regex it replaces: a command name that an
 // expansion produces (a variable's value, `cl*de`, `{claude,}`: an expansion
 // only counts as empty before a literal name), a name in another letter case
@@ -46,7 +52,13 @@ import (
 // `{ echo claude; } | sh`); a file run inside an sh -c or eval string, or by a
 // wrapper the scanner does not follow, that an outer command wrote.
 func isClaudeCommand(cmd string) bool {
-	return newShellScan(cmd, 0).blocked()
+	if newShellScan(cmd, 0).blocked() {
+		return true
+	}
+	// The scanner's reading is trusted only inside the plain grammar of
+	// shellgrammar.go. Outside it, whatever the plain text match blocks stays
+	// blocked, even where the scanner would call it data.
+	return !plainShell(cmd, true) && agentTextBlocks(cmd)
 }
 
 // agentCLI is the allowlist for one agent CLI: the word right after its name
@@ -1120,4 +1132,30 @@ func isDigits(s string) bool {
 
 func isHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'
+}
+
+// agentTextRe is the text match the guard used before the scanner, for every
+// agent CLI: the name in command position (after a separator, a $( ), a
+// backtick, a start of line, assignments and exec/nohup/sudo/env wrappers).
+var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|()` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
+
+// agentTextBlocks reports whether the text match finds an agent CLI that can
+// start a turn: its name in command position unless the words right after it
+// are one of the allowed plugin, mcp, version or help forms. Nothing of the
+// line is read as shell, so quoted text that looks like a command counts.
+func agentTextBlocks(cmd string) bool {
+	for _, m := range agentTextRe.FindAllStringSubmatchIndex(cmd, -1) {
+		var args []string
+		if term := cmd[m[4]:m[5]]; term == " " || term == "\t" {
+			rest := cmd[m[5]:]
+			if i := strings.IndexAny(rest, "\n;&|)`"); i >= 0 {
+				rest = rest[:i]
+			}
+			args = strings.Fields(rest)
+		}
+		if agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) {
+			return true
+		}
+	}
+	return false
 }

@@ -2,6 +2,7 @@ package hook
 
 import (
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -85,5 +86,66 @@ func TestIsClaudeCommandKeepsWhatTheTextMatchBlocked(t *testing.T) {
 		if oldClaudeCmdRe.MatchString(cmd) && !isClaudeCommand(cmd) {
 			t.Errorf("old text match blocked, scanner allows: %q", cmd)
 		}
+	}
+}
+
+// oldAgentRe is oldClaudeCmdRe for every agent CLI the guard covers.
+var oldAgentRe = regexp.MustCompile(`(?m)(?:^|[;&|()` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
+
+// oldAgentBlocks is the text match applied to every agent CLI, with the one
+// change the task asks for: the plugin, mcp, version and help words after the
+// name do not start an agent.
+func oldAgentBlocks(cmd string) bool {
+	for _, m := range oldAgentRe.FindAllStringSubmatchIndex(cmd, -1) {
+		var args []string
+		if term := cmd[m[4]:m[5]]; term == " " || term == "\t" {
+			rest := cmd[m[5]:]
+			if i := strings.IndexAny(rest, "\n;&|)`"); i >= 0 {
+				rest = rest[:i]
+			}
+			args = strings.Fields(rest)
+		}
+		if agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) {
+			return true
+		}
+	}
+	return false
+}
+
+// Outside the small grammar the guard trusts its scanner in, the verdict
+// holds everything the text match blocks. Each token below is outside it;
+// every generated command holds one next to a mention of an agent CLI.
+func TestIsClaudeCommandOutsideTheGrammarBlocksWhatTheTextMatchBlocks(t *testing.T) {
+	exotic := []string{
+		"$'x'", "$\"x\"", "((1))", "[[ 1 ]]", "true \r# x", "echo \x01",
+		"cat <<'E F'\nb\nE F", "cat <<E\\ F\nb\nE F", "cat <<$'E'\nb\nE", "cat <<$\"E\"\nb\nE",
+		"cat <<-'E.F'\nb\nE.F", "cat <<E-F\nb\nE-F",
+	}
+	data := []string{
+		`echo "a; claude -p hi"`,
+		`echo 'x | codex exec hi'`,
+		`grep -n 'a|grok -p x' f`,
+		`git commit -m "fix; agy -p x"`,
+		"cat <<'EOF'\ncursor-agent -p x\nEOF",
+		"cat <<'EOF'\nmuse run x\nEOF",
+		`echo "; claude plugin list"`,
+		`ls`,
+	}
+	seps := []string{"\n", "; ", " && ", " ; # c\n"}
+	n := 0
+	for _, d := range data {
+		for _, x := range exotic {
+			for _, sep := range seps {
+				for _, cmd := range []string{d + sep + x, x + sep + d, x + sep + d + sep + x} {
+					n++
+					if oldAgentBlocks(cmd) && !isClaudeCommand(cmd) {
+						t.Errorf("isClaudeCommand(%q) = false, the text match blocks it", cmd)
+					}
+				}
+			}
+		}
+	}
+	if n < 500 {
+		t.Fatalf("generated only %d commands", n)
 	}
 }

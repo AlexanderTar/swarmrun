@@ -698,6 +698,25 @@ func TestIsClaudeCommandBlocksAgentStartingForms(t *testing.T) {
 		"cat <<'E F'\nx\nE F\ncodex exec x\n# '",
 		"cat <<E\\ F\nx\nE F\ncodex exec x\n# '",
 		"cat <<\"E F\"\nx\nE F\ncodex exec x\n# '",
+		// $'E' and $"E" are quote removal for the shell: the delimiter is E,
+		// so the line after it runs.
+		"cat <<$'E'\nx\nE\nclaude -p x\n$E",
+		"cat <<$\"E\"\nx\nE\nclaude -p x\n$E",
+		"cat <<$'E F'\nx\nE F\ncodex exec x\n$E F",
+		"cat <<$\"E F\"\nx\nE F\ngrok -p x\n$E F",
+		// Arithmetic text is no comment, a substitution inside it still runs,
+		// and a # in a substitution may hide its closing parenthesis.
+		"(( x = 1 # $(claude -p x) ))",
+		"for (( i=0; i<1 # $(claude -p x)\n; i++ )); do :; done",
+		"echo $(( 1 # $(codex exec x) ))",
+		"echo $(true # ) <<true\nclaude -p x\n)\ntrue",
+		"echo <(true # ) <<true\ncodex exec x\n)\ntrue",
+		"echo `true # `; claude -p x",
+		"[[ x = x # ]] && claude -p x",
+		// A name another file, an alias or the PATH redefines.
+		"source /tmp/defs.sh; grep claude -p x; claude -p x",
+		"PATH=/tmp/p cat; claude -p x",
+		"hash -p /tmp/g cat; echo x; claude -p x",
 	} {
 		if !isClaudeCommand(s) {
 			t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", s)

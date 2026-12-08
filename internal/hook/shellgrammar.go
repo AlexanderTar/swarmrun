@@ -40,9 +40,9 @@ func leadingTab(s string, i int) bool {
 }
 
 // plainHeredocDelim matches what follows << : an optional -, blanks, and a
-// delimiter that is a plain word or a plain word in one pair of quotes, then
+// delimiter that is a plain word, one with a leading backslash (<<\\EOF) or in one pair of quotes, then
 // a character that ends the word.
-var plainHeredocDelim = regexp.MustCompile(`^-?[ \t]*(?:[A-Za-z0-9_]+|'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+")(?:[ \t\n;&|<>()` + "`" + `]|$)`)
+var plainHeredocDelim = regexp.MustCompile(`^-?[ \t]*(?:[A-Za-z0-9_]+|\\[A-Za-z0-9_]+|'[A-Za-z0-9_]+'|"[A-Za-z0-9_]+")(?:[ \t\n;&|<>()` + "`" + `]|$)`)
 
 // plainHeredocs reports whether every << in cmd starts a heredoc whose
 // delimiter is a plain word (a here-string <<< takes any word). Anything else,
