@@ -346,3 +346,97 @@ func TestMuseSettingsHoldSharedServersWithSwarmLast(t *testing.T) {
 		t.Errorf("settings.json mode %o, want 600", m)
 	}
 }
+
+func TestGrokLaunchWritesSharedServersToTheProjectConfigOnly(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	shared := filepath.Join(d.Home, "grok", "config.toml") // the Swarm grok home, with swarm only
+	const sharedBody = "[mcp_servers.swarm]\ncommand = \"/usr/local/bin/swarm\"\nargs = [\"mcp\"]\n"
+	if err := os.MkdirAll(filepath.Dir(shared), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(shared, []byte(sharedBody), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := grokSpec(t)
+	project := filepath.Join(s.Cwd, ".grok", "config.toml")
+	if err := os.MkdirAll(filepath.Dir(project), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(project, []byte("model = \"keep-me\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newGrok(d).Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoSharedSecret(t, l)
+	raw, err := os.ReadFile(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	servers := obj(doc["mcp_servers"])
+	if len(servers) != 2 {
+		t.Fatalf("project mcp_servers = %v, want files and granola", servers)
+	}
+	if obj(servers["files"])["command"] != "npx" || obj(obj(servers["files"])["env"])["API_TOKEN"] != sharedEnvSecret ||
+		obj(servers["files"])["enabled"] != true {
+		t.Errorf("files = %v", servers["files"])
+	}
+	if obj(servers["granola"])["url"] != "https://mcp.example.com/mcp" ||
+		obj(obj(servers["granola"])["headers"])["Authorization"] != "Bearer "+sharedHdrSecret {
+		t.Errorf("granola = %v", servers["granola"])
+	}
+	if doc["model"] != "keep-me" {
+		t.Errorf("the rest of the project config was lost: %v", doc)
+	}
+	if m := fileMode(t, project); m != 0o600 {
+		t.Errorf("project config mode %o, want 600", m)
+	}
+	if after, err := os.ReadFile(shared); err != nil || string(after) != sharedBody {
+		t.Errorf("the shared grok config must stay swarm-only and untouched: %q, %v", after, err)
+	}
+}
+
+func TestGrokResumeDropsASharedServerRemovedSinceLastLaunch(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := grokSpec(t)
+	if _, err := newGrok(d).Launch(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := mcpshare.Open(d.Home).Remove("granola"); err != nil {
+		t.Fatal(err)
+	}
+	s.ProviderSessionID = "grok-sess-1"
+	if _, err := newGrok(d).Resume(s); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(s.Cwd, ".grok", "config.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	servers := obj(doc["mcp_servers"])
+	if servers["granola"] != nil || servers["files"] == nil {
+		t.Errorf("after removing granola the project config holds %v, want files only", servers)
+	}
+}
+
+func TestGrokLaunchWithNoSharedServersWritesNoProjectConfig(t *testing.T) {
+	d := testDeps(t)
+	s := grokSpec(t)
+	if _, err := newGrok(d).Launch(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(s.Cwd, ".grok")); !os.IsNotExist(err) {
+		t.Errorf("an agent with no shared servers should leave its folder alone: %v", err)
+	}
+}
