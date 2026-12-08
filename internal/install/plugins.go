@@ -323,18 +323,20 @@ func (p Plugins) apply(ctx context.Context, k Kind, m MarketplacePlugin, action 
 		_, err := p.run(ctx, "claude", "plugin", "install", m.Name+"@"+MarketplaceName, "--scope", "user", "-y")
 		return err
 	case KindCodex:
-		// §12.4: superpowers comes from openai-curated-remote, the rest from ours.
-		ref := m.Name + "@" + MarketplaceName
-		if m.Name == "superpowers" {
-			ref = "superpowers@openai-curated-remote"
-		}
+		// superpowers comes from our marketplace like the rest: OpenAI's curated
+		// catalog trails obra's releases (7.0.1 while upstream was 7.0.2).
 		if action == "update" {
 			if _, err := p.run(ctx, "codex", "plugin", "marketplace", "upgrade"); err != nil {
 				return err
 			}
 		}
-		_, err := p.run(ctx, "codex", "plugin", "add", ref)
-		return err
+		if _, err := p.run(ctx, "codex", "plugin", "add", m.Name+"@"+MarketplaceName); err != nil {
+			return err
+		}
+		if m.Name == "superpowers" && p.codexHasCuratedSuperpowers(ctx) {
+			return p.removeCuratedSuperpowers(ctx)
+		}
+		return nil
 	case KindAgy:
 		_, err := p.run(ctx, "agy", "plugin", "install", m.Source.URL)
 		return err
@@ -342,6 +344,9 @@ func (p Plugins) apply(ctx context.Context, k Kind, m MarketplacePlugin, action 
 		return p.vendorForCursor(ctx, m, action)
 	case KindMuse:
 		if action == "update" {
+			if p.museFromElsewhere(ctx, m.Name) {
+				return p.museReinstall(ctx, m.Name)
+			}
 			// Probed in `muse plugins --help` 2026-09-23 (no network, refreshes
 			// the installed local plugin from its source).
 			_, err := p.run(ctx, "muse", "plugins", "update", m.Name)

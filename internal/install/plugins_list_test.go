@@ -93,7 +93,7 @@ func TestSyncRecognisesAnInstalledCodexPluginFromTheRealList(t *testing.T) {
 		"codex plugin list": {Out: string(capture(t, "codex-plugin-list.txt"))},
 		"codex plugin marketplace add obra/superpowers-marketplace":  {Out: "ok"},
 		"codex plugin marketplace upgrade":                           {Out: "ok"},
-		"codex plugin add superpowers@openai-curated-remote":         {Out: "ok"},
+		"codex plugin add superpowers@superpowers-marketplace":       {Out: "ok"},
 		"codex plugin add elements-of-style@superpowers-marketplace": {Out: "ok"},
 		"codex plugin add episodic-memory@superpowers-marketplace":   {Out: "ok"},
 	}}

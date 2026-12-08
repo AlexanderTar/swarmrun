@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -156,22 +157,51 @@ func (p Plugins) updateCodex(ctx context.Context, _ sourceList) []PluginResult {
 		return listFailed(KindCodex, err)
 	}
 	pls := managed(KindCodex, ParseCodexPluginList(out), func(pl InstalledPlugin) bool {
-		return fromSwarmMarketplace(pl) || (pl.Name == "superpowers" && pl.Marketplace == codexCuratedMarketplace)
+		return fromSwarmMarketplace(pl) || isCuratedSuperpowers(pl)
 	})
-	refs := map[string]string{}
-	for _, pl := range pls {
-		refs[pl.Name] = pl.Name + "@" + pl.Marketplace
-	}
+	curated := slices.ContainsFunc(pls, isCuratedSuperpowers)
 	return p.refresh(ctx, KindCodex,
 		func() error {
+			if curated {
+				// superpowers moves to our marketplace, which codex may not know yet.
+				if res, _ := p.addMarketplace(ctx, KindCodex, nil); res.Err != nil {
+					return res.Err
+				}
+			}
 			_, err := p.run(ctx, "codex", "plugin", "marketplace", "upgrade")
 			return err
 		},
-		names(pls),
+		uniqueNames(pls),
 		func(name string) error {
-			_, err := p.run(ctx, "codex", "plugin", "add", refs[name])
-			return err
+			if _, err := p.run(ctx, "codex", "plugin", "add", name+"@"+MarketplaceName); err != nil {
+				return err
+			}
+			if name == "superpowers" && curated {
+				return p.removeCuratedSuperpowers(ctx)
+			}
+			return nil
 		})
+}
+
+func isCuratedSuperpowers(pl InstalledPlugin) bool {
+	return pl.Name == "superpowers" && pl.Marketplace == codexCuratedMarketplace
+}
+
+func uniqueNames(pls []InstalledPlugin) []string {
+	return slices.Compact(slices.Sorted(slices.Values(names(pls))))
+}
+
+// codexHasCuratedSuperpowers reads codex's list for the curated superpowers.
+func (p Plugins) codexHasCuratedSuperpowers(ctx context.Context) bool {
+	out, err := p.run(ctx, "codex", "plugin", "list")
+	return err == nil && slices.ContainsFunc(ParseCodexPluginList(out), isCuratedSuperpowers)
+}
+
+// removeCuratedSuperpowers drops the OpenAI-catalog copy once the marketplace
+// one is installed, so codex does not load two superpowers.
+func (p Plugins) removeCuratedSuperpowers(ctx context.Context) error {
+	_, err := p.run(ctx, "codex", "plugin", "remove", "superpowers@"+codexCuratedMarketplace)
+	return err
 }
 
 // sourcesOf maps the marketplace list onto the installed plugins for k, in the
@@ -237,8 +267,15 @@ func (p Plugins) updateMuse(ctx context.Context, _ sourceList) []PluginResult {
 		return listFailed(KindMuse, err)
 	}
 	pls := managed(KindMuse, installed, func(InstalledPlugin) bool { return true })
+	foreign := slices.ContainsFunc(pls, museForeign)
 	return p.refresh(ctx, KindMuse,
 		func() error {
+			if foreign {
+				// A local checkout moves to our marketplace, which muse may not know yet.
+				if res, _ := p.addMarketplace(ctx, KindMuse, nil); res.Err != nil {
+					return res.Err
+				}
+			}
 			_, err := p.run(ctx, "muse", "plugins", "marketplace", "update", MarketplaceName)
 			return err
 		},
@@ -248,16 +285,36 @@ func (p Plugins) updateMuse(ctx context.Context, _ sourceList) []PluginResult {
 			// path, so a marketplace plugin never moves with it (probed
 			// 2026-12-08). Remove, then install, picks up the newest snapshot.
 			for _, pl := range pls {
-				if pl.Name == name && p.museCurrent(pl) {
+				if pl.Name == name && !museForeign(pl) && p.museCurrent(pl) {
 					return nil
 				}
 			}
-			if _, err := p.run(ctx, "muse", "plugins", "remove", name); err != nil {
-				return err
-			}
-			_, err := p.run(ctx, "muse", "plugins", "install", name+"@"+MarketplaceName)
-			return err
+			return p.museReinstall(ctx, name)
 		})
+}
+
+// museForeign is a plugin installed from somewhere other than a marketplace,
+// such as a local checkout (provenance "native-local"). An unknown provenance
+// is left alone.
+func museForeign(pl InstalledPlugin) bool {
+	return pl.Provenance != "" && !strings.HasPrefix(pl.Provenance, "marketplace")
+}
+
+func (p Plugins) museFromElsewhere(ctx context.Context, name string) bool {
+	out, err := p.run(ctx, "muse", "plugins", "list", "--json")
+	if err != nil {
+		return false
+	}
+	installed, err := ParseMusePluginList(out)
+	return err == nil && slices.ContainsFunc(installed, func(pl InstalledPlugin) bool { return pl.Name == name && museForeign(pl) })
+}
+
+func (p Plugins) museReinstall(ctx context.Context, name string) error {
+	if _, err := p.run(ctx, "muse", "plugins", "remove", name); err != nil {
+		return err
+	}
+	_, err := p.run(ctx, "muse", "plugins", "install", name+"@"+MarketplaceName)
+	return err
 }
 
 // museMarketplaceDir is where muse keeps the marketplace's snapshots.
