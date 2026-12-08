@@ -651,7 +651,7 @@ func TestPreToolUseBlocksNestedClaudeShellCommand(t *testing.T) {
 	h, ses := seed(t, 0, runtime.Running)
 	ctx := context.Background()
 
-	wantReason := "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work."
+	wantReason := "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work. A plugin, mcp, --version or --help command of an agent CLI is allowed only as one plain command: rerun it alone, with no path, wrapper, &&, ;, pipe, redirect or $(...)."
 
 	blockedCmds := []string{
 		`claude -p "do something"`,

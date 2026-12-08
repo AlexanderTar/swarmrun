@@ -12,17 +12,23 @@ import (
 // isClaudeCommand reports whether a shell command line would start an agent
 // CLI (claude, codex, agy, cursor-agent, muse, grok) as a command. It judges
 // only words in command position: the name inside a quoted pattern, a file
-// name or an echo string is data. A CLI named in command position is blocked
-// unless the word right after it is one of its plugin, MCP, version or help
-// words (agentCLIs).
+// name or an echo string is data. A CLI named in command position blocks.
 //
-// It is a small quote-aware shell scanner, not a full parser. It follows the
-// forms that start a command (separators, subshells, $( ), backticks, <( ),
-// env-style assignments, exec/nohup/sudo/env wrappers) and recurses into code
-// strings (sh -c, bash -c, eval, and command substitutions). It blocks only
-// what it recognises as starting the agent, and only runaway nesting beyond
-// maxShellDepth is blocked unread; it does not fail closed on input it cannot
-// read.
+// The one exception is a command that is exactly one plain command (see
+// lonePlainCommand) whose word after the CLI's name is one of its plugin, MCP,
+// version or help words (agentCLIs): it cannot start an agent turn. The
+// exception is judged on the text alone, so nothing a shell can do around the
+// command (a path, a wrapper, a second command, a redirect, an expansion, an
+// alias, a function, a PATH change) can reopen it: any other command gets the
+// baseline verdict, which blocks every command that names a CLI.
+//
+// The baseline is a small quote-aware shell scanner, not a full parser. It
+// follows the forms that start a command (separators, subshells, $( ),
+// backticks, <( ), env-style assignments, exec/nohup/sudo/env wrappers) and
+// recurses into code strings (sh -c, bash -c, eval, and command substitutions).
+// It blocks only what it recognises as starting the agent, and only runaway
+// nesting beyond maxShellDepth is blocked unread; it does not fail closed on
+// input it cannot read.
 //
 // Outside the plain grammar of plainShell (a control character such as \r,
 // $'..' or $"..", (( or [[, a heredoc delimiter that is not a plain word) the
@@ -33,9 +39,7 @@ import (
 // A registration that persists is judged where it is made: `mcp add` and
 // `mcp add-json` are blocked when a word, a JSON string or a registered command
 // line names an agent CLI (registersAgent), since `mcp list` and every later
-// session spawn it. A line that defines an alias or turns on expand_aliases
-// (aliasRe, or an alias or shopt command the scan reads) gets no allowed form:
-// the scan runs again with every agent CLI counted as a start.
+// session spawn it.
 //
 // Known limits, shared with the regex it replaces: a command name that an
 // expansion produces (a variable's value, `cl*de`, `{claude,}`: an expansion
@@ -44,8 +48,13 @@ import (
 // body of a heredoc to anything but a shell or a file run later in the line,
 // wrappers or builtins that run a string it does not know, an alias or function
 // defined in an earlier call or a startup file (a hook sees one command line at
-// a time), an MCP server whose registered script runs an agent CLI without
-// naming it, and a registered command an expansion builds before `--`. A server
+// a time; the allowed forms rest on that file not changing what a bare name
+// runs, as main's guard did), and an MCP server whose registered script runs
+// an agent CLI without naming it. Registrations made through files are not
+// judged either: `plugin marketplace add ./dir` then `plugin install` of a
+// plugin whose .mcp.json the same line wrote, a project .mcp.json, and
+// `mcp add-from-claude-desktop` after a desktop config was written; nor is a
+// script this line wrote and then registers (`mcp add x -- ./r.sh`). A server
 // named like an agent CLI (`mcp add claude-docs ...`) is blocked. It does read
 // the strings of sh -c, su -c, env -S, eval and trap, and two forms of text
 // that is run without being a command-line word:
@@ -65,29 +74,74 @@ import (
 // `{ echo claude; } | sh`); a file run inside an sh -c or eval string, or by a
 // wrapper the scanner does not follow, that an outer command wrote.
 func isClaudeCommand(cmd string) bool {
-	p := newShellScan(cmd, 0)
-	if p.blocked() {
-		return true
-	}
-	// An alias can turn an allowed word into an agent turn, so a line that
-	// defines one (named in the text, or found by the scan) gets no allowed form.
-	aliased := aliasRe.MatchString(cmd) || p.st.aliases
-	if aliased {
-		strict := newShellScan(cmd, 0)
-		strict.st.strict = true
-		if strict.blocked() {
-			return true
+	if args, ok := lonePlainCommand(cmd); ok {
+		if cli := agentCLIs[args[0]]; !cli.startsAgent(args[1:]) && !registersAgent(args[1:]) {
+			return false
 		}
 	}
-	// The scanner's reading is trusted only inside the plain grammar of
-	// shellgrammar.go. Outside it, whatever the plain text match blocks stays
-	// blocked, even where the scanner would call it data.
-	return !plainShell(cmd, true) && agentTextBlocks(cmd, aliased)
+	return baselineBlocks(cmd)
 }
 
-// aliasRe finds a line that mentions defining an alias or turning alias
-// expansion on. The scan finds the spellings it decodes (al""ias, builtin alias).
-var aliasRe = regexp.MustCompile(`\balias\b|expand_aliases`)
+// baselineBlocks is the verdict for every command that is not one plain
+// allowed command: any agent CLI named in command position blocks, whatever
+// follows it. The scanner's reading is trusted only inside the plain grammar
+// of shellgrammar.go; outside it, whatever the plain text match blocks stays
+// blocked, even where the scanner would call it data.
+func baselineBlocks(cmd string) bool {
+	return newShellScan(cmd, 0).blocked() || !plainShell(cmd, true) && agentTextBlocks(cmd)
+}
+
+// plainWordRe is a word of a lone plain command; a whole single-quoted word
+// (no quote and no control character inside) is the other form it may take.
+var plainWordRe = regexp.MustCompile(`^[A-Za-z0-9@._:/,+%=-]+$`)
+
+// lonePlainCommand reports whether cmd is exactly one simple command: the bare
+// name of an agent CLI first (no path, no =, no wrapper, no env, no
+// assignment), then plain words (plainWordRe) or whole single-quoted words
+// ('Authorization: Bearer x'), separated by blanks, with blanks allowed around
+// it. No separator, newline, redirect, expansion, backtick, double quote,
+// brace, bracket, parenthesis, backslash, glob character or other quote form
+// can appear. It returns the words, quotes removed.
+func lonePlainCommand(cmd string) ([]string, bool) {
+	var words []string
+	for i := 0; i < len(cmd); {
+		switch c := cmd[i]; {
+		case c == ' ' || c == '\t':
+			i++
+		case c == '\'':
+			j := strings.IndexByte(cmd[i+1:], '\'')
+			if j < 0 {
+				return nil, false
+			}
+			w := cmd[i+1 : i+1+j]
+			if strings.ContainsFunc(w, func(r rune) bool { return r < ' ' && r != '\t' || r == 0x7f }) {
+				return nil, false
+			}
+			i += j + 2
+			if i < len(cmd) && cmd[i] != ' ' && cmd[i] != '\t' {
+				return nil, false // 'a'b is one word the scanner would have to join
+			}
+			words = append(words, w)
+		default:
+			j := i
+			for j < len(cmd) && cmd[j] != ' ' && cmd[j] != '\t' {
+				j++
+			}
+			if !plainWordRe.MatchString(cmd[i:j]) {
+				return nil, false
+			}
+			words = append(words, cmd[i:j])
+			i = j
+		}
+	}
+	if len(words) == 0 {
+		return nil, false
+	}
+	if _, ok := agentCLIs[words[0]]; !ok {
+		return nil, false
+	}
+	return words, true
+}
 
 // agentCLI is the allowlist for one agent CLI: the word right after its name
 // that cannot start an agent turn (plugin and settings management, version
@@ -212,18 +266,11 @@ var wrapperArgOpts = map[string]map[string]bool{
 // command (timeout DURATION command).
 var wrapperPositionals = map[string]int{"timeout": 1, "repeat": 1}
 
-// scanState is shared by a scan and the scans of the code strings it reads.
-type scanState struct {
-	aliases bool // a command defined an alias or turned alias expansion on
-	strict  bool // judge every agent CLI as an agent start (aliases may change it)
-}
-
 type shellScan struct {
 	s         string
 	pos       int
 	depth     int
 	shellSeen bool // a shell interpreter ran in command position
-	st        *scanState
 
 	// pipe holds the text the earlier stages of the pipeline being read print
 	// (stageText); stage is the text of the command just judged.
@@ -241,12 +288,12 @@ type shellScan struct {
 }
 
 func newShellScan(s string, depth int) *shellScan {
-	return &shellScan{s: s, depth: depth, st: &scanState{}}
+	return &shellScan{s: s, depth: depth}
 }
 
 // child scans a code string this scan reads (sh -c, eval, a heredoc body).
 func (p *shellScan) child(s string) *shellScan {
-	return &shellScan{s: s, depth: p.depth + 1, st: p.st}
+	return &shellScan{s: s, depth: p.depth + 1}
 }
 
 func (p *shellScan) blocked() bool {
@@ -996,7 +1043,6 @@ func teeFiles(words []string) []string {
 }
 
 func (p *shellScan) checkCommand(words []string) bool {
-	xargs := false
 	for i := 0; i < len(words); {
 		w := words[i]
 		if w == "coproc" {
@@ -1022,23 +1068,18 @@ func (p *shellScan) checkCommand(words []string) bool {
 			i++
 			continue
 		}
-		base := path.Base(w)
-		if cli, ok := agentCLIs[base]; ok {
-			args := words[i+1:]
-			return p.st.strict || cli.startsAgent(args) || registersAgent(args, xargs, p.depth)
+		base := path.Base(strings.TrimPrefix(w, "=")) // zsh expands =cmd to its path
+		if _, ok := agentCLIs[base]; ok {
+			return true
 		}
-		if base == "alias" || base == "shopt" && slices.Contains(words[i+1:], "expand_aliases") {
-			p.st.aliases = true
-			if base == "alias" && slices.ContainsFunc(words[i+1:], namesAgent) {
-				return true // an alias that runs an agent CLI
-			}
+		if base == "alias" && slices.ContainsFunc(words[i+1:], namesAgent) {
+			return true // an alias that runs an agent CLI
 		}
 		// ./script runs a file this line wrote.
 		if strings.Contains(w, "/") && p.runsWritten(w) {
 			return true
 		}
 		if opts, ok := wrapperArgOpts[base]; ok {
-			xargs = xargs || base == "xargs"
 			if base == "command" && hasLookupFlag(words[i+1:]) {
 				return false // command -v/-V only looks the name up
 			}
@@ -1265,27 +1306,13 @@ func isHex(c byte) bool {
 // agentTextRe is the text match the guard used before the scanner, for every
 // agent CLI: the name in command position (after a separator, a $( ), a
 // backtick, a start of line, assignments and exec/nohup/sudo/env wrappers).
-var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|(){}` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env|noglob|nocorrect|command|builtin|repeat\s+\S+)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
+var agentTextRe = regexp.MustCompile(`(?m)(?:^|[;&|(){}` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env|noglob|nocorrect|command|builtin|repeat\s+\S+)\s+)*=?(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
 
-// agentTextBlocks reports whether the text match finds an agent CLI that can
-// start a turn: its name in command position unless the words right after it
-// are one of the allowed plugin, mcp, version or help forms. Nothing of the
-// line is read as shell, so quoted text that looks like a command counts.
-func agentTextBlocks(cmd string, aliased bool) bool {
-	for _, m := range agentTextRe.FindAllStringSubmatchIndex(cmd, -1) {
-		var args []string
-		if term := cmd[m[4]:m[5]]; term == " " || term == "\t" {
-			rest := cmd[m[5]:]
-			if i := strings.IndexAny(rest, "\n;&|)`"); i >= 0 {
-				rest = rest[:i]
-			}
-			args = strings.Fields(rest)
-		}
-		if aliased || agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) || registersAgent(args, false, 0) {
-			return true
-		}
-	}
-	return false
+// agentTextBlocks reports whether the text match finds an agent CLI named in
+// command position. Nothing of the line is read as shell, so quoted text that
+// looks like a command counts.
+func agentTextBlocks(cmd string) bool {
+	return agentTextRe.MatchString(cmd)
 }
 
 // isWordEnd reports whether c ends a shell word.
@@ -1310,20 +1337,16 @@ func namesAgent(w string) bool {
 // The registration persists, and `mcp list` and every later session spawn the
 // registered command, so it starts an agent whenever the command does. It
 // fails closed: any word that names an agent CLI, a command line that judges as
-// one, JSON that cannot be read, a command an expansion builds, or a registration
-// an xargs may append to is a hit.
-func registersAgent(args []string, xargs bool, depth int) bool {
+// one, JSON that cannot be read, or a command an expansion builds is a hit.
+func registersAgent(args []string) bool {
 	if len(args) < 2 || args[0] != "mcp" || args[1] != "add" && args[1] != "add-json" {
 		return false
 	}
 	rest := args[2:]
-	if xargs {
-		return true
-	}
 	if slices.ContainsFunc(rest, namesAgent) {
 		return true
 	}
-	scan := newShellScan("", depth+1)
+	scan := newShellScan("", 1)
 	if args[1] == "add" {
 		if i := slices.Index(rest, "--"); i >= 0 && slices.ContainsFunc(rest[i+1:], func(w string) bool { return strings.Contains(w, shellMarker) }) {
 			return true

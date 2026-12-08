@@ -2,7 +2,6 @@ package hook
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -92,24 +91,10 @@ func TestIsClaudeCommandKeepsWhatTheTextMatchBlocked(t *testing.T) {
 // oldAgentRe is oldClaudeCmdRe for every agent CLI the guard covers.
 var oldAgentRe = regexp.MustCompile(`(?m)(?:^|[;&|()` + "`" + `]|\$\()\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:(?:exec|nohup|sudo|env)\s+)*(?:[\w./]*\/)?(claude|codex|agy|cursor-agent|muse|grok)(\s|[;&|)` + "`" + `]|$)`)
 
-// oldAgentBlocks is the text match applied to every agent CLI, with the one
-// change the task asks for: the plugin, mcp, version and help words after the
-// name do not start an agent.
+// oldAgentBlocks is the text match applied to every agent CLI: the name in
+// command position blocks, whatever follows it.
 func oldAgentBlocks(cmd string) bool {
-	for _, m := range oldAgentRe.FindAllStringSubmatchIndex(cmd, -1) {
-		var args []string
-		if term := cmd[m[4]:m[5]]; term == " " || term == "\t" {
-			rest := cmd[m[5]:]
-			if i := strings.IndexAny(rest, "\n;&|)`"); i >= 0 {
-				rest = rest[:i]
-			}
-			args = strings.Fields(rest)
-		}
-		if agentCLIs[cmd[m[2]:m[3]]].startsAgent(args) {
-			return true
-		}
-	}
-	return false
+	return oldAgentRe.MatchString(cmd)
 }
 
 // Outside the small grammar the guard trusts its scanner in, the verdict

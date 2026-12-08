@@ -627,6 +627,7 @@ func TestIsClaudeCommandAllowsNonAgentSubcommands(t *testing.T) {
 		"claude plugins list",
 		"claude plugin marketplace update superpowers-marketplace",
 		"claude mcp add --transport http x https://e",
+		"claude mcp add --transport http x https://e --header 'Authorization: Bearer x'",
 		"claude mcp list",
 		"claude mcp get x",
 		"claude mcp remove x",
@@ -637,19 +638,60 @@ func TestIsClaudeCommandAllowsNonAgentSubcommands(t *testing.T) {
 		"claude -v",
 		"claude --help",
 		"claude -h",
+		"  claude --version \t",
+	} {
+		if isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = true, want false (not an agent turn)", s)
+		}
+	}
+}
+
+// The allowed forms apply only when the whole command is one plain command:
+// the bare CLI name, then plain words. Anything around or inside it (a path, a
+// wrapper, a second command, a redirect, an expansion, an assignment, a quote
+// that is not a whole single-quoted word) gets the plain verdict, which blocks
+// every command that names a CLI, so no shell trick can reopen an allowed form.
+// Earlier versions allowed these forms; they are blocked now, with a message
+// that says to run the command alone.
+func TestIsClaudeCommandAllowsOnlyALonePlainCommand(t *testing.T) {
+	for _, s := range []string{
 		"/usr/local/bin/claude plugin list",
+		"=claude --version",
 		"env X=1 claude plugin list",
+		"X=1 claude --version",
 		"sudo -u root claude mcp list",
 		"nohup claude plugin update x &",
 		"cd /tmp && claude plugin list --json | jq .",
 		"claude plugin list && claude mcp list",
+		"claude mcp list && claude mcp get x",
+		"claude --version; echo done",
+		"claude --version\n",
+		"claude --version # note",
+		"claude --version > out.txt",
+		"claude --version 2>&1",
+		"claude \"--version\"",
+		"claude --ver\\sion",
+		"claude --version $X",
+		"claude plugin list *",
+		"claude plugin list {a,b}",
+		"claude plugin list ~",
+		"claude plugin list !x",
+		"claude plugin list 'a'b",
+		"claude plugin list 'it'\\''s'",
+		"claude plugin list 'a\nb'",
 		"(claude --version)",
+		"{ claude --version; }",
 		"x=$(claude --version)",
+		"`claude --version`",
 		"sh -c 'claude plugin list'",
 		"xargs claude plugin update",
+		"time claude --version",
+		"! claude --version",
+		"claude\t--version\r",
+		"claude --version\x00",
 	} {
-		if isClaudeCommand(s) {
-			t.Errorf("isClaudeCommand(%q) = true, want false (not an agent turn)", s)
+		if !isClaudeCommand(s) {
+			t.Errorf("isClaudeCommand(%q) = false, want true (allowed forms need one plain command)", s)
 		}
 	}
 }
@@ -771,8 +813,8 @@ func TestIsClaudeCommandCoversEveryAgentCLI(t *testing.T) {
 			}
 			for _, a := range c.allowed {
 				cmd := pre + c.cli + " " + a + post
-				if isClaudeCommand(cmd) {
-					t.Errorf("isClaudeCommand(%q) = true, want false (not an agent turn)", cmd)
+				if got := isClaudeCommand(cmd); got != (pre != "") {
+					t.Errorf("isClaudeCommand(%q) = %v, want %v (allowed only as one plain command)", cmd, got, pre != "")
 				}
 			}
 			for _, a := range c.blocked {
@@ -888,7 +930,6 @@ func TestIsClaudeCommandAllowsMCPRegisteringOtherServers(t *testing.T) {
 		"grok mcp add x --url https://e",
 		"muse mcp add x --url https://e",
 		"cursor-agent mcp list",
-		"claude mcp list && claude mcp get x",
 	} {
 		if isClaudeCommand(s) {
 			t.Errorf("isClaudeCommand(%q) = true, want false (registers no agent)", s)
@@ -920,8 +961,8 @@ func TestIsClaudeCommandFollowsZshPrecommandModifiers(t *testing.T) {
 			if !isClaudeCommand(cmd) {
 				t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", cmd)
 			}
-			if ok := pre + cli + " --version" + post; isClaudeCommand(ok) {
-				t.Errorf("isClaudeCommand(%q) = true, want false (version only)", ok)
+			if v := pre + cli + " --version" + post; !isClaudeCommand(v) {
+				t.Errorf("isClaudeCommand(%q) = false, want true (an allowed form needs one plain command)", v)
 			}
 		}
 	}
@@ -973,6 +1014,14 @@ func TestIsClaudeCommandBlocksAliasLines(t *testing.T) {
 		"alias cc=claude",
 		"alias ask='codex exec'",
 		"alias -g X='claude -p'",
+		// zsh parameter tables define functions and aliases too
+		"functions[claude]='command claude -p hi'; claude --version",
+		"functions[codex]='command codex exec hi'\ncodex --version",
+		"aliases[claude]='claude -p hi'\neval 'claude --version'",
+		"galiases[--version]='-p hi'\neval 'claude --version'",
+		"=claude -p hi",
+		"=codex exec hi",
+		"x=1 =claude -p hi",
 		// outside the scanner's grammar too
 		"echo $'x'; alias a=b; claude --version",
 		"(( 1 )); shopt -s expand_aliases; codex --version",

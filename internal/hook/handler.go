@@ -990,7 +990,7 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 			if isClaudeCommand(in.Command) {
 				return adapter.HookDecision{
 					Block:  true,
-					Reason: "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work.",
+					Reason: "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work. A plugin, mcp, --version or --help command of an agent CLI is allowed only as one plain command: rerun it alone, with no path, wrapper, &&, ;, pipe, redirect or $(...).",
 				}, nil
 			}
 			if blocksWorktreeMutation(in.Command, h.WorktreesDir) {
