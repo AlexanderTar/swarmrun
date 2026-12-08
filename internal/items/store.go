@@ -113,6 +113,28 @@ type Patch struct {
 	Revision       int
 }
 
+// fieldNames lists the fields p sets, by the names an orchestrator passes them
+// under (Revision is not a field).
+func (p Patch) fieldNames() []string {
+	var out []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"title", p.Title != nil}, {"brief", p.Brief != nil}, {"acceptance", p.Acceptance != nil},
+		{"priority", p.Priority != nil}, {"tdd_exempt", p.TddExempt != nil}, {"proof", p.Proof != nil},
+		{"proof_reason", p.ProofReason != nil}, {"workflow", p.Workflow != nil}, {"steps", p.Steps != nil},
+		{"units", p.Units != nil}, {"solo", p.Solo != nil}, {"verify", p.Verify != nil}, {"status", p.Status != nil},
+		{"resolved_by", p.ResolvedBy != nil}, {"abandon_unmerged", p.AbandonUnmerged},
+		{"waive", len(p.Waive) > 0}, {"override_reason", p.OverrideReason != ""},
+	} {
+		if f.set {
+			out = append(out, f.name)
+		}
+	}
+	return out
+}
+
 // WaiveInput is one waiver an orchestrator adds (or, with an empty Reason, removes).
 type WaiveInput struct {
 	Gate   string
@@ -570,7 +592,7 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 			return Item{}, errf(CodeBadRequest, "%s can't be a child of %s.",
 				capitalize(article(string(in.Type))), article(string(parent.Type)))
 		}
-		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, parent, true); err != nil {
+		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, parent, true, nil); err != nil {
 			return Item{}, err
 		}
 		rootID, parentID = parent.RootID, sql.NullString{String: parent.ID, Valid: true}
@@ -657,10 +679,19 @@ func (s *Store) orchestratorScope(ctx context.Context, q querier, by Actor, it I
 // write records an item.cross_root_edit event. crossOK is false for anything but a create or a
 // title/brief/acceptance update. A root's orchestrator, queued or active, closes the door: a queued one
 // already holds a copy of the brief that an outside edit would not update.
-func (s *Store) orchestratorScopeOrCrossRoot(ctx context.Context, tx *sql.Tx, by Actor, it Item, crossOK bool) error {
+//
+// refused names the patch fields that keep crossOK false, so the refusal can say why.
+func (s *Store) orchestratorScopeOrCrossRoot(ctx context.Context, tx *sql.Tx, by Actor, it Item, crossOK bool, refused []string) error {
 	scopeErr := s.orchestratorScope(ctx, tx, by, it)
-	if scopeErr == nil || !crossOK {
-		return scopeErr
+	if scopeErr == nil {
+		return nil
+	}
+	if !crossOK {
+		if len(refused) == 0 || by.Child {
+			return scopeErr
+		}
+		return errf(CodeBadRequest, "%s; from outside its root only title, brief and acceptance can change, and this call also sets %s. Leave those to the orchestrator of that root, or put them in its brief.",
+			strings.TrimSuffix(scopeErr.Error(), "."), strings.Join(refused, ", "))
 	}
 	if by.Child {
 		return errf(CodeBadRequest, "%s, and only a top-level orchestrator may edit another root.", strings.TrimSuffix(scopeErr.Error(), "."))
@@ -735,7 +766,7 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		textOnly := p.Title != nil || p.Brief != nil || p.Acceptance != nil
 		rest := p
 		rest.Title, rest.Brief, rest.Acceptance, rest.Revision = nil, nil, nil, 0
-		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, it, textOnly && reflect.DeepEqual(rest, Patch{})); err != nil {
+		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, it, textOnly && reflect.DeepEqual(rest, Patch{}), rest.fieldNames()); err != nil {
 			return Item{}, err
 		}
 	}

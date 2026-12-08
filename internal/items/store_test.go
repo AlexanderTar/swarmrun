@@ -221,6 +221,32 @@ func TestOrchestratorStaysInItsRoot(t *testing.T) {
 	}
 }
 
+// An edit from another root may change only title, brief and acceptance. When
+// the call also sets other fields, the refusal says which and states the rule,
+// instead of the bare "is outside".
+func TestCrossRootUpdateRefusalNamesFieldsAndRule(t *testing.T) {
+	s := newStore(t)
+	e1 := mk(t, s, items.Epic, "", "One")
+	e2 := mk(t, s, items.Epic, "", "Two")
+	st2 := mk(t, s, items.Story, e2.Key, "Other")
+	orch := items.Orchestrator("agt_1", e1.ID)
+	brief := "new brief"
+	units := []items.Unit{{Title: "u", Steps: []string{"do it"}}}
+	_, err := s.Update(ctx, st2.Key, items.Patch{Brief: &brief, Units: &units, Revision: st2.Revision}, orch)
+	if err == nil || code(err) != items.CodeBadRequest {
+		t.Fatalf("err = %v, want a bad request", err)
+	}
+	for _, want := range []string{st2.Key + " is outside " + e1.Key, "units", "title, brief and acceptance"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	// The text-only edit still goes through.
+	if _, err := s.Update(ctx, st2.Key, items.Patch{Brief: &brief, Revision: st2.Revision}, orch); err != nil {
+		t.Fatalf("a brief-only cross-root edit: %v", err)
+	}
+}
+
 // TestOrchestratorCanProposeRoot is the 2026-09-26 top-level-items spec: an
 // orchestrator proposing a new root item lands Draft, with any repos kept
 // confirmed and origin_spike_id set to its own root.
@@ -920,7 +946,7 @@ func TestWaiveRefusals(t *testing.T) {
 		"unknown gate": {orch, st, "lint", "x", "Unknown gate lint; waivable gates: " + strings.Join(items.WaivableGates, ", ") + "."},
 		"empty reason": {orch, st, "tdd", "", "Give a reason (1–300 characters)."},
 		"long reason":  {orch, st, "tdd", strings.Repeat("x", 301), "Give a reason (1–300 characters)."},
-		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "."},
+		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "; from outside its root only title, brief and acceptance can change, and this call also sets waive. Leave those to the orchestrator of that root, or put them in its brief."},
 	} {
 		_, err := s.Update(ctx, c.it.Key, waivePatch(c.it, c.gate, c.why), c.by)
 		if err == nil || err.Error() != c.want || code(err) != items.CodeBadRequest {
