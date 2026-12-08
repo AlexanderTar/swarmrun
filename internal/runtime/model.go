@@ -20,6 +20,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/items"
+	"github.com/AlexanderTar/swarmrun/internal/mcpdetect"
 	"github.com/AlexanderTar/swarmrun/internal/repos"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
 	"github.com/AlexanderTar/swarmrun/internal/worktree"
@@ -404,6 +405,7 @@ type UsageReader interface {
 // Task 12 adds Tmux/Adapters/Worktree/Notify/Bin/DaemonURL/OSEnv/BaseEnv/After;
 // Task 26 adds Advisor.
 type Store struct {
+	mcp         mcpTrackers // the MCP add detector (mcpdetect.go)
 	reqHandlers reqHandlers // item-less request kinds' decision handlers (requesthandlers.go)
 	pluginHolds pluginHolds // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
 
@@ -415,6 +417,10 @@ type Store struct {
 	Catalog  *catalog.Service
 	Home     string // SWARM_HOME
 	UserHome string // the user's home: where agents' own config (~/.claude.json) lives
+	// MCPFS is the filesystem MCP detection reads (nil means the real one); MCPAdds, when set,
+	// receives the servers an agent added instead of the share policy (a test seam).
+	MCPFS   mcpdetect.FS
+	MCPAdds func(ctx context.Context, a Agent, adds []mcpdetect.Added)
 	// PluginsWait and PluginsAfter are the test seams of the launch's plugins.lock
 	// hold (pluginlock.go): how it sleeps while an update runs, and how it
 	// schedules the release when no first hook comes. Nil means real time.

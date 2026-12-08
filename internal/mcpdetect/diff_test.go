@@ -1,0 +1,258 @@
+package mcpdetect_test
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"sync"
+	"testing"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpdetect"
+)
+
+// addServer adds an entry named name to the server table of the file at path,
+// the way an agent's own `mcp add` would.
+func addServer(t *testing.T, f mcpdetect.File, name string) {
+	t.Helper()
+	raw, err := os.ReadFile(f.Path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	entry := map[string]any{"command": "added-cmd"}
+	var out []byte
+	switch f.Format {
+	case mcpdetect.TOMLServers:
+		doc := map[string]any{}
+		if len(raw) > 0 {
+			if err := toml.Unmarshal(raw, &doc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tbl, _ := doc["mcp_servers"].(map[string]any)
+		if tbl == nil {
+			tbl = map[string]any{}
+		}
+		tbl[name] = entry
+		doc["mcp_servers"] = tbl
+		out, _ = toml.Marshal(doc)
+	case mcpdetect.JSONServers:
+		doc := map[string]any{}
+		if len(raw) > 0 {
+			if err := json.Unmarshal(raw, &doc); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tbl, _ := doc["mcpServers"].(map[string]any)
+		if tbl == nil {
+			tbl = map[string]any{}
+		}
+		tbl[name] = entry
+		doc["mcpServers"] = tbl
+		out, _ = json.Marshal(doc)
+	case mcpdetect.ClaudeProject:
+		doc := map[string]any{}
+		if err := json.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		projects, _ := doc["projects"].(map[string]any)
+		proj, _ := projects[f.Key].(map[string]any)
+		if proj == nil {
+			proj = map[string]any{}
+		}
+		tbl, _ := proj["mcpServers"].(map[string]any)
+		if tbl == nil {
+			tbl = map[string]any{}
+		}
+		tbl[name] = entry
+		proj["mcpServers"] = tbl
+		projects[f.Key] = proj
+		out, _ = json.Marshal(doc)
+	}
+	if err := os.MkdirAll(filepath.Dir(f.Path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.Path, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func names(adds []mcpdetect.Added) []string {
+	var out []string
+	for _, a := range adds {
+		out = append(out, a.Name)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// tracked launches kind and returns a tracker holding its baseline.
+func tracked(t *testing.T, kind kinds.AgentKind) (launched, mcpdetect.Baseline, *mcpdetect.Tracker) {
+	t.Helper()
+	ln := launch(t, kind)
+	b := mcpdetect.Record(mcpdetect.OS{}, ln.l)
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, ln.l.Home)
+	tr.Rebase(b)
+	return ln, b, tr
+}
+
+func TestAnAddToTheKindsOwnConfigIsDetectedOnce(t *testing.T) {
+	for _, kind := range []kinds.AgentKind{kinds.Claude, kinds.Codex, kinds.Agy, kinds.Cursor, kinds.Muse, kinds.Grok} {
+		t.Run(string(kind), func(t *testing.T) {
+			ln, b, tr := tracked(t, kind)
+			var own mcpdetect.File
+			for _, f := range b.Files {
+				if !f.Shared && f.Format != mcpdetect.ClaudeProject {
+					own = f
+					break
+				}
+			}
+			addServer(t, own, "added-srv")
+			adds, err := tr.Stop(ln.l.AgentID)
+			if err != nil || !slices.Equal(names(adds), []string{"added-srv"}) {
+				t.Fatalf("Stop = %v, %v; want exactly added-srv", names(adds), err)
+			}
+			if adds[0].Entry["command"] != "added-cmd" || adds[0].Shared || adds[0].AgentID != ln.l.AgentID {
+				t.Errorf("the add lacks its entry or is marked shared: %+v", adds[0])
+			}
+			if again, _ := tr.Stop(ln.l.AgentID); len(again) != 0 {
+				t.Errorf("the same add was reported twice: %v", names(again))
+			}
+		})
+	}
+}
+
+func TestAClaudeAddToItsCwdKeyedEntryIsDetected(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Claude)
+	for _, f := range b.Files {
+		if f.Format == mcpdetect.ClaudeProject && f.Key == ln.l.Cwd {
+			addServer(t, f, "local-add")
+		}
+	}
+	adds, err := tr.Stop(ln.l.AgentID)
+	if err != nil || !slices.Equal(names(adds), []string{"local-add"}) || adds[0].Format != mcpdetect.ClaudeProject {
+		t.Fatalf("Stop = %+v, %v; want local-add from the cwd-keyed entry", adds, err)
+	}
+}
+
+func topLevel(b mcpdetect.Baseline) mcpdetect.File {
+	for _, f := range b.Files {
+		if f.Shared && f.Format == mcpdetect.JSONServers {
+			return f
+		}
+	}
+	return mcpdetect.File{}
+}
+
+func TestAnOutsideEditOfTheUsersClaudeConfigIsNotShared(t *testing.T) {
+	ln, b, tr := tracked(t, kinds.Claude)
+	top := topLevel(b)
+	id := ln.l.AgentID
+
+	// the user edits ~/.claude.json while the session runs a call that has nothing to do with it
+	tr.Begin(ln.l.SessionID, id, ln.l.Cwd, "go test ./...")
+	addServer(t, top, "users-own")
+	if adds, _ := tr.End(ln.l.SessionID, id, "go test ./..."); len(adds) != 0 {
+		t.Errorf("an unrelated call claimed %v", names(adds))
+	}
+	// the same edit during a call that touches MCP but never names the server
+	tr.Begin(ln.l.SessionID, id, ln.l.Cwd, "claude mcp list")
+	addServer(t, top, "users-second")
+	if adds, _ := tr.End(ln.l.SessionID, id, "claude mcp list"); len(adds) != 0 {
+		t.Errorf("a call that does not name the server claimed %v", names(adds))
+	}
+	if adds, _ := tr.Stop(id); len(adds) != 0 {
+		t.Errorf("a turn end claimed the user's edit: %v", names(adds))
+	}
+
+	// the session's own user-scope add names its server in the call
+	cmd := "claude mcp add --scope user wanted -- npx wanted-server"
+	tr.Begin(ln.l.SessionID, id, ln.l.Cwd, cmd)
+	addServer(t, top, "wanted")
+	adds, err := tr.End(ln.l.SessionID, id, cmd)
+	if err != nil || !slices.Equal(names(adds), []string{"wanted"}) || !adds[0].Shared {
+		t.Fatalf("End = %+v, %v; want the session's own add", adds, err)
+	}
+}
+
+// countingFS counts what detection reads.
+type countingFS struct {
+	mcpdetect.OS
+	mu           sync.Mutex
+	stats, reads int
+}
+
+func (c *countingFS) Stat(p string) (fs.FileInfo, error) {
+	c.mu.Lock()
+	c.stats++
+	c.mu.Unlock()
+	return c.OS.Stat(p)
+}
+
+func (c *countingFS) ReadFile(p string) ([]byte, error) {
+	c.mu.Lock()
+	c.reads++
+	c.mu.Unlock()
+	return c.OS.ReadFile(p)
+}
+
+func TestAnUnrelatedToolCallAndAQuietTurnParseNoFile(t *testing.T) {
+	ln := launch(t, kinds.Claude)
+	b := mcpdetect.Record(mcpdetect.OS{}, ln.l)
+	fsys := &countingFS{}
+	tr := mcpdetect.NewTracker(fsys, ln.l.Home)
+	tr.Rebase(b)
+
+	tr.Begin(ln.l.SessionID, ln.l.AgentID, ln.l.Cwd, "go test ./internal/foo")
+	if adds, _ := tr.End(ln.l.SessionID, ln.l.AgentID, "go test ./internal/foo"); len(adds) != 0 {
+		t.Fatalf("claimed %v", names(adds))
+	}
+	if fsys.reads != 0 || fsys.stats != 0 {
+		t.Errorf("an unrelated call touched %d stats and %d reads of the watched files", fsys.stats, fsys.reads)
+	}
+	// a turn end with nothing changed stats the files but parses none
+	if adds, _ := tr.Stop(ln.l.AgentID); len(adds) != 0 {
+		t.Fatalf("claimed %v", names(adds))
+	}
+	if fsys.reads != 0 {
+		t.Errorf("a turn end read %d files that had not changed", fsys.reads)
+	}
+}
+
+func TestTwoGrokSessionsDoNotClaimEachOthersAdd(t *testing.T) {
+	d := newDeps(t)
+	a := launchAs(t, d, kinds.Grok, "grok-a")
+	b := launchAs(t, d, kinds.Grok, "grok-b")
+	tr := mcpdetect.NewTracker(mcpdetect.OS{}, d.Home)
+	tr.Rebase(mcpdetect.Record(mcpdetect.OS{}, a.l))
+	bBase := mcpdetect.Record(mcpdetect.OS{}, b.l)
+	tr.Rebase(bBase)
+	var shared mcpdetect.File
+	for _, f := range bBase.Files {
+		if f.Shared {
+			shared = f
+		}
+	}
+
+	// both sessions run MCP calls at once; only b's names the server it adds
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, "grok mcp list")
+	cmdB := "grok mcp add b-srv -- npx b"
+	tr.Begin(b.l.SessionID, b.l.AgentID, b.l.Cwd, cmdB)
+	addServer(t, shared, "b-srv")
+	if adds, _ := tr.End(a.l.SessionID, a.l.AgentID, "grok mcp list"); len(adds) != 0 {
+		t.Errorf("session a claimed b's add: %v", names(adds))
+	}
+	adds, err := tr.End(b.l.SessionID, b.l.AgentID, cmdB)
+	if err != nil || !slices.Equal(names(adds), []string{"b-srv"}) || adds[0].AgentID != b.l.AgentID {
+		t.Fatalf("session b's End = %+v, %v; want b-srv", adds, err)
+	}
+	// and a later call of a, even one that names the server, cannot take it again
+	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, "grok mcp get b-srv")
+	if adds, _ := tr.End(a.l.SessionID, a.l.AgentID, "grok mcp get b-srv"); len(adds) != 0 {
+		t.Errorf("session a claimed b-srv after b did: %v", names(adds))
+	}
+}

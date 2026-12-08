@@ -1,6 +1,7 @@
 package mcpdetect_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,26 +33,16 @@ type launched struct {
 	deps adapter.Deps
 }
 
-// launch runs kind's real adapter Launch against a temp Swarm home that holds
-// one shared server with a secret, so the launch writes the files the
-// detection must watch.
-func launch(t *testing.T, kind kinds.AgentKind) launched {
+// newDeps is a temp Swarm home and user home holding one shared server with a
+// secret, the user's real ~/.claude.json and the shared grok config, so a launch
+// writes every file the detection must watch.
+func newDeps(t *testing.T) adapter.Deps {
 	t.Helper()
 	d := adapter.Deps{Home: shortHome(t), UserHome: t.TempDir(), Bin: "/usr/local/bin/swarm",
 		Run: (&execx.Fake{}).Runner(), Now: func() time.Time { return time.Unix(1_700_000_000, 0) },
 		Log: func(string, ...any) {}}
 	if err := mcpshare.Open(d.Home).Put(mcpshare.Server{Name: "files", Transport: "stdio", Command: "npx",
 		Env: map[string]string{"API_TOKEN": sharedSecret}, Enabled: true}); err != nil {
-		t.Fatal(err)
-	}
-	cwd := filepath.Join(d.Home, "work", "agent-"+string(kind))
-	if err := os.MkdirAll(cwd, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	// the user's real ~/.claude.json and the shared grok config
-	userClaude := `{"mcpServers":{"user-wide":{"command":"u"}},"projects":{` + strconvQuote(cwd) +
-		`:{"mcpServers":{"local-one":{"command":"l"}}}}}`
-	if err := os.WriteFile(filepath.Join(d.UserHome, ".claude.json"), []byte(userClaude), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Join(d.Home, "grok"), 0o755); err != nil {
@@ -61,21 +52,51 @@ func launch(t *testing.T, kind kinds.AgentKind) launched {
 		[]byte("[mcp_servers.swarm]\ncommand = \"swarm\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return d
+}
+
+// launch runs kind's real adapter Launch against a fresh temp home.
+func launch(t *testing.T, kind kinds.AgentKind) launched {
+	t.Helper()
+	return launchAs(t, newDeps(t), kind, "agent-"+string(kind))
+}
+
+// launchAs launches agent name of kind under d; two agents under one d share
+// the user's files, as two live sessions do.
+func launchAs(t *testing.T, d adapter.Deps, kind kinds.AgentKind, name string) launched {
+	t.Helper()
+	cwd := filepath.Join(d.Home, "work", name)
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	userClaude := filepath.Join(d.UserHome, ".claude.json")
+	if _, err := os.Stat(userClaude); err != nil {
+		if err := os.WriteFile(userClaude, []byte(`{"mcpServers":{"user-wide":{"command":"u"}},"projects":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// the cwd-keyed entry of this agent
+	raw, _ := os.ReadFile(userClaude)
+	var doc map[string]any
+	_ = json.Unmarshal(raw, &doc)
+	doc["projects"].(map[string]any)[cwd] = map[string]any{"mcpServers": map[string]any{"local-one": map[string]any{"command": "l"}}}
+	out, _ := json.Marshal(doc)
+	if err := os.WriteFile(userClaude, out, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	ad, err := adapter.New(kind, d)
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := adapter.Spec{AgentName: "agent-" + string(kind), AgentID: "agt_" + string(kind), SessionID: "ses_" + string(kind),
+	spec := adapter.Spec{AgentName: name, AgentID: "agt_" + name, SessionID: "ses_" + name,
 		Token: "tok", DaemonURL: "http://127.0.0.1:17778", Model: "m", Cwd: cwd, Bin: d.Bin,
-		SettingsDir: filepath.Join(d.Home, "run", "launch", "ses_"+string(kind))}
+		SettingsDir: filepath.Join(d.Home, "run", "launch", "ses_"+name)}
 	if _, err := ad.Launch(spec); err != nil {
 		t.Fatalf("%s launch: %v", kind, err)
 	}
 	return launched{deps: d, l: mcpdetect.Layout{Kind: kind, Home: d.Home, UserHome: d.UserHome,
 		AgentID: spec.AgentID, AgentName: spec.AgentName, SessionID: spec.SessionID, Cwd: cwd}}
 }
-
-func strconvQuote(s string) string { return `"` + s + `"` }
 
 // ownFileWithShared finds the recorded file that holds the shared "files" server.
 func filesHolding(b mcpdetect.Baseline, name string) []mcpdetect.File {

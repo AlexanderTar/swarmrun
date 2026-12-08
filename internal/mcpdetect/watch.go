@@ -104,3 +104,16 @@ type OS struct{}
 
 func (OS) Stat(p string) (fs.FileInfo, error) { return os.Stat(p) }
 func (OS) ReadFile(p string) ([]byte, error)  { return os.ReadFile(p) }
+
+// Added is a server found in a watched file that the baseline did not have.
+type Added struct {
+	Name  string
+	Entry Entry
+	// Path, Format and Key say where it was found; Shared is set for a file
+	// other sessions write too.
+	Path    string
+	Format  Format
+	Key     string
+	Shared  bool
+	AgentID string
+}
