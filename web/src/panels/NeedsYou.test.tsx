@@ -6,8 +6,9 @@ import { useConnection } from "../data/hooks";
 import { createMockDaemon } from "../mock/daemon";
 import { SessionProvider } from "../state/session";
 import { renderWithDaemon } from "../test/render";
-import type { InboxFilter } from "../types";
+import type { InboxFilter, Request } from "../types";
 import { NeedsYou } from "./NeedsYou";
+import { Review } from "./Review";
 
 function Host(p: { initial?: string; connected?: boolean; onViewItem?: (k: string) => void }) {
   const [filter, setFilter] = useState<InboxFilter>("all");
@@ -249,5 +250,91 @@ describe("NeedsYou in remote mode", () => {
       ),
     ).not.toHaveLength(0);
     expect(screen.queryByRole("button", { name: "Open agent terminal" })).not.toBeInTheDocument();
+  });
+});
+
+describe("NeedsYou item-less requests (swarm_update, mcp_share)", () => {
+  // The daemon sends item_key, item_title and root_key as "" for a request that belongs to no item.
+  const itemless = (p: Pick<Request, "id" | "kind" | "prompt" | "created_at">): Request => ({
+    is_hitl: false,
+    agent_name: "swarm-updater",
+    terminal_agent: null,
+    item_key: "",
+    item_title: "",
+    root_key: "",
+    artifact_id: null,
+    artifact_revision: null,
+    section_id: null,
+    section_title: null,
+    section_sha256: null,
+    options: [],
+    state: "open",
+    confirmed: null,
+    binding: null,
+    response_text: null,
+    responded_via: null,
+    responded_at: null,
+    native_pending: false,
+    approval_evidence: null,
+    ...p,
+  });
+
+  function setup() {
+    const daemon = createMockDaemon();
+    daemon.db.requests = [
+      itemless({
+        id: "req_update",
+        kind: "swarm_update",
+        prompt: "A newer Swarm is on main.",
+        created_at: 1,
+      }),
+      itemless({
+        id: "req_mcp",
+        kind: "mcp_share",
+        prompt: "Share the linear server with every agent.",
+        created_at: 2,
+      }),
+    ];
+    const ui = renderWithDaemon(
+      <NeedsYou
+        filter="all"
+        selected=""
+        connected
+        onFilter={vi.fn()}
+        onSelectRequest={vi.fn()}
+        onViewItem={vi.fn()}
+        renderReview={(r) => <Review request={r} connected />}
+      />,
+      { daemon, events: false },
+    );
+    return ui;
+  }
+
+  it("lists both kinds as distinct rows and offers Approve and Request changes on the open one", async () => {
+    setup();
+    const list = await screen.findByRole("list", { name: "Needs you" });
+    const rows = within(list).getAllByRole("button", { name: /Waiting for your input/ });
+    expect(rows).toHaveLength(2);
+    // With no item to name, a row must not open with the empty "item · title" separator.
+    for (const row of rows) expect(row.textContent).not.toMatch(/^\s*·/);
+    expect(rows[0]!.textContent).not.toEqual(rows[1]!.textContent);
+
+    const review = within(screen.getByRole("article"));
+    expect(review.getByRole("button", { name: /^Approve/ })).toBeEnabled();
+    expect(review.getByRole("button", { name: "Request changes" })).toBeEnabled();
+    expect(review.getByText("A newer Swarm is on main.")).toBeInTheDocument();
+  });
+
+  it("approves an item-less request through the board's approve call", async () => {
+    const { daemon, user } = setup();
+    await user.click(
+      within(await screen.findByRole("article")).getByRole("button", { name: /^Approve/ }),
+    );
+    await waitFor(() =>
+      expect(daemon.calls.filter((c) => c.method === "POST").at(-1)).toMatchObject({
+        path: "/api/requests/req_update/approve",
+        body: { via: "board" },
+      }),
+    );
   });
 });

@@ -20,10 +20,15 @@ export const SCOPE_LABEL: Record<RequestKind, string> = {
   accept_epic: C.acceptEpic,
   accept_fix: C.acceptFix,
   close_spike: C.closeSpike,
+  swarm_update: C.approveSwarmUpdate,
+  mcp_share: C.approveMcpShare,
 };
 
+// swarm_update and mcp_share belong to the installation, not to an item (item_key is "").
+export const isItemless = (r: Request) => r.item_key === "";
+
 export const isApprovalKind = (k: RequestKind) =>
-  k.startsWith("approve_") || k.startsWith("accept_");
+  k.startsWith("approve_") || k.startsWith("accept_") || k === "swarm_update" || k === "mcp_share";
 
 export const reviewPath = (r: Request) =>
   r.item_key === r.root_key
@@ -48,7 +53,11 @@ function revisionLine(r: Request): string | null {
 
 export function reviewHeader(r: Request, now = Date.now()) {
   const isQuestionOrPrompt = r.kind === "question" || r.kind === "prompt" || r.kind === "blocker";
-  const title = isQuestionOrPrompt ? reviewPath(r) : `${SCOPE_LABEL[r.kind]} · ${reviewPath(r)}`;
+  const title = isQuestionOrPrompt
+    ? reviewPath(r)
+    : isItemless(r)
+      ? SCOPE_LABEL[r.kind]
+      : `${SCOPE_LABEL[r.kind]} · ${reviewPath(r)}`;
   const age = ageAgo(r.created_at, now);
   const by = r.agent_name
     ? (r.kind === "confirm_repos" ? T.proposedBy : T.requestedBy)(r.agent_name, age)

@@ -22,6 +22,10 @@ export function requestTitle(r: Request): string {
       return T.confirmNRepos((r.options as ConfirmReposOptions).proposed.length);
     case "close_spike":
       return C.closeSpikeRow;
+    case "swarm_update":
+      return C.approveSwarmUpdate;
+    case "mcp_share":
+      return C.approveMcpShare;
   }
 }
 

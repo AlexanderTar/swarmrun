@@ -19,6 +19,7 @@ import {
   closeResolution,
   gitBindingLine,
   isApprovalKind,
+  isItemless,
   reviewHeader,
   SCOPE_LABEL,
 } from "../logic/review";
@@ -215,6 +216,7 @@ export function Review({ request: r, connected }: { request: Request; connected:
         r.kind === "approve_report") && <Snapshot r={r} />}
       {(r.kind === "accept_epic" || r.kind === "accept_fix") && <AcceptBody r={r} />}
       {r.kind === "close_spike" && <CloseBody r={r} />}
+      {isItemless(r) && <p className="whitespace-pre-wrap">{r.prompt}</p>}
 
       {(isApprovalKind(r.kind) || r.kind === "close_spike") && (
         <footer className="flex flex-wrap items-start gap-2 border-t border-border pt-3">

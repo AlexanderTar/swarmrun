@@ -415,7 +415,9 @@ export type RequestKind =
   | "approve_report"
   | "accept_epic"
   | "accept_fix"
-  | "close_spike";
+  | "close_spike"
+  | "swarm_update" // item-less: a newer Swarm is on main
+  | "mcp_share"; // item-less: an MCP server a worker added could be shared
 export type RequestState =
   | "open"
   | "approved"
