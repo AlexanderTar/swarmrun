@@ -137,7 +137,7 @@ type CheckpointInput struct {
 	// Waive records waivers on the root before the integrated checks run
 	// (integrated only; an empty Reason removes the gate's waiver).
 	Waive []Waiver
-	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–4);
+	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–3);
 	// the accept request offers them plus "Request changes".
 	FinishOptions []FinishOption
 }
@@ -154,15 +154,16 @@ type FinishOption struct {
 	Description string `json:"description"`
 }
 
-// validateFinishOptions enforces 1–4 unique labels of 1–80 runes, descriptions up to 300,
-// and never the daemon's own "Request changes".
+// validateFinishOptions enforces 1–3 unique labels of 1–80 runes, descriptions up to 300,
+// and never the daemon's own "Request changes". Three is the cap for every agent kind: the prompt adds
+// "Request changes", and Claude's AskUserQuestion takes at most 4 options (BUG-190).
 func validateFinishOptions(opts []FinishOption) error {
 	if len(opts) == 0 {
 		return nil
 	}
 	bad := &items.Error{Code: items.CodeBadRequest,
-		Message: "finish_options needs 1–4 options with unique labels of 1–80 characters."}
-	if len(opts) > 4 {
+		Message: "finish_options needs 1–3 options with unique labels of 1–80 characters."}
+	if len(opts) > 3 {
 		return bad
 	}
 	seen := map[string]bool{}
@@ -2197,7 +2198,7 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			// CHORE-64: work that changed no repo has no PR or merge to offer; the orchestrator says how it finishes.
 			if len(in.Git) == 0 && len(in.FinishOptions) == 0 {
 				return &items.Error{Code: items.CodeBadRequest, Message: "An integrated checkpoint with no git needs " +
-					"finish_options: 1–4 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
+					"finish_options: 1–3 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
 			}
 			if err := validateFinishOptions(in.FinishOptions); err != nil {
 				return err

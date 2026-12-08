@@ -532,12 +532,14 @@ func TestIntegratedWithoutFinishOptionsLeavesBindingUnchanged(t *testing.T) {
 
 func TestIntegratedRefusesInvalidFinishOptions(t *testing.T) {
 	t.Parallel()
-	const shape = "finish_options needs 1–4 options with unique labels of 1–80 characters."
-	five := []FinishOption{{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}}
+	const shape = "finish_options needs 1–3 options with unique labels of 1–80 characters."
+	four := []FinishOption{{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}}
+	five := append(four[:4:4], FinishOption{Label: "e"})
 	for name, c := range map[string]struct {
 		opts []FinishOption
 		msg  string
 	}{
+		"four":      {four, shape},
 		"five":      {five, shape},
 		"empty":     {[]FinishOption{{Label: ""}}, shape},
 		"long":      {[]FinishOption{{Label: strings.Repeat("x", 81)}}, shape},

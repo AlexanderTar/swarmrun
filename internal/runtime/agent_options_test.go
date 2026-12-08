@@ -139,6 +139,7 @@ func TestSwarmAskApprovalOptionsStoredAndUsedInNativePrompt(t *testing.T) {
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
 	for name, opts := range map[string][]FinishOption{
+		"four":     {{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}},
 		"five":     {{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}},
 		"reserved": {{Label: "Request changes"}},
 	} {

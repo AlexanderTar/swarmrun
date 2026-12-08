@@ -47,7 +47,7 @@ type AskInput struct {
 	Kind    string // "question" | "approval" | "confirm_repos" | "native_prompt" | "native_answer"
 	Prompt  string
 	Options []string
-	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–4); the user's native
+	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–3); the user's native
 	// prompt offers them plus "Request changes". Choice is native_answer's pick.
 	ApprovalOptions []FinishOption
 	Choice          string
