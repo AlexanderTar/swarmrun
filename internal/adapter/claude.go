@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/install"
@@ -660,9 +661,23 @@ func (c *Claude) Installed(ctx context.Context) (string, bool) {
 	return fields[0], true
 }
 
+// ErrAuthCheckTimeout means the sign-in check ran out of time, so nothing is
+// known about the sign-in itself: not "signed out". A frozen or loaded machine
+// can stall `claude auth status` past any default (BUG-193).
+const authCheckBudget = 90 * time.Second
+
+var ErrAuthCheckTimeout = errors.New("couldn't check the Claude sign-in (timed out); try again")
+
 func (c *Claude) AuthOK(ctx context.Context) error {
+	// Its own budget, not execx's 30 s default: a slow machine must not turn a
+	// stalled check into "signed out". A shorter caller deadline still applies.
+	ctx, cancel := context.WithTimeout(ctx, authCheckBudget)
+	defer cancel()
 	out, err := c.d.Run(ctx, "claude", "auth", "status", "--json")
 	if err != nil {
+		if ctx.Err() != nil {
+			return ErrAuthCheckTimeout
+		}
 		return fmt.Errorf("Claude isn't signed in. Run `claude /login` in a terminal.")
 	}
 	var res struct {

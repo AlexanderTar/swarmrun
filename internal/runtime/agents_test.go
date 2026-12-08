@@ -979,6 +979,8 @@ func TestPreflightFailures(t *testing.T) {
 			"Fake isn't installed on this computer."},
 		{"not signed in", func(s *Store, f *adapter.Fake) { f.AuthError = errors.New("no token") },
 			"Fake isn't signed in. Run `fake login` in a terminal."},
+		{"sign-in check timed out", func(s *Store, f *adapter.Fake) { f.AuthError = adapter.ErrAuthCheckTimeout },
+			"couldn't check the Fake sign-in (timed out); try again."},
 		{"no superpowers", func(s *Store, f *adapter.Fake) { f.NoSuperpowers = true },
 			"Install the superpowers plugin for Fake to run orchestrators."},
 	}
