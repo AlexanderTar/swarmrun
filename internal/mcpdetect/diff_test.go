@@ -319,10 +319,6 @@ func TestASharedServerRemovedAndAddedAgainCanBeClaimedAgain(t *testing.T) {
 	if err := tr.RemoveShared([]mcpdetect.Added{{Name: "again", Path: shared.Path, Format: shared.Format, Key: shared.Key, Shared: true}}); err != nil {
 		t.Fatal(err)
 	}
-	tr.Begin(a.l.SessionID, a.l.AgentID, a.l.Cwd, "grok mcp list")
-	if _, err := tr.End(a.l.SessionID, a.l.AgentID, "grok mcp list"); err != nil {
-		t.Fatal(err)
-	}
 	if got := addAndEnd(); !slices.Equal(got, []string{"again"}) {
 		t.Errorf("the same server added again claimed %v, want it claimed again", got)
 	}

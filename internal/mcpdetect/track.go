@@ -244,6 +244,8 @@ func (t *Tracker) RemoveShared(adds []Added) error {
 	for _, a := range adds {
 		if a.Shared && a.Format == TOMLServers {
 			byPath[a.Path] = append(byPath[a.Path], a.Name)
+			// the entry is leaving the file, so any session may add it again
+			delete(t.claimed, strings.Join([]string{a.Path, string(a.Format), a.Key, a.Name}, "|"))
 		}
 	}
 	var errs []error
