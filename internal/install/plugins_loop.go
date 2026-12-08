@@ -6,7 +6,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -38,13 +38,10 @@ type PluginUpdater struct {
 	Jitter    func() time.Duration                            // within ±PluginUpdateJitter; nil is random
 	Log       func(format string, args ...any)
 
-	kinds map[Kind]*kindUpdate
-}
+	Versions func(context.Context, Kind) map[string]string // installed plugin versions after a pass; nil records none
 
-// kindUpdate is what the loop remembers about one kind between passes.
-type kindUpdate struct {
-	Failures int       // consecutive failed passes
-	Next     time.Time // no attempt before this (backoff); zero when not backing off
+	state PluginUpdateState
+	read  bool
 }
 
 // Loop runs until ctx ends: a first pass after pluginFirstPass, then one every
@@ -60,14 +57,19 @@ func (u *PluginUpdater) Loop(ctx context.Context) {
 // Pass updates every installed kind that is not backing off, unless
 // plugins.lock stays held.
 func (u *PluginUpdater) Pass(ctx context.Context) {
-	if u.kinds == nil {
-		u.kinds = map[Kind]*kindUpdate{}
+	if !u.read {
+		u.read = true
+		st, err := ReadPluginUpdateState(u.Home)
+		if err != nil {
+			u.logf("plugin update state unreadable, starting afresh: %v", err)
+		}
+		u.state = st
 	}
 	now := u.Now()
 	var due []Kind
 	for _, k := range u.Installed(ctx) {
 		// A backoff of an hour must not skip a tick that the jitter made early.
-		if st := u.kinds[k]; st == nil || !now.Add(PluginUpdateJitter).Before(st.Next) {
+		if st := u.state.Kinds[k]; st == nil || !now.Add(PluginUpdateJitter).Before(st.NextAttempt) {
 			due = append(due, k)
 		}
 	}
@@ -80,7 +82,10 @@ func (u *PluginUpdater) Pass(ctx context.Context) {
 		return
 	}
 	defer release()
-	u.record(now, due, u.Update(ctx, due, u.Live))
+	u.record(ctx, now, due, u.Update(ctx, due, u.Live))
+	if err := WritePluginUpdateState(u.Home, u.state); err != nil {
+		u.logf("plugin update state not saved: %v", err)
+	}
 }
 
 // lock takes plugins.lock exclusively, waiting out a launch window.
@@ -96,21 +101,43 @@ func (u *PluginUpdater) lock(ctx context.Context) (func(), error) {
 	}
 }
 
-// record folds one pass's results into each kind's backoff.
-func (u *PluginUpdater) record(now time.Time, due []Kind, results []PluginResult) {
+// record folds one pass's results into each kind's state.
+func (u *PluginUpdater) record(ctx context.Context, now time.Time, due []Kind, results []PluginResult) {
 	for _, k := range due {
-		st := u.kinds[k]
+		st := u.state.Kinds[k]
 		if st == nil {
-			st = &kindUpdate{}
-			u.kinds[k] = st
+			st = &KindUpdateState{}
+			u.state.Kinds[k] = st
 		}
-		failed := slices.ContainsFunc(results, func(r PluginResult) bool { return r.Kind == k && r.Err != nil })
-		if !failed {
-			*st = kindUpdate{} // success, or a deferral, which is retried next tick without backoff
-			continue
+		st.LastAttempt = now
+		var errs []string
+		deferred := false
+		for _, r := range results {
+			if r.Kind != k {
+				continue
+			}
+			deferred = deferred || r.Action == "deferred"
+			if r.Err != nil {
+				errs = append(errs, r.Err.Error())
+			}
 		}
-		st.Failures++
-		st.Next = now.Add(min(pluginBackoffBase<<min(st.Failures-1, 10), pluginBackoffMax))
+		switch {
+		case len(errs) > 0:
+			st.Failures++
+			st.Error = strings.Join(errs, "; ")
+			st.NextAttempt = now.Add(min(pluginBackoffBase<<min(st.Failures-1, 10), pluginBackoffMax))
+		case deferred: // retried next tick without backoff; a failure's error stays until a success
+			st.NextAttempt = time.Time{}
+			if st.DeferredSince.IsZero() {
+				st.DeferredSince = now
+			}
+		default:
+			st.LastSuccess, st.Failures, st.Error = now, 0, ""
+			st.NextAttempt, st.DeferredSince = time.Time{}, time.Time{}
+			if u.Versions != nil {
+				st.Versions = u.Versions(ctx, k)
+			}
+		}
 	}
 }
 

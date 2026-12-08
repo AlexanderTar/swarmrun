@@ -34,7 +34,7 @@ func pluginUpdaterFor(getenv func(string) string, home, userHome string, d *db.D
 		}
 		u := &install.PluginUpdater{Home: home, Installed: install.InstalledKinds(exec.LookPath),
 			Update: p.Update, Live: func(k install.Kind) bool { return liveKind(ctx, d, k) },
-			Now: time.Now, Log: log}
+			Versions: p.Versions, Now: time.Now, Log: log}
 		u.Loop(ctx)
 	}
 }
