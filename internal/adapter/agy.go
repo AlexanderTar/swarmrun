@@ -17,6 +17,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Agy struct{ base }
@@ -211,11 +212,25 @@ func (a *Agy) setupEnv(s Spec) (map[string]string, error) {
 		filepath.Join(agyHome, ".gemini", "config", "plugins")); err != nil {
 		return nil, err
 	}
-	mcpCfg, err := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"swarm": map[string]any{"command": s.Bin, "args": []string{"mcp"}},
-	}})
+	// The user's shared servers (mcpshare) first, swarm last.
+	servers := append(a.d.sharedServers(kinds.Agy), mcpshare.Entry{Name: "swarm",
+		Config: map[string]any{"command": s.Bin, "args": []string{"mcp"}}})
+	mcpCfg, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		return nil, err
+	}
+	// Sign-in to a shared server lives in the real home's token file, which
+	// this isolated HOME would otherwise lose; the link lets a refresh land
+	// back in the real file.
+	realTokens := filepath.Join(a.d.UserHome, ".gemini", "antigravity", "mcp_oauth_tokens.json")
+	if _, err := os.Stat(realTokens); err == nil {
+		tokensDir := filepath.Join(agyHome, ".gemini", "antigravity")
+		if err := os.MkdirAll(tokensDir, 0o700); err != nil {
+			return nil, err
+		}
+		if err := symlinkIfExists(realTokens, filepath.Join(tokensDir, "mcp_oauth_tokens.json")); err != nil {
+			return nil, err
+		}
 	}
 	if err := writeSecretFile(filepath.Join(agyHome, ".gemini", "config", "mcp_config.json"), mcpCfg); err != nil {
 		return nil, err

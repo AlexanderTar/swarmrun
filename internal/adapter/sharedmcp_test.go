@@ -85,6 +85,13 @@ func jsonObjectKeys(t *testing.T, raw []byte, key string) []string {
 	return keys
 }
 
+// obj is v as a JSON/TOML object, or nil: a missing key then fails an
+// assertion instead of panicking the test.
+func obj(v any) map[string]any {
+	m, _ := v.(map[string]any)
+	return m
+}
+
 func argAfter(argv []string, flag string) string {
 	if i := slices.Index(argv, flag); i >= 0 && i+1 < len(argv) {
 		return argv[i+1]
@@ -121,10 +128,10 @@ func TestClaudeLaunchFilesHoldSharedServersWithSwarmLast(t *testing.T) {
 			t.Fatal(err)
 		}
 		files, granola := doc.MCPServers["files"], doc.MCPServers["granola"]
-		if files["type"] != "stdio" || files["env"].(map[string]any)["API_TOKEN"] != sharedEnvSecret {
+		if files["type"] != "stdio" || obj(files["env"])["API_TOKEN"] != sharedEnvSecret {
 			t.Errorf("%s: stdio server not rendered with its resolved env: %v", filepath.Base(path), files)
 		}
-		if granola["type"] != "http" || granola["headers"].(map[string]any)["Authorization"] != "Bearer "+sharedHdrSecret {
+		if granola["type"] != "http" || obj(granola["headers"])["Authorization"] != "Bearer "+sharedHdrSecret {
 			t.Errorf("%s: http server not rendered with its resolved header: %v", filepath.Base(path), granola)
 		}
 		if m := fileMode(t, path); m != 0o600 {
@@ -185,11 +192,11 @@ func TestCodexConfigTomlHoldsSharedServersAndArgvHoldsNoSecret(t *testing.T) {
 	}
 	files, _ := servers["files"].(map[string]any)
 	granola, _ := servers["granola"].(map[string]any)
-	if files["command"] != "npx" || files["env"].(map[string]any)["API_TOKEN"] != sharedEnvSecret {
+	if files["command"] != "npx" || obj(files["env"])["API_TOKEN"] != sharedEnvSecret {
 		t.Errorf("files = %v", files)
 	}
 	if granola["url"] != "https://mcp.example.com/mcp" ||
-		granola["http_headers"].(map[string]any)["Authorization"] != "Bearer "+sharedHdrSecret {
+		obj(granola["http_headers"])["Authorization"] != "Bearer "+sharedHdrSecret {
 		t.Errorf("granola = %v", granola)
 	}
 	if doc["model_provider"] != "x" {
@@ -224,5 +231,118 @@ func TestCodexRelaunchDropsASharedServerRemovedSinceLastLaunch(t *testing.T) {
 	servers, _ := doc["mcp_servers"].(map[string]any)
 	if _, ok := servers["granola"]; ok || servers["files"] == nil {
 		t.Errorf("after removing granola the resumed config holds %v, want files only", servers)
+	}
+}
+
+func TestAgyMCPConfigHoldsSharedServersWithSwarmLast(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := agySpec(t)
+	l, err := newAgy(d).Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(l.Env["HOME"], ".gemini", "config", "mcp_config.json")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = newAgy(d).Launch(s); err != nil { // a relaunch over a 0644 copy
+		t.Fatal(err)
+	}
+	assertNoSharedSecret(t, l)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonObjectKeys(t, raw, "mcpServers"); !reflect.DeepEqual(got, []string{"files", "granola", "swarm"}) {
+		t.Errorf("servers = %v, want files, granola, swarm", got)
+	}
+	var doc struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	granola := doc.MCPServers["granola"]
+	if granola["serverUrl"] != "https://mcp.example.com/mcp" || granola["url"] != nil ||
+		obj(granola["headers"])["Authorization"] != "Bearer "+sharedHdrSecret {
+		t.Errorf("granola must use serverUrl and carry its resolved header: %v", granola)
+	}
+	if obj(doc.MCPServers["files"]["env"])["API_TOKEN"] != sharedEnvSecret {
+		t.Errorf("files env not resolved: %v", doc.MCPServers["files"])
+	}
+	if m := fileMode(t, path); m != 0o600 {
+		t.Errorf("mcp_config.json mode %o, want 600", m)
+	}
+}
+
+func TestAgyHomeLinksTheMCPOAuthTokenFileWhenTheUserHasOne(t *testing.T) {
+	d := testDeps(t)
+	real := filepath.Join(d.UserHome, ".gemini", "antigravity", "mcp_oauth_tokens.json")
+	if err := os.MkdirAll(filepath.Dir(real), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, []byte(`{"granola":"signed-in"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	l, err := newAgy(d).Launch(agySpec(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(l.Env["HOME"], ".gemini", "antigravity", "mcp_oauth_tokens.json"))
+	if err != nil || string(got) != `{"granola":"signed-in"}` {
+		t.Errorf("the agent home should read the user's token file: %q, %v", got, err)
+	}
+}
+
+func TestAgyHomeHasNoTokenFileWhenTheUserHasNone(t *testing.T) {
+	d := testDeps(t)
+	l, err := newAgy(d).Launch(agySpec(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(l.Env["HOME"], ".gemini", "antigravity", "mcp_oauth_tokens.json")); !os.IsNotExist(err) {
+		t.Errorf("no token file expected, got err %v", err)
+	}
+}
+
+func TestMuseSettingsHoldSharedServersWithSwarmLast(t *testing.T) {
+	d := testDeps(t)
+	putSharedServers(t, d)
+	s := museSpec(t)
+	l, err := newMuse(d).Launch(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(l.Env["XDG_CONFIG_HOME"], "muse", "settings.json")
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if l, err = newMuse(d).Launch(s); err != nil {
+		t.Fatal(err)
+	}
+	assertNoSharedSecret(t, l)
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := jsonObjectKeys(t, raw, "mcpServers"); !reflect.DeepEqual(got, []string{"files", "granola", "swarm"}) {
+		t.Errorf("servers = %v, want files, granola, swarm", got)
+	}
+	var doc struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	granola := doc.MCPServers["granola"]
+	if granola["type"] != "streamable-http" || obj(granola["headers"])["Authorization"] != "Bearer "+sharedHdrSecret {
+		t.Errorf("granola must be streamable-http with its resolved header: %v", granola)
+	}
+	if doc.MCPServers["swarm"]["mode"] != "optional" {
+		t.Errorf("the swarm entry changed: %v", doc.MCPServers["swarm"])
+	}
+	if m := fileMode(t, path); m != 0o600 {
+		t.Errorf("settings.json mode %o, want 600", m)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Muse struct {
@@ -312,14 +313,13 @@ func (m *Muse) setupEnv(s Spec) (map[string]string, error) {
 	// configured for their own interactive use (context7/neon/notion/
 	// railway/revenuecat/vercel and their live credentials, confirmed
 	// present in this operator's real settings.json -- probe Finding 1).
-	settings["mcpServers"] = map[string]any{
-		"swarm": map[string]any{
-			"mode":    "optional",
-			"command": s.Bin,
-			"args":    []string{"mcp"},
-			"env":     museMCPEnv(s),
-		},
-	}
+	// The user's shared servers (mcpshare) come back in, swarm last.
+	settings["mcpServers"] = append(m.d.sharedServers(kinds.Muse), mcpshare.Entry{Name: "swarm", Config: map[string]any{
+		"mode":    "optional",
+		"command": s.Bin,
+		"args":    []string{"mcp"},
+		"env":     museMCPEnv(s),
+	}})
 	// Settings-level hooks (probed live on 1.4.14, 2026-10-29) fire for the
 	// tool boundaries and the turn, carry muse's own session_id on stdin, and
 	// their stdout reaches the model. The hook env has no SWARM_* (it is muse's
@@ -346,7 +346,7 @@ func (m *Muse) setupEnv(s Spec) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeFileAtomic(filepath.Join(museDir, "settings.json"), body, 0o600); err != nil {
+	if err := writeSecretFile(filepath.Join(museDir, "settings.json"), body); err != nil {
 		return nil, err
 	}
 
