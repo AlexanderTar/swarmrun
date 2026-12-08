@@ -57,6 +57,11 @@ func (s *Store) shareMCPAdds(ctx context.Context, a Agent, adds []mcpdetect.Adde
 			}
 			continue
 		}
+		if err := mcpshare.Validate(sv); err != nil {
+			// a reserved (swarm*) or malformed name could never be stored, so the user is not asked to approve it
+			s.logf("mcp: %s added %s, which is not offered: %v", a.Name, add.Name, err)
+			continue
+		}
 		if err := s.offerMCPServer(ctx, a, sv); err != nil {
 			s.logf("mcp: offer %s from %s: %v", sv.Name, a.Name, err)
 		}

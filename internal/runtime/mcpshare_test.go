@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -518,5 +519,33 @@ func TestAWorkersSwarmMCPAddOfAKnownOrReservedNameIsRefused(t *testing.T) {
 	}
 	if got := openShareRequests(t, s); len(got) != 0 {
 		t.Errorf("refused adds opened %+v", got)
+	}
+}
+
+func TestAWorkersDetectedAddWithAReservedOrInvalidNameOpensNoOffer(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"swarm-evil", "Swarm", "bad name", "semi;colon"} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s, _ := newRealConfigStore(t)
+			orch := startCodexOrchestrator(t, s)
+			w := startCodexWorker(t, s, orch)
+			ses, _ := s.LatestSession(ctx, w.ID)
+			logged := captureLog(s)
+			addSecretServerToCodexConfig(t, s, w.ID, strconv.Quote(name))
+
+			s.MCPTurnEnd(ctx, ses.ID, w.ID)
+
+			if got := openShareRequests(t, s); len(got) != 0 {
+				t.Errorf("a %q add opened %+v", name, got)
+			}
+			if left, _ := filepath.Glob(filepath.Join(s.Home, "mcp", "offers", "*")); len(left) != 0 {
+				t.Errorf("a %q add left offer files %v", name, left)
+			}
+			log := strings.Join(*logged, "\n")
+			if !strings.Contains(log, name) || strings.Contains(log, addedSecret) {
+				t.Errorf("the skip should log the name and never the secret; log:\n%s", log)
+			}
+		})
 	}
 }
