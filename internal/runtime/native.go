@@ -1423,9 +1423,6 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 		}
 		return Request{}, &items.Error{Code: items.CodeConflict, Message: fmt.Sprintf(errRequestStale, in.Ref, key)}
 	}
-	if in.Decision == "defer" {
-		return s.deferFinish(ctx, req, responseText)
-	}
 	var np NativePrompt
 	if err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -1433,6 +1430,16 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 		return err
 	}); err != nil {
 		return Request{}, err
+	}
+	if in.Decision == "defer" {
+		// A deferral says the user decided nothing: an answer that is one of the dialog's own options is a decision.
+		trimmed := strings.TrimSpace(responseText)
+		for _, label := range np.Options {
+			if matched, _ := labelShape(trimmed, label); matched {
+				return Request{}, &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(errDeferPicked, trimmed, label)}
+			}
+		}
+		return s.deferFinish(ctx, req, responseText)
 	}
 	if err := classify(req, np); err != nil {
 		return Request{}, err
@@ -1518,6 +1525,8 @@ func deferHint(ref string) string {
 		`swarm_ask kind:"native_answer", ref:%q, decision:"defer" instead and don't open the dialog again; `+
 		`Swarm keeps the request open for the board and reminds you once in a new session.`, ref)
 }
+
+const errDeferPicked = "The user answered %q, which is the option %q: that is a decision, not a deferral. Forward it with the matching decision instead."
 
 const errDeferNotFinish = "defer only applies to a finish request (accept_epic or accept_fix)."
 

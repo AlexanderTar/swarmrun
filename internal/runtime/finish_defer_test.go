@@ -2,9 +2,12 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/AlexanderTar/swarmrun/internal/items"
 )
 
 // deferredFinishSetup opens a finish request on a chore, shows the user its question and records a free-text
@@ -178,5 +181,31 @@ func TestDeferredFinishRequestCanStillBeApprovedOnTheBoard(t *testing.T) {
 	}
 	if got, _ := s.RequestByID(ctx, req.ID); got.State != "approved" {
 		t.Fatalf("state = %q, want approved", got.State)
+	}
+}
+
+// Deferring says the user decided nothing. When the dialog's answer is one of its option labels the user did
+// decide, so a forwarded defer is refused and the request is not marked deferred.
+func TestDeferRefusedWhenUserPickedAnOption(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, ses, req := acceptWithOptions(t)
+	p, _ := relayFor(t, s, req.AgentID, req.ID)
+	np := decodeNP(t, p)
+	if len(np.Options) < 2 {
+		t.Fatalf("setup: prompt has %d options", len(np.Options))
+	}
+	picked := np.Options[0]
+	hookSimulate(t, s, ses, np, picked)
+
+	_, err := s.Ask(ctx, ses, AskInput{Kind: "native_answer", Ref: req.ID, Decision: "defer"})
+	var ie *items.Error
+	if !errors.As(err, &ie) || ie.Code != items.CodeBadRequest {
+		t.Fatalf("defer after the user picked %q: err = %v, want a bad-request refusal", picked, err)
+	}
+	var deferred bool
+	mustQueryRow(t, s, &deferred, `SELECT json_extract(binding_json, '$.deferred_at') IS NOT NULL FROM requests WHERE id = ?`, req.ID)
+	if deferred {
+		t.Fatal("a refused defer marked the request deferred")
 	}
 }
