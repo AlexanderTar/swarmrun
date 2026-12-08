@@ -688,6 +688,16 @@ func TestIsClaudeCommandBlocksAgentStartingForms(t *testing.T) {
 		"claude --resume",
 		"claude -c",
 		"claude --continue",
+		// \r is a word character for the shell, so a # after it starts no comment.
+		"true \r# ; claude -p x",
+		"ls \r# $(claude -p x)",
+		"true \r# ; codex exec x",
+		"ls \r# $(codex exec x)",
+		// A quoted or escaped heredoc delimiter keeps its blank.
+		"cat <<'E F'\nx\nE F\nclaude -p x\n# '",
+		"cat <<'E F'\nx\nE F\ncodex exec x\n# '",
+		"cat <<E\\ F\nx\nE F\ncodex exec x\n# '",
+		"cat <<\"E F\"\nx\nE F\ncodex exec x\n# '",
 	} {
 		if !isClaudeCommand(s) {
 			t.Errorf("isClaudeCommand(%q) = false, want true (can start an agent)", s)

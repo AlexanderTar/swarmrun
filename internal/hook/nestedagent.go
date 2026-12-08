@@ -383,12 +383,10 @@ func (p *shellScan) list(sub bool) bool {
 			}
 			if c == '<' && p.peek(1) == '<' {
 				p.pos += 2
-				tabs := p.peek(0) == '-'
-				if tabs {
-					p.pos++
+				h, ok := p.heredocStart() // reads the optional - too
+				if !ok {
+					return true // an unreadable delimiter: fail closed
 				}
-				h := p.heredocStart()
-				h.tabs = tabs
 				// The delimiter is consumed here, so no marker: one would
 				// make checkWords skip the next word (`<<EOF > f`).
 				heredocs = append(heredocs, h)
@@ -411,7 +409,7 @@ func (p *shellScan) list(sub bool) bool {
 			} else {
 				words = append(words, shellRedir)
 			}
-		case c == ' ' || c == '\t' || c == '\r':
+		case c == ' ' || c == '\t':
 			p.pos++
 			flush()
 		default:
@@ -663,27 +661,12 @@ func (p *shellScan) heredocSubst() bool {
 	return false
 }
 
-// heredocStart reads the delimiter word after `<<` (quotes removed).
-func (p *shellScan) heredocStart() heredoc {
-	for p.pos < len(p.s) && (p.s[p.pos] == ' ' || p.s[p.pos] == '\t') {
-		p.pos++
-	}
-	quoted := false
-	var b strings.Builder
-	for p.pos < len(p.s) {
-		c := p.s[p.pos]
-		if c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '&' || c == '|' || c == ')' || c == '<' || c == '>' {
-			break
-		}
-		if c == '\'' || c == '"' || c == '\\' {
-			quoted = true
-			p.pos++
-			continue
-		}
-		b.WriteByte(c)
-		p.pos++
-	}
-	return heredoc{delim: b.String(), quoted: quoted}
+// heredocStart reads the delimiter word after `<<` (quotes removed). ok is
+// false when a quote or escape in it is not closed.
+func (p *shellScan) heredocStart() (heredoc, bool) {
+	h, end, ok := hereDelim(p.s, p.pos)
+	p.pos = end
+	return heredoc{delim: h.delim, tabs: h.tabs, quoted: h.quoted}, ok
 }
 
 // heredocBody consumes lines up to the delimiter line and returns them.

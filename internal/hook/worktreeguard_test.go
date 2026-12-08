@@ -264,6 +264,14 @@ var worktreeStaysBlocked = []string{
 	"cat $(true # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
 	"echo <(true # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
 	"echo $(true; # ) <<true\ngit worktree remove " + tWT + "\n)\ntrue",
+	// \r is a word character for the shell, so a # after it starts no comment.
+	"true \r# ; git worktree remove " + tWT,
+	"ls \r# $(git worktree remove " + tWT + ")",
+	// A quoted or escaped heredoc delimiter keeps its blank: the quote after
+	// the body is not an argument that covers the real line.
+	"cat <<'E F'\nx\nE F\ngit worktree remove " + tWT + "\n# '",
+	"cat <<E\\ F\nx\nE F\ngit worktree remove " + tWT + "\n# '",
+	"cat <<\"E F\"\nx\nE F\ngit worktree remove " + tWT + "\n# '",
 	// A case pattern's ) also closes a substitution early for a scanner
 	// that does not know case.
 	"echo $(case x in x) git worktree remove " + tWT + " ;; esac)",

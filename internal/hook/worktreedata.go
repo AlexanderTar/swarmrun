@@ -76,7 +76,7 @@ func (d *dataScan) peek(n int) byte {
 func (d *dataScan) run() bool {
 	for d.pos < len(d.s) {
 		switch c := d.s[d.pos]; {
-		case c == ' ' || c == '\t' || c == '\r':
+		case c == ' ' || c == '\t':
 			d.pos++
 		case c == '\n':
 			d.pos++
@@ -183,7 +183,7 @@ loop:
 }
 
 func isWordEnd(c byte) bool {
-	return strings.IndexByte(" \t\r\n;&|()<>", c) >= 0
+	return strings.IndexByte(" \t\n;&|()<>", c) >= 0
 }
 
 // skipDquote reads a double-quoted string after its opening quote. plain
@@ -345,7 +345,10 @@ func (d *dataScan) skipSubst(p int) (int, bool) {
 				return p, true
 			}
 		case c == '<' && strings.HasPrefix(d.s[p:], "<<") && !strings.HasPrefix(d.s[p:], "<<<"):
-			h, end := hereDelim(d.s, p+2)
+			h, end, ok := hereDelim(d.s, p+2)
+			if !ok {
+				return 0, false
+			}
 			pending = append(pending, h)
 			p = end
 		case c == '\n':
@@ -374,9 +377,11 @@ func atWordStart(s string, p int) bool {
 	return p == 0 || strings.IndexByte(" \t\n;&|()", s[p-1]) >= 0
 }
 
-// hereDelim reads the delimiter after <<, quotes removed.
-func hereDelim(s string, p int) (dataHeredoc, int) {
-	h := dataHeredoc{}
+// hereDelim reads the delimiter word after <<, quotes removed. It reads a whole
+// shell word, so a quoted or escaped blank stays in the delimiter; ok is false
+// when a quote or escape is not closed, and the caller then treats the line as
+// unreadable.
+func hereDelim(s string, p int) (h dataHeredoc, end int, ok bool) {
 	if p < len(s) && s[p] == '-' {
 		h.tabs = true
 		p++
@@ -386,15 +391,48 @@ func hereDelim(s string, p int) (dataHeredoc, int) {
 	}
 	var b strings.Builder
 	for p < len(s) && !isWordEnd(s[p]) {
-		if c := s[p]; c == '\'' || c == '"' || c == '\\' {
+		switch c := s[p]; c {
+		case '\'':
 			h.quoted = true
-		} else {
+			i := strings.IndexByte(s[p+1:], '\'')
+			if i < 0 {
+				return h, len(s), false
+			}
+			b.WriteString(s[p+1 : p+1+i])
+			p += i + 2
+		case '"':
+			h.quoted = true
+			p++
+			for {
+				if p >= len(s) {
+					return h, len(s), false
+				}
+				c := s[p]
+				if c == '"' {
+					p++
+					break
+				}
+				if c == '\\' && p+1 < len(s) && strings.IndexByte("\"\\$`", s[p+1]) >= 0 {
+					p++
+					c = s[p]
+				}
+				b.WriteByte(c)
+				p++
+			}
+		case '\\':
+			h.quoted = true
+			if p+1 >= len(s) || s[p+1] == '\n' {
+				return h, len(s), false
+			}
+			b.WriteByte(s[p+1])
+			p += 2
+		default:
 			b.WriteByte(c)
+			p++
 		}
-		p++
 	}
 	h.delim = b.String()
-	return h, p
+	return h, p, true
 }
 
 // hereBody returns the body that starts at p (up to its delimiter line) and
@@ -473,7 +511,10 @@ func (d *dataScan) redirect() bool {
 	case op == '<' && d.peek(0) == '<' && d.peek(1) == '<': // here-string
 		d.pos += 2
 	case op == '<' && d.peek(0) == '<': // heredoc
-		h, end := hereDelim(d.s, d.pos+1)
+		h, end, ok := hereDelim(d.s, d.pos+1)
+		if !ok {
+			return false
+		}
 		d.pos = end
 		d.here = append(d.here, h)
 		return true
