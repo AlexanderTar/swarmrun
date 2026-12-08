@@ -162,9 +162,10 @@ jobs:
           node-version: 22
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
-      - run: shellcheck site/install.sh scripts/install-test.sh scripts/move-checkout.sh scripts/move-checkout-test.sh scripts/cf-purge.sh scripts/vendor-check.sh
+      - run: shellcheck site/install.sh scripts/install-test.sh scripts/move-checkout.sh scripts/move-checkout-test.sh scripts/cf-purge.sh scripts/vendor-check.sh scripts/install-app-test.sh
       - run: scripts/install-test.sh
       - run: scripts/move-checkout-test.sh
+      - run: scripts/install-app-test.sh
       - run: node --test 'design/scripts/*.test.mjs' 'scripts/*.test.mjs'
       - run: scripts/rename-check.sh
       - run: scripts/site-check.sh

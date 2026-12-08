@@ -228,6 +228,8 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 	plugins := fs.Bool("plugins", false, "only install or update the superpowers plugins and graphify")
 	yes := fs.Bool("yes", false, "answer the Swarm 1.x removal prompt with yes")
 	live := fs.Bool("live", false, liveUsage)
+	source := fs.String("source", "", "the Swarm source checkout the self-update pulls and builds; recorded with the PATH this runs with")
+	sourceOnly := fs.Bool("source-only", false, "with --source, record it and stop (what make install runs)")
 	if code, done := parse(fs, args); done {
 		return code
 	}
@@ -236,6 +238,18 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	isolate(&cfg, *live)
+	if *sourceOnly && *source == "" {
+		fmt.Fprintln(stderr, "swarm: --source-only needs --source")
+		return 2
+	}
+	if *source != "" && !*dry {
+		if err := recordSource(cfg, *source); err != nil {
+			return fail(stderr, err)
+		}
+		if *sourceOnly {
+			return 0
+		}
+	}
 	o := agentsOpts(cfg, *yes, *plugins, os.Stdin, stdout)
 	o.ClaudeSessions = daemonClaudeSessions(*home, *base)
 	if *plugins {
@@ -259,6 +273,19 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+// recordSource writes the absolute checkout and the PATH this process runs with, for the
+// self-update's helper (a launchd job has no shell PATH of its own).
+func recordSource(cfg install.Config, dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return fmt.Errorf("%s is not a folder: pass the Swarm source checkout", abs)
+	}
+	return cfg.RecordSource(abs, install.LaunchPath(os.Getenv("PATH"), cfg.UserHome))
 }
 
 // cmdRestart restarts the installed daemon (bootout, wait, bootstrap) after

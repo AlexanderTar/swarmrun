@@ -57,6 +57,8 @@ var Rules = map[string]Rule{
 	"request.accept_epic":     {"action", "Finish {KEY}?", "{KEY}: {summary}", "swarm.approval"},
 	"request.accept_fix":      {"action", "Finish {KEY}?", "{KEY}: {summary}", "swarm.approval"},
 	"pr.checks_failed":        {"attention", "PR checks failed", "{KEY}: {repo} #{N} — {checks}", "swarm.agent"},
+	"swarm.update_ready":      {"action", "Swarm update ready", "{subject} is on origin/main. Approve it in Needs you to install it.", "swarm.approval"},
+	"swarm.update_failed":     {"attention", "Swarm update failed", "{detail}", "swarm.info"},
 	"item.merged":             {"info", "{KEY} done", "{summary}", "swarm.info"},
 	// Added by CHORE-171 (orchestrator final note): the first daemon nudge
 	// to an idle orchestrator on a Done root raises this once.

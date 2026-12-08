@@ -16,7 +16,7 @@ import (
 // failing guard never reaches the real ones.
 func TestRealRunnersRefuseLaunchctlUnderGoTest(t *testing.T) {
 	dir := t.TempDir()
-	managers := []string{"launchctl", "systemctl", "loginctl"}
+	managers := []string{"launchctl", "systemctl", "loginctl", "systemd-run"}
 	for _, name := range managers {
 		stub := "#!/bin/sh\ntouch " + filepath.Join(dir, name+".ran") + "\n"
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(stub), 0o755); err != nil {

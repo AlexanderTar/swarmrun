@@ -1307,3 +1307,46 @@ func TestRestartCommandReportsFailure(t *testing.T) {
 		t.Fatalf("code = %d, stderr = %q", code, errOut.String())
 	}
 }
+
+// `swarm install --source DIR --source-only` (what `make install` runs) records the checkout and
+// the PATH it ran with for the self-update, and touches nothing else.
+func TestInstallSourceOnlyRecordsTheCheckoutAndPath(t *testing.T) {
+	savedAgents, savedLaunchd := installAgents, installLaunchd
+	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedLaunchd })
+	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error {
+		t.Fatal("--source-only must not write the launch agent")
+		return nil
+	}
+	installAgents = func(context.Context, install.AgentsOpts) error {
+		t.Fatal("--source-only must not write agent configuration")
+		return nil
+	}
+	home, checkout := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", "/opt/go/bin:/usr/bin")
+	if code := run([]string{"install", "--source", checkout, "--source-only", "--home", home}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	b, err := os.ReadFile(filepath.Join(home, "state", "source.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Checkout, Path string }
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Checkout != checkout || !strings.HasPrefix(got.Path, "/opt/go/bin:/usr/bin") {
+		t.Fatalf("source.json = %s, want the checkout and the PATH install ran with", b)
+	}
+}
+
+func TestInstallSourceRefusesAMissingCheckout(t *testing.T) {
+	home := t.TempDir()
+	var errOut bytes.Buffer
+	code := run([]string{"install", "--source", filepath.Join(home, "nope"), "--source-only", "--home", home}, io.Discard, &errOut)
+	if code == 0 || !strings.Contains(errOut.String(), "nope") {
+		t.Fatalf("code = %d stderr = %q, want a refusal naming the folder", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, "state", "source.json")); err == nil {
+		t.Fatal("a missing checkout was recorded")
+	}
+}

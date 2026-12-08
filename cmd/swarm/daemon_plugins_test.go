@@ -2,13 +2,19 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/install"
+	"github.com/AlexanderTar/swarmrun/internal/notify"
+	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
 func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
@@ -27,7 +33,7 @@ func TestPluginUpdaterRunsOnlyInTheProductionDaemon(t *testing.T) {
 		"installed service":            {map[string]string{"SWARM_TMUX_SOCKET": "swarm", "SWARM_USAGE": "live"}, true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, t.Logf)
+			got := pluginUpdaterFor(env(tc.env), t.TempDir(), t.TempDir(), d, nil, t.Logf)
 			if (got != nil) != tc.runs {
 				t.Fatalf("loop started = %v, want %v", got != nil, tc.runs)
 			}
@@ -124,5 +130,79 @@ func TestLiveKindCodexOnlyCountsAgentsStillReadingTheSharedPlugins(t *testing.T)
 	}
 	if liveKind(ctx, d, home, install.KindCodex) {
 		t.Fatal("a codex agent on its own plugin snapshot held the update back")
+	}
+}
+
+func TestSelfUpdateOpensTheNeedsYouRequestAndNotifiesAboutIt(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("SWARM_TMUX_SOCKET", "")
+	dm, err := openDaemon(ctx, daemonConfig{UserHome: t.TempDir(), Home: t.TempDir(),
+		ScanRoot: t.TempDir(), Embedder: offlineEmb{}, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dm.db.Close()
+	nt := &notify.Service{DB: dm.db, Events: dm.ev, Now: time.Now, Log: t.Logf}
+	u := selfUpdaterFor(install.Config{Home: t.TempDir()}, dm.rt, nt, t.Logf)
+	info := install.UpdateInfo{SHA: "0123456789abcdef", Subject: "add the updater"}
+
+	if err := u.Open(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Open(ctx, info); err != nil {
+		t.Fatal(err)
+	}
+	u.Notify(ctx, info)
+
+	var open int
+	if err := dm.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE kind = 'swarm_update' AND state = 'open' AND item_id IS NULL`).Scan(&open); err != nil || open != 1 {
+		t.Fatalf("open swarm_update requests = %d, %v; want exactly one with no item", open, err)
+	}
+	got, err := nt.List(ctx, false, 10)
+	if err != nil || len(got) != 1 || !strings.Contains(got[0].Body, "add the updater") || got[0].RequestID == "" {
+		t.Fatalf("notifications = %+v, %v; want one that names the change and points at the request", got, err)
+	}
+}
+
+func TestSelfUpdateWiringClosesTheRequestAndHonoursANo(t *testing.T) {
+	ctx := context.Background()
+	t.Setenv("SWARM_TMUX_SOCKET", "")
+	dm, err := openDaemon(ctx, daemonConfig{UserHome: t.TempDir(), Home: t.TempDir(),
+		ScanRoot: t.TempDir(), Embedder: offlineEmb{}, Log: t.Logf})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dm.db.Close()
+	dm.rt.RegisterRequestHandler(runtime.KindSwarmUpdate, func(context.Context, *sql.Tx, runtime.Request, runtime.RequestDecision) error { return nil })
+	nt := &notify.Service{DB: dm.db, Events: dm.ev, Now: time.Now, Log: t.Logf}
+	u := selfUpdaterFor(install.Config{Home: t.TempDir()}, dm.rt, nt, t.Logf)
+	open := func() (n int) {
+		_ = dm.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE kind = 'swarm_update' AND state = 'open'`).Scan(&n)
+		return n
+	}
+
+	first := install.UpdateInfo{SHA: "aaaaaaa1111", Subject: "first"}
+	if err := u.Open(ctx, first); err != nil || open() != 1 {
+		t.Fatalf("open err = %v, %d open; want one request", err, open())
+	}
+	if err := u.Close(ctx); err != nil || open() != 0 {
+		t.Fatalf("close err = %v, %d open; want the request withdrawn once the checkout is current", err, open())
+	}
+
+	if err := u.Open(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := dm.db.QueryRowContext(ctx, `SELECT id FROM requests WHERE kind = 'swarm_update' AND state = 'open'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dm.rt.RequestChanges(ctx, id, "not now", "board"); err != nil {
+		t.Fatal(err)
+	}
+	if err := u.Open(ctx, first); !errors.Is(err, install.ErrUpdateDeclined) || open() != 0 {
+		t.Fatalf("open err = %v, %d open; want the declined sha left alone", err, open())
+	}
+	if err := u.Open(ctx, install.UpdateInfo{SHA: "bbbbbbb2222", Subject: "second"}); err != nil || open() != 1 {
+		t.Fatalf("open err = %v, %d open; want a request for the next sha", err, open())
 	}
 }

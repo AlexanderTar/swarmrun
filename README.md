@@ -189,6 +189,16 @@ swarm migrate
 
 The old database is kept as `~/.swarm/swarm-v1.db`. The knowledge base is re-embedded in the background (`swarm kb status`).
 
+## Updating
+
+The installed daemon fetches your source checkout (the one `make install` ran in, recorded in `~/.swarm/state/source.json`; `~/.swarm/src/swarmrun` when none is recorded) once an hour. When `origin/main` is ahead and the checkout is on `main`, clean and able to fast-forward, Swarm opens one **Swarm update** request in Needs you and sends one notification per new commit. A dirty, diverged or off-main checkout, or an unreachable origin, shows as a warning in `swarm doctor` instead.
+
+Approving the request starts a helper that outlives the daemon restart (a `launchctl submit` job on macOS, a `systemd-run --user` unit on Linux). It runs `git pull --ff-only`, `make build app`, `make install`, `swarm install --yes` and `swarm restart`, stops at the first failure and writes each step to `~/.swarm/state/self-update-run.json`. The build comes before any install, so a failed pull or build leaves the installed daemon and Swarm.app untouched. `make install-app` swaps the app atomically (copy, move the old one aside, move the new one in) and restores the old app if a step fails. The daemon is down for a few seconds during the restart; agents keep running in tmux.
+
+`swarm doctor` has a **Swarm updates** row: up to date, update ready (commit and subject), a warning, or the last failure. A failed update also sends a notification.
+
+`swarm update --check-env` lists the tools (`git`, `make`, `go`, `pnpm`, `node`, and on a Mac `swift` and `codesign`) the helper finds on the PATH recorded at install, and whether the `Swarm Dev` signing identity is available. Without that identity `make build` signs ad hoc and launchd refuses the new daemon, so run it once after installing.
+
 ## Menu bar app
 
 - The menu bar shows active agents and each enabled agent's 5-hour usage (Cursor shows monthly usage, marked M).
