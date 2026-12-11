@@ -878,8 +878,8 @@ export function seed(): MockDb {
 // Paging fixtures: the default seed stays small for the existing view tests; this variant adds
 // generated roots to take the forest past 30 top-level items so board paging (view=board) is
 // exercised by the paging unit tests, the mock serve daemon (dev/Playwright) and the e2e suite.
-// Priority cycles so the page order is deterministic; created_at stays older than every
-// hand-written root except EPIC-30, whose done tree sorts last by priority anyway.
+// Each generated root has its own created_at, older than every hand-written root except
+// EPIC-30, which stays the oldest and so sorts last.
 export function seedPaged(n = 40): MockDb {
   const db = seed();
   for (let i = 0; i < n; i++) {

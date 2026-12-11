@@ -68,14 +68,15 @@ describe("tree logic (§16.5, §16.6)", () => {
     expect(isFilterActive({ ...none, status: "done" })).toBe(true);
   });
 
-  it("orders keys numerically, top-level by priority then newest, children by sort order", () => {
+  it("orders keys numerically, top-level strictly newest first, children by sort order", () => {
     expect(["TASK-101", "TASK-99", "STORY-2"].sort(compareKeys)).toEqual([
       "STORY-2",
       "TASK-99",
       "TASK-101",
     ]);
     const idx = buildIndex(items);
-    expect(idx.roots.map((i) => i.key)).toEqual(["EPIC-12", "BUG-7", "SPIKE-3"]);
+    // SPIKE-3 is the newest and the only low-priority root: priority never lifts an older root.
+    expect(idx.roots.map((i) => i.key)).toEqual(["SPIKE-3", "EPIC-12", "BUG-7"]);
     expect(idx.children.get("EPIC-12")?.map((i) => i.key)).toEqual(["STORY-40", "STORY-41"]);
     expect(idx.children.get("STORY-40")?.map((i) => i.key)).toEqual(["TASK-99", "TASK-102"]);
     expect(idx.orphans.map((i) => i.key)).toEqual(["TASK-999"]);
@@ -101,11 +102,11 @@ describe("tree logic (§16.5, §16.6)", () => {
   it("builds rows with depth, collapse and context", () => {
     const all = hierarchyRows(items, none, new Set(["STORY-40"]));
     expect(all.map((r) => `${r.depth}:${r.item.key}${r.expanded ? "" : "+"}`)).toEqual([
+      "0:SPIKE-3",
       "0:EPIC-12",
       "1:STORY-40+",
       "1:STORY-41",
       "0:BUG-7",
-      "0:SPIKE-3",
       "0:TASK-999",
     ]);
     const filtered = hierarchyRows(

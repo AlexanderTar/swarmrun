@@ -38,9 +38,10 @@ export function compareKeys(a: string, b: string): number {
   return ap.localeCompare(bp) || an - bn;
 }
 
-// The id tiebreak keeps equal-priority, equal-age rows in one order across re-renders.
+// Top-level rows are strictly newest first; priority never reorders them.
+// The id tiebreak keeps equal-age rows in one order across re-renders.
 export const compareTopLevel = (a: Item, b: Item) =>
-  a.priority - b.priority || b.created_at - a.created_at || a.id.localeCompare(b.id);
+  b.created_at - a.created_at || a.id.localeCompare(b.id);
 export const compareChildren = (a: Item, b: Item) =>
   a.sort_order - b.sort_order || compareKeys(a.key, b.key);
 

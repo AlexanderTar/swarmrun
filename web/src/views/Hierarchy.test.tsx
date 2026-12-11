@@ -39,7 +39,10 @@ describe("Hierarchy view (§16.6)", () => {
     setup();
     expect(screen.getByText("WORK ITEM")).toBeInTheDocument();
     const keys = screen.getAllByRole("treeitem").map((r) => r.getAttribute("data-key"));
-    expect(keys.slice(0, 7)).toEqual([
+    // Top-level rows are newest first: EPIC-20 is the seed's newest root, EPIC-12 its oldest open one.
+    expect(keys[0]).toBe("EPIC-20");
+    const epic = keys.indexOf("EPIC-12");
+    expect(keys.slice(epic, epic + 7)).toEqual([
       "EPIC-12",
       "STORY-40",
       "TASK-101",

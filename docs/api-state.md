@@ -45,11 +45,12 @@ Expect well under 1 MB and a few seconds. Count nodes with `... | jq '[.agents |
 - `view=board` is the opt-in paged mode for the web board: at most `limit`
   top-level items (default 30, clamped to [1, 1000]) per request, each with
   its whole non-archived subtree, ordered exactly like the web client's
-  `compareTopLevel` (priority ASC, `created_at` DESC, id ASC).
+  `compareTopLevel`: strictly newest first (`created_at` DESC, id ASC);
+  priority never reorders top-level items.
 - Paging is keyset-based: `next_cursor` encodes the last root of the page, so
   following it never repeats or skips a pre-existing tree. A root created
-  ahead of the cursor (the usual case: a new root is the newest in its
-  priority group, so it sorts first) appears only on a refetch from the
+  ahead of the cursor (the usual case: a new root is the newest, so it
+  sorts first) appears only on a refetch from the
   start — the client refetches its loaded range with `limit` set to the
   loaded count, in chunks of 1000 (the server clamp) that follow
   `next_cursor` once more than 1000 roots are loaded. `next_cursor` is `""` on the last page.

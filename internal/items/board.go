@@ -1,6 +1,7 @@
 package items
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -25,7 +26,7 @@ type BoardFilter struct {
 }
 
 // BoardPage is one page of top-level trees: Items holds at most Limit roots in
-// compareTopLevel order (priority ASC, created_at DESC, id ASC), each followed
+// compareTopLevel order (created_at DESC, id ASC: strictly newest first), each followed
 // by its whole non-archived subtree. Matches counts matching items across all
 // trees (all non-archived items when unfiltered); RootsTotal counts the trees
 // across all pages. NextCursor is "" on the last page.
@@ -41,13 +42,12 @@ const boardMaxLimit = 1000
 
 // boardCursor is the keyset position after a page's last root.
 type boardCursor struct {
-	P  int    `json:"p"`
 	C  int64  `json:"c"`
 	ID string `json:"id"`
 }
 
 func encodeBoardCursor(it Item) string {
-	raw, _ := json.Marshal(boardCursor{P: it.Priority, C: db.Millis(it.CreatedAt), ID: it.ID})
+	raw, _ := json.Marshal(boardCursor{C: db.Millis(it.CreatedAt), ID: it.ID})
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
@@ -129,15 +129,14 @@ func (s *Store) ListBoard(ctx context.Context, f BoardFilter) (BoardPage, error)
 	var args []any
 	where := qualifyingRoots("i", f, &args)
 	if f.Cursor != "" {
-		where += " AND (i.priority > ? OR (i.priority = ? AND i.created_at < ?) OR " +
-			"(i.priority = ? AND i.created_at = ? AND i.id > ?))"
-		args = append(args, cur.P, cur.P, cur.C, cur.P, cur.C, cur.ID)
+		where += " AND (i.created_at < ? OR (i.created_at = ? AND i.id > ?))"
+		args = append(args, cur.C, cur.C, cur.ID)
 	}
 	// The root LIMIT happens in SQL, before any enrichment: only this page's
 	// trees are loaded below. One extra row detects the last page.
 	args = append(args, limit+1)
 	roots, err := s.scanItems(ctx, `SELECT `+itemCols+` WHERE `+where+
-		` ORDER BY i.priority ASC, i.created_at DESC, i.id ASC LIMIT ?`, args...)
+		` ORDER BY i.created_at DESC, i.id ASC LIMIT ?`, args...)
 	if err != nil {
 		return BoardPage{}, err
 	}
@@ -222,14 +221,9 @@ func assembleTree(all []Item) []Item {
 			children[it.ParentID] = append(children[it.ParentID], it)
 		}
 	}
-	sort.Slice(tops, func(i, j int) bool {
-		if tops[i].Priority != tops[j].Priority {
-			return tops[i].Priority < tops[j].Priority
-		}
-		if !tops[i].CreatedAt.Equal(tops[j].CreatedAt) {
-			return tops[i].CreatedAt.After(tops[j].CreatedAt)
-		}
-		return tops[i].ID < tops[j].ID // migrated rows share timestamps
+	// Strictly newest first; priority never reorders top-level items.
+	slices.SortFunc(tops, func(a, b Item) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(a.ID, b.ID)) // migrated rows share timestamps
 	})
 	out := []Item{}
 	var walk func(it Item)

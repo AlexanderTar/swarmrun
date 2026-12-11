@@ -179,7 +179,7 @@ describe("Dependencies view (§16.8)", () => {
     expect(empty.parentElement!.querySelectorAll("p")).toHaveLength(1);
     a.unmount();
     renderWithDaemon(<Host selected="" onSelect={onSelect} />, { events: false });
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("EPIC-12"));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("EPIC-20"));
   });
 
   it("below 1100 it opens on the graph of the first root instead of selecting it", async () => {
@@ -191,9 +191,9 @@ describe("Dependencies view (§16.8)", () => {
     })) as unknown as typeof window.matchMedia);
     const onSelect = vi.fn();
     renderWithDaemon(<Host selected="" onSelect={onSelect} />, { events: false });
-    // No root has an edge in the seed, so the empty state names the anchor (EPIC-12, the first root).
+    // No root has an edge in the seed, so the empty state names the anchor (EPIC-20, the first and newest root).
     const empty = await screen.findByText("No dependencies for this item.");
-    expect(empty.parentElement).toHaveTextContent("EPIC-12 Authentication");
+    expect(empty.parentElement).toHaveTextContent("EPIC-20 Billing");
     expect(onSelect).not.toHaveBeenCalled();
   });
 
@@ -204,7 +204,7 @@ describe("Dependencies view (§16.8)", () => {
       addEventListener() {},
       removeEventListener() {},
     })) as unknown as typeof window.matchMedia);
-    // EPIC-12 is the first root but has no edge; BUG-8 waits for BUG-7, so BUG-8 is the first root with one.
+    // EPIC-20 is the first root but has no edge; BUG-8 waits for BUG-7, so BUG-8 is the first root with one.
     const db = seed();
     db.deps = [{ item: "BUG-8", blocked_by: "BUG-7" }];
     const onSelect = vi.fn();
@@ -246,7 +246,7 @@ describe("Dependencies view (§16.8)", () => {
     const { user } = renderWithDaemon(<Closable onSelect={onSelect} />, { events: false });
     await screen.findByText("No dependencies for this item.");
     expect(onSelect).toHaveBeenCalledTimes(1);
-    expect(onSelect).toHaveBeenCalledWith("EPIC-12");
+    expect(onSelect).toHaveBeenCalledWith("EPIC-20");
     await user.click(screen.getByRole("button", { name: "Close details" }));
     await new Promise((r) => setTimeout(r, 50));
     expect(onSelect).toHaveBeenCalledTimes(1);

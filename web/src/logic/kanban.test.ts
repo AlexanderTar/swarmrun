@@ -23,9 +23,10 @@ import {
 import { buildIndex, makeItem } from "./tree";
 
 const none: Filter = { q: "", type: "", status: "" };
-const epic = makeItem({ key: "EPIC-12", title: "Authentication", priority: 1 });
-const bug = makeItem({ key: "BUG-7", title: "Login crash", priority: 2 });
-const done = makeItem({ key: "EPIC-30", title: "Legacy", priority: 3 });
+// Lanes follow the hierarchy: newest top-level item first.
+const epic = makeItem({ key: "EPIC-12", title: "Authentication", priority: 1, created_at: 3 });
+const bug = makeItem({ key: "BUG-7", title: "Login crash", priority: 2, created_at: 2 });
+const done = makeItem({ key: "EPIC-30", title: "Legacy", priority: 3, created_at: 1 });
 const story = makeItem({
   key: "STORY-40",
   title: "Login",

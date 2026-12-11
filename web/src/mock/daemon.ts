@@ -630,11 +630,10 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     "done",
     "cancelled",
   ];
-  const encCursor = (it: Item) =>
-    btoa(JSON.stringify({ p: it.priority, c: it.created_at, id: it.id }));
-  const decCursor = (cur: string): { p: number; c: number; id: string } | null => {
+  const encCursor = (it: Item) => btoa(JSON.stringify({ c: it.created_at, id: it.id }));
+  const decCursor = (cur: string): { c: number; id: string } | null => {
     try {
-      const c = JSON.parse(atob(cur)) as { p: number; c: number; id: string };
+      const c = JSON.parse(atob(cur)) as { c: number; id: string };
       return typeof c.id === "string" && c.id !== "" ? c : null;
     } catch {
       return null;
@@ -672,12 +671,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     if (cursor !== "") {
       const c = decCursor(cursor);
       if (!c) return fail(400, "bad_request", "cursor is invalid.");
-      page = page.filter(
-        (r) =>
-          r.priority > c.p ||
-          (r.priority === c.p && r.created_at < c.c) ||
-          (r.priority === c.p && r.created_at === c.c && r.id > c.id),
-      );
+      page = page.filter((r) => r.created_at < c.c || (r.created_at === c.c && r.id > c.id));
     }
     const slice = page.slice(0, limit);
     const last = slice[limit - 1];

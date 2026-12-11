@@ -43,7 +43,8 @@ func TestTreeListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, context := listKeys(all)
-	want := []string{"EPIC-2", "BUG-1", "TASK-3", "EPIC-1", "STORY-1", "TASK-1", "TASK-2"}
+	// Newest root first; EPIC-2's priority 0 does not lift it above the newer BUG-1.
+	want := []string{"BUG-1", "TASK-3", "EPIC-2", "EPIC-1", "STORY-1", "TASK-1", "TASK-2"}
 	if !slices.Equal(keys, want) || n != 7 || len(context) != 0 {
 		t.Fatalf("tree = %v (%d) context %v", keys, n, context)
 	}
