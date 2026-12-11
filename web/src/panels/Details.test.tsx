@@ -6,7 +6,6 @@ import { useConnection } from "../data/hooks";
 import { createMockDaemon } from "../mock/daemon";
 import { SessionProvider } from "../state/session";
 import { renderWithDaemon } from "../test/render";
-import { comboText, pickOption } from "../test/select";
 import type { DetailsProps } from "../views/props";
 import { Details } from "./Details";
 
@@ -469,7 +468,7 @@ describe("Details panel (§16.9)", () => {
     expect(d.calls.some((c) => c.path.endsWith("/terminal"))).toBe(false);
     expect(document.querySelector("[data-sonner-toast]")).toBeNull();
   });
-  it("shows the breadcrumb, title, status and priority", async () => {
+  it("shows the breadcrumb, title and status, with no priority control", async () => {
     setup("STORY-40");
     expect(await screen.findByText("EPIC-12 › STORY-40")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Login" })).toBeInTheDocument();
@@ -477,7 +476,8 @@ describe("Details panel (§16.9)", () => {
       "aria-haspopup",
       "menu",
     );
-    expect(comboText("Priority")).toBe("P2");
+    expect(screen.queryByRole("combobox", { name: "Priority" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Priority")).not.toBeInTheDocument();
     expect(screen.getByText("Story")).toBeInTheDocument();
     const header = screen.getByText("EPIC-12 › STORY-40").parentElement?.parentElement;
     expect(within(header!).getByRole("button", { name: "In progress" })).toBeInTheDocument();
@@ -531,7 +531,7 @@ describe("Details panel (§16.9)", () => {
     ).toBeInTheDocument();
   });
 
-  it("changes status and priority, and explains refusals", async () => {
+  it("changes status and explains refusals", async () => {
     const { user, daemon } = setup("TASK-103");
     await user.click(await screen.findByRole("button", { name: "Ready" }));
     expect(await screen.findByRole("menuitem", { name: /^Done/ })).toHaveAttribute(
@@ -545,12 +545,6 @@ describe("Details panel (§16.9)", () => {
       }),
     );
     expect(await screen.findByText("Moved TASK-103 to Blocked")).toBeInTheDocument();
-    await pickOption(user, "Priority", "P0");
-    await waitFor(() =>
-      expect(daemon.calls.filter((c) => c.method === "PATCH").at(-1)?.body).toMatchObject({
-        priority: 0,
-      }),
-    );
   });
 
   it("routes Done on an epic to acceptance", async () => {
@@ -616,7 +610,9 @@ describe("Details panel (§16.9)", () => {
           item: { ...(base.item as object), title: "Refetched title" },
         },
       });
-      await pickOption(user, "Priority", "P0");
+      // any saved edit refetches the detail
+      await user.click(screen.getByRole("button", { name: "Authentication" }));
+      await user.type(screen.getByRole("textbox", { name: "Title" }), " v2{Enter}");
       await screen.findByRole("button", { name: "Refetched title" });
       expect(screen.getByRole("tab", { name: chosenTab })).toHaveAttribute("aria-selected", "true");
     },
@@ -900,18 +896,20 @@ describe("Details panel (§16.9)", () => {
     expect(screen.queryByRole("button", { name: "Password reset form" })).not.toBeInTheDocument();
   });
 
-  it("disables the priority select and edit triggers while a patch is in flight", async () => {
+  it("disables the status and edit triggers while a patch is in flight", async () => {
     const d = createMockDaemon();
     const release = d.hold("PATCH /api/items/TASK-103");
     const { user } = setup("TASK-103", {}, d);
     const titleButton = await screen.findByRole("button", { name: "Password reset form" });
     const briefButton = screen.getByRole("button", { name: "Brief" });
-    await pickOption(user, "Priority", "P0");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Priority" })).toBeDisabled());
+    const statusButton = screen.getByRole("button", { name: "Ready" });
+    await user.click(statusButton);
+    await user.click(screen.getByRole("menuitem", { name: /^Blocked/ }));
+    await waitFor(() => expect(statusButton).toBeDisabled());
     expect(titleButton).toBeDisabled();
     expect(briefButton).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Priority" })).toBeEnabled());
+    await waitFor(() => expect(briefButton).toBeEnabled());
   });
 
   it("disables an open title editor while its save is in flight", async () => {

@@ -241,7 +241,6 @@ export const C = {
   acknowledge: "Acknowledge",
   retry: "Retry",
   agents: "Agents",
-  priority: "Priority",
   advisor: "Advisor",
   noAdvisor: "No advisor",
   notSupported: "Not supported",

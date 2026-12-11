@@ -23,7 +23,6 @@ export const ITEM_STATUSES: readonly ItemStatus[] = [
   "done",
   "cancelled",
 ];
-export type Priority = 0 | 1 | 2 | 3;
 export type TddExempt = "docs" | "config" | "mechanical-rename" | "spike-research";
 
 export interface Progress {
@@ -94,7 +93,6 @@ export interface Item {
   acceptance: string[];
   status: ItemStatus;
   status_before_block: ItemStatus | null;
-  priority: Priority;
   role_hint: string | null;
   tdd_exempt: TddExempt | null;
   waivers?: Waiver[] | null;
@@ -262,7 +260,6 @@ export interface PatchItemBody {
   title?: string;
   brief?: string;
   acceptance?: string[];
-  priority?: Priority;
   status?: ItemStatus;
   revision: number;
 }

@@ -38,7 +38,7 @@ export function compareKeys(a: string, b: string): number {
   return ap.localeCompare(bp) || an - bn;
 }
 
-// Top-level rows are strictly newest first; priority never reorders them.
+// Top-level rows are strictly newest first.
 // The id tiebreak keeps equal-age rows in one order across re-renders.
 export const compareTopLevel = (a: Item, b: Item) =>
   b.created_at - a.created_at || a.id.localeCompare(b.id);
@@ -165,7 +165,6 @@ export function makeItem(p: Partial<Item> & { key: string }): Item {
     acceptance: [],
     status: "ready",
     status_before_block: null,
-    priority: 2,
     role_hint: null,
     tdd_exempt: null,
     repos: [],

@@ -17,9 +17,9 @@ import {
 
 const none: Filter = { q: "", type: "", status: "" };
 const items = [
-  makeItem({ key: "BUG-7", title: "Login crash", priority: 1, created_at: 5 }),
-  makeItem({ key: "EPIC-12", title: "Authentication", priority: 1, created_at: 9 }),
-  makeItem({ key: "SPIKE-3", title: "Offline mode", priority: 2, created_at: 99 }),
+  makeItem({ key: "BUG-7", title: "Login crash", created_at: 5 }),
+  makeItem({ key: "EPIC-12", title: "Authentication", created_at: 9 }),
+  makeItem({ key: "SPIKE-3", title: "Offline mode", created_at: 99 }),
   makeItem({
     key: "STORY-41",
     title: "Password reset",
@@ -75,7 +75,7 @@ describe("tree logic (§16.5, §16.6)", () => {
       "TASK-101",
     ]);
     const idx = buildIndex(items);
-    // SPIKE-3 is the newest and the only low-priority root: priority never lifts an older root.
+    // SPIKE-3 is the newest root.
     expect(idx.roots.map((i) => i.key)).toEqual(["SPIKE-3", "EPIC-12", "BUG-7"]);
     expect(idx.children.get("EPIC-12")?.map((i) => i.key)).toEqual(["STORY-40", "STORY-41"]);
     expect(idx.children.get("STORY-40")?.map((i) => i.key)).toEqual(["TASK-99", "TASK-102"]);
@@ -85,8 +85,8 @@ describe("tree logic (§16.5, §16.6)", () => {
   });
 
   it("breaks a top-level tie on the id so the order is stable", () => {
-    const a = makeItem({ key: "EPIC-2", priority: 1, created_at: 7 });
-    const b = makeItem({ key: "EPIC-1", priority: 1, created_at: 7 });
+    const a = makeItem({ key: "EPIC-2", created_at: 7 });
+    const b = makeItem({ key: "EPIC-1", created_at: 7 });
     expect(compareTopLevel(a, b)).toBeGreaterThan(0);
     expect(buildIndex([a, b]).roots.map((i) => i.key)).toEqual(["EPIC-1", "EPIC-2"]);
     expect(buildIndex([b, a]).roots.map((i) => i.key)).toEqual(["EPIC-1", "EPIC-2"]);
@@ -127,7 +127,7 @@ describe("tree logic (§16.5, §16.6)", () => {
     const fin = [
       makeItem({ key: "EPIC-1", status: "done" }),
       makeItem({ key: "STORY-1", parent_key: "EPIC-1", root_key: "EPIC-1", status: "done" }),
-      makeItem({ key: "EPIC-2", status: "cancelled", priority: 3 }),
+      makeItem({ key: "EPIC-2", status: "cancelled" }),
       makeItem({ key: "STORY-2", parent_key: "EPIC-2", root_key: "EPIC-2", status: "cancelled" }),
     ];
     const keys = (c: string[], o: string[], f = none) =>

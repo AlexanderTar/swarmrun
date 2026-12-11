@@ -182,6 +182,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
   }
 
   function patch(key: string, body: Body): MockResponse {
+    if (body.priority !== undefined) return priorityRemoved();
     const it = item(key);
     if (!it) return notFound(key);
     if (body.revision !== it.revision) return fail(409, "conflict", C.staleRevision);
@@ -193,7 +194,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       it.status_before_block = body.status === "blocked" ? it.status : null;
       it.status = body.status;
     }
-    for (const f of ["title", "brief", "acceptance", "priority"] as const)
+    for (const f of ["title", "brief", "acceptance"] as const)
       if (body[f] !== undefined) (it as Body)[f] = body[f];
     it.revision += 1;
     it.updated_at = NOW;
@@ -202,7 +203,12 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     return ok(it);
   }
 
+  // mirrors items.ErrPriorityRemoved: the daemon refuses the removed field by name
+  const priorityRemoved = () =>
+    fail(400, "bad_request", "Item priority was removed. Leave priority out of the request.");
+
   function createItem(body: Body): MockResponse {
+    if (body.priority !== undefined) return priorityRemoved();
     return once(body.request_id, () => {
       if (body.type === "spike")
         return fail(400, "bad_request", "Spikes start with an intent. Use New orchestrator.");
