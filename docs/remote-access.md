@@ -106,7 +106,7 @@ Permissions are scopes. `read`, `write` and `control` are ticked by default;
 | Scope | Lets the assistant |
 |---|---|
 | `read` | see items, agents, requests, artifacts, notifications, usage and settings |
-| `write` | create items, edit their text and priority, promote, block and unblock them, edit dependencies, mark notifications read, refresh the catalog and usage |
+| `write` | create items, edit their text, promote, block and unblock them, edit dependencies, mark notifications read, refresh the catalog and usage |
 | `control` | start orchestrators and spikes, pause, resume, cancel, retry, hand off and acknowledge agents, turn low-token mode on or off, answer plain questions, confirm repos, cancel or reopen items |
 | `approve` | approve or send back specs, plans and reports, answer finish questions, close spikes, finish an item as done (including `resolved_by`), abandon unmerged work |
 | `admin` | change settings, register repos, read agent terminal panes |
