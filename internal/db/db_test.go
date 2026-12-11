@@ -201,6 +201,11 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0043_drop_item_priority.sql removes items.priority, which a v1 database
+	// still has and 0003's items rebuild copies.
+	if _, err := raw.Exec(`ALTER TABLE items ADD COLUMN priority INTEGER NOT NULL DEFAULT 2`); err != nil {
+		t.Fatal(err)
+	}
 	// 0036_operation_attachments_failed.sql adds this with a plain ALTER TABLE.
 	if _, err := raw.Exec(`ALTER TABLE agent_operations DROP COLUMN attachments_failed`); err != nil {
 		t.Fatal(err)

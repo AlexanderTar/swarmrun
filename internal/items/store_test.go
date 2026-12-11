@@ -100,7 +100,7 @@ func TestCreateDefaultsAndKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Key != "EPIC-1" || e.Status != items.Draft || e.Priority != 2 || e.Revision != 1 ||
+	if e.Key != "EPIC-1" || e.Status != items.Draft || e.Revision != 1 ||
 		e.Title != "Auth" || e.Acceptance == nil || len(e.Acceptance) != 0 || e.Repos == nil || e.TitlePending {
 		t.Fatalf("epic = %+v", e)
 	}
@@ -138,7 +138,6 @@ func TestCreateWithTitlePendingRoundTrips(t *testing.T) {
 
 func TestCreateValidation(t *testing.T) {
 	s := newStore(t)
-	p := func(n int) *int { return &n }
 	cases := []struct {
 		in   items.CreateInput
 		msg  string
@@ -146,7 +145,6 @@ func TestCreateValidation(t *testing.T) {
 	}{
 		{items.CreateInput{Type: items.Epic, Title: "   "}, "Title must be 1–200 characters.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Epic, Title: strings.Repeat("é", 201)}, "Title must be 1–200 characters.", items.CodeBadRequest},
-		{items.CreateInput{Type: items.Epic, Title: "t", Priority: p(4)}, "Priority must be between 0 and 3.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Spike, Title: "t"}, "Spikes start with an intent. Use New orchestrator.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Spike, Title: "t", SpikeIntent: "vibes"}, "Spikes start with an intent. Use New orchestrator.", items.CodeBadRequest},
 		{items.CreateInput{Type: "saga", Title: "t"}, `Unknown item type "saga".`, items.CodeBadRequest},
@@ -164,6 +162,30 @@ func TestCreateValidation(t *testing.T) {
 	}
 	if _, err := s.Create(ctx, items.CreateInput{Type: items.Epic, Title: "t", Brief: strings.Repeat("b", 2000)}, user); err != nil {
 		t.Errorf("2000 runes brief must be accepted: %v", err)
+	}
+}
+
+// Item priority was removed: a caller still sending one is told so, and nothing is written.
+func TestPriorityIsRefused(t *testing.T) {
+	s := newStore(t)
+	removed := func(err error) bool {
+		return code(err) == items.CodeBadRequest && strings.Contains(err.Error(), "priority was removed")
+	}
+	_, err := s.Create(ctx, items.CreateInput{Type: items.Epic, Title: "t", Priority: json.RawMessage(`1`)}, user)
+	if !removed(err) {
+		t.Errorf("create with priority: err = %v, want bad_request naming the removal", err)
+	}
+	if _, n, err := s.List(ctx, items.ListFilter{}); err != nil || n != 0 {
+		t.Errorf("a refused create left %d item(s), %v", n, err)
+	}
+	e := mk(t, s, items.Epic, "", "Old")
+	title := "New"
+	_, err = s.Update(ctx, e.Key, items.Patch{Title: &title, Priority: json.RawMessage(`1`), Revision: e.Revision}, user)
+	if !removed(err) {
+		t.Errorf("update with priority: err = %v, want bad_request naming the removal", err)
+	}
+	if got, err := s.Get(ctx, e.Key); err != nil || got.Title != "Old" || got.Revision != e.Revision {
+		t.Errorf("a refused update changed the item: %+v, %v", got, err)
 	}
 }
 
@@ -412,9 +434,9 @@ func TestRepoHintsMustBeConfirmedForTheRoot(t *testing.T) {
 func TestUpdateUsesRevision(t *testing.T) {
 	s := newStore(t)
 	e := mk(t, s, items.Epic, "", "Old")
-	title, brief, acc, prio := "New", "brief", []string{"works"}, 0
-	got, err := s.Update(ctx, e.Key, items.Patch{Title: &title, Brief: &brief, Acceptance: &acc, Priority: &prio, Revision: 1}, user)
-	if err != nil || got.Title != "New" || got.Brief != "brief" || got.Priority != 0 || got.Revision != 2 || !slices.Equal(got.Acceptance, acc) {
+	title, brief, acc := "New", "brief", []string{"works"}
+	got, err := s.Update(ctx, e.Key, items.Patch{Title: &title, Brief: &brief, Acceptance: &acc, Revision: 1}, user)
+	if err != nil || got.Title != "New" || got.Brief != "brief" || got.Revision != 2 || !slices.Equal(got.Acceptance, acc) {
 		t.Fatalf("update = %+v, %v", got, err)
 	}
 	_, err = s.Update(ctx, e.Key, items.Patch{Title: &title, Revision: 1}, user)

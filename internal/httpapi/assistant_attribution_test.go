@@ -127,7 +127,7 @@ func TestItemDetailCarriesAnActivityListFromTheAttributedEvents(t *testing.T) {
 		t.Fatal(out.Text)
 	}
 	it = itemByKey(t, e, key)
-	if code, body := e.api("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "priority": 3}); code != 200 {
+	if code, body := e.api("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "brief": "Board edit"}); code != 200 {
 		t.Fatalf("board edit = %d %s", code, body)
 	}
 	_, body := e.api("GET", "/api/items/"+key, nil)
@@ -147,10 +147,10 @@ func TestItemDetailCarriesAnActivityListFromTheAttributedEvents(t *testing.T) {
 		}
 	}
 	if assistant != 2 || board != 1 {
-		t.Errorf("activity has %d assistant and %d board rows, want 2 (create, edit) and 1 (priority); body %s", assistant, board, body)
+		t.Errorf("activity has %d assistant and %d board rows, want 2 (create, edit) and 1 (board edit); body %s", assistant, board, body)
 	}
 	if len(detail.Activity) > 0 && detail.Activity[0].Via != "" {
-		t.Errorf("newest row is %+v, want the board's priority edit first", detail.Activity[0])
+		t.Errorf("newest row is %+v, want the board's edit first", detail.Activity[0])
 	}
 }
 
@@ -162,7 +162,7 @@ func TestActivityRowsNameTheUserOnlyForWhatTheUserDid(t *testing.T) {
 	out := callTool(t, e.env, tok, "swarm_item_create", map[string]any{"type": "chore", "title": "Who did it"})
 	key, _ := out.Meta["key"].(string)
 	it := itemByKey(t, e, key)
-	if code, body := e.api("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "priority": 3}); code != 200 {
+	if code, body := e.api("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "brief": "Board edit"}); code != 200 {
 		t.Fatalf("board edit = %d %s", code, body)
 	}
 	_, body := e.api("GET", "/api/items/"+key, nil)
@@ -278,14 +278,14 @@ func TestItemDetailActivityShowsAnAssistantsResolvedByClose(t *testing.T) {
 	t.Errorf("activity lacks the assistant's item.resolved row: %s", detailBody)
 }
 
-// activityActor edits an item's priority with the daemon token (plus any extra headers) and returns
+// activityActor edits an item's brief with the daemon token (plus any extra headers) and returns
 // the actor the newest activity row names.
 func activityActor(t *testing.T, e *runtimeEnv, headers ...string) (actor, name string) {
 	t.Helper()
 	_, body := e.api("POST", "/api/items", map[string]any{"type": "chore", "title": "Who edited"})
 	key := decode[struct{ Key string }](t, body).Key
 	it := itemByKey(t, e, key)
-	if code, out := e.call("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "priority": 3}, daemonToken, headers...); code != 200 {
+	if code, out := e.call("PATCH", "/api/items/"+key, map[string]any{"revision": it.Revision, "brief": "Edited"}, daemonToken, headers...); code != 200 {
 		t.Fatalf("edit = %d %s", code, out)
 	}
 	_, body = e.api("GET", "/api/items/"+key, nil)

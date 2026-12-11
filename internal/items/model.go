@@ -128,7 +128,6 @@ type Item struct {
 	Acceptance        []string `json:"acceptance"`
 	Status            Status   `json:"status"`
 	StatusBeforeBlock Status   `json:"status_before_block,omitempty"`
-	Priority          int      `json:"priority"`
 	RoleHint          string   `json:"role_hint,omitempty"`
 	TddExempt         string   `json:"tdd_exempt,omitempty"`
 	// Proof and ProofReason are the task-level proof of a task without units.
@@ -182,6 +181,10 @@ const (
 )
 
 const StaleRevision = "This item changed elsewhere. Showing its latest status."
+
+// ErrPriorityRemoved refuses a request that still sends an item priority: items
+// have none (migration 0043), and ignoring it would look like it was applied.
+var ErrPriorityRemoved = &Error{Code: CodeBadRequest, Message: "Item priority was removed. Leave priority out of the request."}
 
 // Error carries an API error code (§7) and user-facing copy (§17.3).
 type Error struct {

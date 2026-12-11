@@ -12,7 +12,6 @@
     "acceptance": [],
     "status": "draft",
     "status_before_block": null,
-    "priority": 2,
     "role_hint": null,
     "tdd_exempt": null,
     "repos": [],

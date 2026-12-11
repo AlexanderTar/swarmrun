@@ -20,15 +20,12 @@ func listKeys(its []items.Item) (keys []string, context []string) {
 
 func listFixture(t *testing.T) *items.Store {
 	s := newStore(t)
-	e1 := mk(t, s, items.Epic, "", "Authentication")      // EPIC-1, priority 2
-	s1 := mk(t, s, items.Story, e1.Key, "Login")          // STORY-1
-	mk(t, s, items.Task, s1.Key, "Build login form")      // TASK-1
-	t2 := mk(t, s, items.Task, s1.Key, "Persist session") // TASK-2
-	p0 := 0
-	if _, err := s.Create(ctx, items.CreateInput{Type: items.Epic, Title: "Urgent payments", Priority: &p0}, user); err != nil { // EPIC-2
-		t.Fatal(err)
-	}
-	b := mk(t, s, items.Bug, "", "Login crash")            // BUG-1 (priority 2, newer than EPIC-1)
+	e1 := mk(t, s, items.Epic, "", "Authentication")       // EPIC-1
+	s1 := mk(t, s, items.Story, e1.Key, "Login")           // STORY-1
+	mk(t, s, items.Task, s1.Key, "Build login form")       // TASK-1
+	t2 := mk(t, s, items.Task, s1.Key, "Persist session")  // TASK-2
+	mk(t, s, items.Epic, "", "Urgent payments")            // EPIC-2
+	b := mk(t, s, items.Bug, "", "Login crash")            // BUG-1 (newer than EPIC-1)
 	mk(t, s, items.Task, b.Key, "Fix null session")        // TASK-3
 	old := mk(t, s, items.Epic, "", "Archived login work") // EPIC-3
 	exec(t, s.DB, `UPDATE items SET archived_at = 1 WHERE id = ?`, old.ID)
@@ -43,7 +40,7 @@ func TestTreeListing(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys, context := listKeys(all)
-	// Newest root first; EPIC-2's priority 0 does not lift it above the newer BUG-1.
+	// Newest root first.
 	want := []string{"BUG-1", "TASK-3", "EPIC-2", "EPIC-1", "STORY-1", "TASK-1", "TASK-2"}
 	if !slices.Equal(keys, want) || n != 7 || len(context) != 0 {
 		t.Fatalf("tree = %v (%d) context %v", keys, n, context)

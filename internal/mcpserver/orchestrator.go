@@ -254,7 +254,7 @@ func itemsTool(s *Server) ToolDef {
 					func(tx *sql.Tx) (err error) {
 						out, err = s.RT.Items.CreateTx(ctx, tx, items.CreateInput{
 							Type: items.Type(in.Type), ParentKey: in.Parent, Title: in.Title, Brief: in.Brief,
-							Acceptance: in.Acceptance, Priority: in.Priority, RoleHint: in.RoleHint,
+							Acceptance: in.Acceptance, RoleHint: in.RoleHint,
 							TddExempt: in.TddExempt, Workflow: in.Workflow, Steps: in.Steps, Units: in.Units,
 							Solo: in.Solo, Verify: in.Verify, Proof: deref(in.Proof), ProofReason: deref(in.ProofReason), Repos: in.Repos, Status: items.Status(in.Status),
 							SpikeIntent: in.Intent,
@@ -336,9 +336,6 @@ func itemsTool(s *Server) ToolDef {
 				}
 				if in.Acceptance != nil {
 					p.Acceptance = &in.Acceptance
-				}
-				if in.Priority != nil {
-					p.Priority = in.Priority
 				}
 				if in.TddExempt != "" {
 					p.TddExempt = &in.TddExempt

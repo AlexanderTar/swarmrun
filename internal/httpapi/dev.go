@@ -31,7 +31,7 @@ func (s *Server) devRoutes() []route {
 // a single pass can resolve parent_id/root_id as it goes.
 type seedItem struct {
 	key, typ, parent, title, status, statusBeforeBlock, spikeIntent string
-	priority, revision                                              int
+	revision                                                        int
 }
 
 // seedItems is contracts §6's list, ported from P3's own web/src/mock/
@@ -67,22 +67,22 @@ type seedItem struct {
 // reading it.
 func seedItems() []seedItem {
 	return []seedItem{
-		{key: "EPIC-12", typ: "epic", title: "Authentication", status: "in_progress", priority: 1, revision: 7},
-		{key: "STORY-40", typ: "story", parent: "EPIC-12", title: "Login", status: "in_progress", priority: 2, revision: 1},
-		{key: "TASK-101", typ: "task", parent: "STORY-40", title: "Build login form", status: "in_progress", priority: 2, revision: 1},
-		{key: "TASK-102", typ: "task", parent: "STORY-40", title: "Persist session", status: "blocked", statusBeforeBlock: "in_progress", priority: 2, revision: 1},
-		{key: "TASK-104", typ: "task", parent: "STORY-40", title: "Validate inputs", status: "in_review", priority: 2, revision: 1},
-		{key: "STORY-41", typ: "story", parent: "EPIC-12", title: "Password reset", status: "ready", priority: 2, revision: 1},
-		{key: "TASK-103", typ: "task", parent: "STORY-41", title: "Password reset form", status: "ready", priority: 2, revision: 1},
-		{key: "BUG-7", typ: "bug", title: "Login crash", status: "blocked", statusBeforeBlock: "in_progress", priority: 2, revision: 1},
-		{key: "TASK-98", typ: "task", parent: "BUG-7", title: "Fix token refresh race", status: "done", priority: 2, revision: 1},
-		{key: "TASK-110", typ: "task", parent: "BUG-7", title: "Add crash regression test", status: "ready", priority: 2, revision: 1},
-		{key: "BUG-8", typ: "bug", title: "Upload retry", status: "in_review", priority: 2, revision: 4},
-		{key: "SPIKE-3", typ: "spike", title: "Offline mode", status: "awaiting_approval", spikeIntent: "feature", priority: 2, revision: 1},
-		{key: "SPIKE-4", typ: "spike", title: "Retry banner copy", status: "in_progress", spikeIntent: "feature", priority: 2, revision: 1},
-		{key: "SPIKE-5", typ: "spike", title: "Crash on resume", status: "awaiting_approval", spikeIntent: "debug", priority: 2, revision: 1},
-		{key: "EPIC-20", typ: "epic", title: "Billing", status: "draft", priority: 2, revision: 1},
-		{key: "EPIC-30", typ: "epic", title: "Legacy cleanup", status: "done", priority: 3, revision: 1},
+		{key: "EPIC-12", typ: "epic", title: "Authentication", status: "in_progress", revision: 7},
+		{key: "STORY-40", typ: "story", parent: "EPIC-12", title: "Login", status: "in_progress", revision: 1},
+		{key: "TASK-101", typ: "task", parent: "STORY-40", title: "Build login form", status: "in_progress", revision: 1},
+		{key: "TASK-102", typ: "task", parent: "STORY-40", title: "Persist session", status: "blocked", statusBeforeBlock: "in_progress", revision: 1},
+		{key: "TASK-104", typ: "task", parent: "STORY-40", title: "Validate inputs", status: "in_review", revision: 1},
+		{key: "STORY-41", typ: "story", parent: "EPIC-12", title: "Password reset", status: "ready", revision: 1},
+		{key: "TASK-103", typ: "task", parent: "STORY-41", title: "Password reset form", status: "ready", revision: 1},
+		{key: "BUG-7", typ: "bug", title: "Login crash", status: "blocked", statusBeforeBlock: "in_progress", revision: 1},
+		{key: "TASK-98", typ: "task", parent: "BUG-7", title: "Fix token refresh race", status: "done", revision: 1},
+		{key: "TASK-110", typ: "task", parent: "BUG-7", title: "Add crash regression test", status: "ready", revision: 1},
+		{key: "BUG-8", typ: "bug", title: "Upload retry", status: "in_review", revision: 4},
+		{key: "SPIKE-3", typ: "spike", title: "Offline mode", status: "awaiting_approval", spikeIntent: "feature", revision: 1},
+		{key: "SPIKE-4", typ: "spike", title: "Retry banner copy", status: "in_progress", spikeIntent: "feature", revision: 1},
+		{key: "SPIKE-5", typ: "spike", title: "Crash on resume", status: "awaiting_approval", spikeIntent: "debug", revision: 1},
+		{key: "EPIC-20", typ: "epic", title: "Billing", status: "draft", revision: 1},
+		{key: "EPIC-30", typ: "epic", title: "Legacy cleanup", status: "done", revision: 1},
 	}
 }
 
@@ -200,10 +200,10 @@ func (s *Server) seedFixtures(ctx context.Context) (itemsWritten, requestsWritte
 		}
 		rootOf[it.key] = rootID
 		if _, err := tx.ExecContext(ctx, `INSERT INTO items (id, key, type, parent_id, root_id, title,
-			status, status_before_block, priority, spike_intent, revision, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?)`,
+			status, status_before_block, spike_intent, revision, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?)`,
 			id, it.key, it.typ, parentID, rootID, it.title, it.status, it.statusBeforeBlock,
-			it.priority, it.spikeIntent, it.revision, now, now); err != nil {
+			it.spikeIntent, it.revision, now, now); err != nil {
 			return 0, 0, err
 		}
 		itemsWritten++

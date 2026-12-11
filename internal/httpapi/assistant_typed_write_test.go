@@ -67,12 +67,12 @@ func TestItemUpdateEditsWithinScopeAndChecksTheRevision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := callTool(t, e.env, writer, "swarm_item_update", map[string]any{"key": it.Key, "revision": it.Revision, "title": "After", "brief": "New brief", "priority": 2})
+	out := callTool(t, e.env, writer, "swarm_item_update", map[string]any{"key": it.Key, "revision": it.Revision, "title": "After", "brief": "New brief"})
 	if out.IsError {
 		t.Fatalf("update = %+v", out)
 	}
 	got := itemByKey(t, e, it.Key)
-	if got.Title != "After" || got.Brief != "New brief" || got.Priority != 2 || got.Revision != it.Revision+1 {
+	if got.Title != "After" || got.Brief != "New brief" || got.Revision != it.Revision+1 {
 		t.Errorf("updated item = %+v", got)
 	}
 	// the old revision is stale now

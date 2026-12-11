@@ -209,7 +209,7 @@ func (s *Store) scanItems(ctx context.Context, query string, args ...any) ([]Ite
 }
 
 // assembleTree orders items roots-first like the tree view: top-level items by
-// priority ASC, created_at DESC, id ASC, each followed depth-first by its
+// created_at DESC, id ASC, each followed depth-first by its
 // subtree (children by sort_order, then key number). Orphans are dropped.
 func assembleTree(all []Item) []Item {
 	children := map[string][]Item{}
@@ -221,7 +221,7 @@ func assembleTree(all []Item) []Item {
 			children[it.ParentID] = append(children[it.ParentID], it)
 		}
 	}
-	// Strictly newest first; priority never reorders top-level items.
+	// Strictly newest first.
 	slices.SortFunc(tops, func(a, b Item) int {
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(a.ID, b.ID)) // migrated rows share timestamps
 	})

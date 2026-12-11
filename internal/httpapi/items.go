@@ -249,7 +249,6 @@ type compactRowWire struct {
 	Type         items.Type   `json:"type"`
 	Title        string       `json:"title"`
 	Status       items.Status `json:"status"`
-	Priority     int          `json:"priority"`
 	UpdatedAt    int64        `json:"updated_at"`
 	OpenRequests int          `json:"open_requests"`
 }
@@ -517,7 +516,7 @@ func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, err := s.Items.Update(r.Context(), r.PathValue("key"), items.Patch{Title: body.Title, Brief: body.Brief,
-		Acceptance: body.Acceptance, Priority: body.Priority, Status: body.Status, ResolvedBy: body.ResolvedBy, AbandonUnmerged: body.AbandonUnmerged, Revision: *body.Revision}, items.User(via(r)))
+		Acceptance: body.Acceptance, Status: body.Status, ResolvedBy: body.ResolvedBy, AbandonUnmerged: body.AbandonUnmerged, Revision: *body.Revision}, items.User(via(r)))
 	if err != nil {
 		s.writeErr(w, err)
 		return

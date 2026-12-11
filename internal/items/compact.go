@@ -31,7 +31,6 @@ type CompactRow struct {
 	Type         Type
 	Title        string
 	Status       Status
-	Priority     int
 	UpdatedAt    int64 // ms since the epoch
 	OpenRequests int
 }
@@ -90,7 +89,7 @@ func (s *Store) ListCompact(ctx context.Context, f CompactFilter) (CompactPage, 
 		args = append(args, c.U, c.U, c.ID)
 	}
 	args = append(args, limit+1) // one extra row says whether another page follows
-	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.key, i.type, i.title, i.status, i.priority, i.updated_at,
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.id, i.key, i.type, i.title, i.status, i.updated_at,
 		(SELECT COUNT(*) FROM requests q WHERE q.item_id = i.id AND q.state = 'open')
 		FROM items i JOIN items r ON r.id = i.root_id
 		WHERE `+strings.Join(where, " AND ")+` ORDER BY i.updated_at DESC, i.id ASC LIMIT ?`, args...)
@@ -103,7 +102,7 @@ func (s *Store) ListCompact(ctx context.Context, f CompactFilter) (CompactPage, 
 	for rows.Next() {
 		var r CompactRow
 		var id string
-		if err := rows.Scan(&id, &r.Key, &r.Type, &r.Title, &r.Status, &r.Priority, &r.UpdatedAt, &r.OpenRequests); err != nil {
+		if err := rows.Scan(&id, &r.Key, &r.Type, &r.Title, &r.Status, &r.UpdatedAt, &r.OpenRequests); err != nil {
 			return CompactPage{}, err
 		}
 		if len(page.Rows) == limit {

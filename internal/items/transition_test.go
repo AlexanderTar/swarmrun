@@ -1499,10 +1499,6 @@ func TestCrossRootEditsRefused(t *testing.T) {
 			_, err := s.Update(ctx, task.Key, items.Patch{Status: ptr(items.Cancelled), Revision: task.Revision}, orch)
 			return err
 		},
-		"priority": func() error {
-			_, err := s.Update(ctx, task.Key, items.Patch{Priority: ptr(1), Revision: task.Revision}, orch)
-			return err
-		},
 		"transition": func() error { _, err := s.Transition(ctx, task.Key, items.Ready, orch); return err },
 	}
 	for name, f := range cases {
