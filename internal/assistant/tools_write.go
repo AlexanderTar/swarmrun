@@ -21,7 +21,7 @@ func (d *Dispatcher) addWriteTools(srv *mcp.Server, p Principal) {
 	}, d.itemCreate(p))
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "swarm_item_update",
-		Description: "Edit an item: pass its key and the revision you read, plus any of title, brief, acceptance, status and priority. " +
+		Description: "Edit an item: pass its key and the revision you read, plus any of title, brief, acceptance and status. " +
 			"A stale revision is refused; read the item again. Finishing an item as done needs the approve permission." + rule,
 	}, d.itemUpdate(p))
 	mcp.AddTool(srv, &mcp.Tool{
@@ -109,7 +109,6 @@ type ItemUpdateIn struct {
 	Brief      *string   `json:"brief,omitempty"`
 	Acceptance *[]string `json:"acceptance,omitempty"`
 	Status     *string   `json:"status,omitempty"`
-	Priority   *int      `json:"priority,omitempty"`
 }
 
 func (d *Dispatcher) itemUpdate(p Principal) mcp.ToolHandlerFor[ItemUpdateIn, ItemOut] {
@@ -121,8 +120,7 @@ func (d *Dispatcher) itemUpdate(p Principal) mcp.ToolHandlerFor[ItemUpdateIn, It
 			Brief      *string   `json:"brief,omitempty"`
 			Acceptance *[]string `json:"acceptance,omitempty"`
 			Status     *string   `json:"status,omitempty"`
-			Priority   *int      `json:"priority,omitempty"`
-		}{in.Revision, in.Title, in.Brief, in.Acceptance, in.Status, in.Priority}
+		}{in.Revision, in.Title, in.Brief, in.Acceptance, in.Status}
 		body, err := d.send(ctx, p, http.MethodPatch, "/api/items/"+url.PathEscape(in.Key), patch)
 		if err != nil {
 			return nil, ItemOut{}, err

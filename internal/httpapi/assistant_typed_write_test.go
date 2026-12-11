@@ -117,3 +117,50 @@ func TestItemStartNeedsControlAndStartsAnOrchestrator(t *testing.T) {
 		t.Errorf("start made %d orchestrators, want 1", n)
 	}
 }
+
+// Item priority was removed: neither a typed tool nor swarm_api accepts it, and no row carries it.
+func TestAssistantRefusesAndOmitsPriority(t *testing.T) {
+	e := assistantRuntimeEnv(t)
+	_, writer := grantWith(t, e.env, "read", "write")
+	it, err := e.items.Create(bg, items.CreateInput{Type: items.Chore, Title: "Before"}, items.User("board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := callTool(t, e.env, writer, "swarm_items_list", map[string]any{"q": "Before"})
+	rows, _ := out.Meta["items"].([]any)
+	if len(rows) != 1 {
+		t.Fatalf("list = %+v, want the chore", out)
+	}
+	if row := rows[0].(map[string]any); row["key"] != it.Key {
+		t.Errorf("row = %v", row)
+	} else if v, ok := row["priority"]; ok {
+		t.Errorf("a listed row still carries priority %v", v)
+	}
+	for tool, args := range map[string]map[string]any{
+		"swarm_item_create": {"type": "chore", "title": "Sneaky", "priority": 1},
+		"swarm_item_update": {"key": it.Key, "revision": it.Revision, "title": "After", "priority": nil},
+	} {
+		if out := callTool(t, e.env, writer, tool, args); !out.IsError || !strings.Contains(out.Text, items.ErrPriorityRemoved.Message) {
+			t.Errorf("%s with priority = %+v, want an error naming the removal", tool, out)
+		}
+	}
+	for _, c := range []struct {
+		method, path string
+		body         map[string]any
+	}{
+		{"POST", "/api/items", map[string]any{"type": "chore", "title": "Sneaky", "priority": 1}},
+		{"PATCH", "/api/items/" + it.Key, map[string]any{"revision": it.Revision, "priority": 1}},
+	} {
+		_, status, body := apiCall(t, e.env, writer, c.method, c.path, map[string]any{"body": c.body})
+		if status != 400 || !strings.Contains(body, items.ErrPriorityRemoved.Message) {
+			t.Errorf("swarm_api %s with priority = %d %s, want 400 naming the removal", c.method, status, body)
+		}
+	}
+	if got := itemByKey(t, e, it.Key); got.Title != "Before" || got.Revision != it.Revision {
+		t.Errorf("a refused edit changed the item: %+v", got)
+	}
+	out = callTool(t, e.env, writer, "swarm_items_list", map[string]any{"q": "Sneaky"})
+	if rows, _ := out.Meta["items"].([]any); out.IsError || len(rows) != 0 {
+		t.Errorf("a refused create still wrote an item: %+v", out)
+	}
+}

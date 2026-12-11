@@ -20,7 +20,7 @@ func (d *Dispatcher) addTypedTools(srv *mcp.Server, p Principal) {
 		"an approve call must quote the user's own words in comment."
 	mcp.AddTool(srv, &mcp.Tool{
 		Name: "swarm_items_list",
-		Description: "List Swarm items as compact rows (key, type, title, status, priority, updated_at, open_requests), newest update first. " +
+		Description: "List Swarm items as compact rows (key, type, title, status, updated_at, open_requests), newest update first. " +
 			"By default only open top-level items; status, type, root (a top-level key: its whole tree) and q (key or title text) narrow it. " +
 			"limit defaults to 50 and is capped at 200; pass next_cursor back as cursor for the next page. Use swarm_item_get for one item's detail.",
 	}, d.itemsList(p))
@@ -71,7 +71,6 @@ type ItemRow struct {
 	Type         string `json:"type"`
 	Title        string `json:"title"`
 	Status       string `json:"status"`
-	Priority     int    `json:"priority"`
 	UpdatedAt    int64  `json:"updated_at"`
 	OpenRequests int    `json:"open_requests"`
 }

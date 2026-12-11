@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/AlexanderTar/swarmrun/internal/items"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -33,7 +34,26 @@ func (d *Dispatcher) MCPServer(p Principal) *mcp.Server {
 			"A few routes need more depending on the body, such as PATCH /api/items/{key} and answering a request.",
 	}, d.swarmAPIRoutes(p))
 	d.addTypedTools(srv, p)
+	srv.AddReceivingMiddleware(refusePriority)
 	return srv
+}
+
+// refusePriority answers an item tool call that still sends the removed priority
+// field by name; the tools' schemas would otherwise only report an unexpected property.
+func refusePriority(next mcp.MethodHandler) mcp.MethodHandler {
+	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		if call, ok := req.(*mcp.CallToolRequest); ok &&
+			(call.Params.Name == "swarm_item_create" || call.Params.Name == "swarm_item_update") {
+			var args map[string]json.RawMessage
+			// arguments that aren't an object are left for the schema to refuse
+			if json.Unmarshal(call.Params.Arguments, &args) == nil && args["priority"] != nil {
+				res := &mcp.CallToolResult{}
+				res.SetError(items.ErrPriorityRemoved)
+				return res, nil
+			}
+		}
+		return next(ctx, method, req)
+	}
 }
 
 // APIInput is swarm_api's arguments.

@@ -140,7 +140,7 @@ func TestPatchItemScopeFollowsTheBody(t *testing.T) {
 		need []assistant.Scope // nil means refused
 	}{
 		{"edit title", items.Draft, `{"revision":1,"title":"New"}`, []assistant.Scope{W}},
-		{"edit every text field", items.InProgress, `{"revision":1,"title":"T","brief":"B","acceptance":["a"],"priority":2}`, []assistant.Scope{W}},
+		{"edit every text field", items.InProgress, `{"revision":1,"title":"T","brief":"B","acceptance":["a"]}`, []assistant.Scope{W}},
 		{"draft to ready", items.Draft, `{"revision":1,"status":"ready"}`, []assistant.Scope{W}},
 		{"ready to blocked", items.Ready, `{"revision":1,"status":"blocked"}`, []assistant.Scope{W}},
 		{"in progress to blocked", items.InProgress, `{"revision":1,"status":"blocked"}`, []assistant.Scope{W}},
@@ -160,7 +160,7 @@ func TestPatchItemScopeFollowsTheBody(t *testing.T) {
 		{"abandon unmerged", items.InReview, `{"revision":1,"status":"done","resolved_by":"EPIC-1","abandon_unmerged":true}`, []assistant.Scope{A}},
 		{"abandon without a status", items.Ready, `{"revision":1,"abandon_unmerged":true}`, []assistant.Scope{A}},
 		{"edit and cancel need both", items.Ready, `{"revision":1,"title":"T","status":"cancelled"}`, []assistant.Scope{W, C}},
-		{"edit and done", items.Ready, `{"revision":1,"priority":1,"status":"done"}`, []assistant.Scope{W, A}},
+		{"edit and done", items.Ready, `{"revision":1,"title":"T","status":"done"}`, []assistant.Scope{W, A}},
 		{"same status is no change", items.Ready, `{"revision":1,"status":"ready","title":"T"}`, []assistant.Scope{W}},
 		// starting work is POST /api/items/{key}/orchestrator, never a PATCH
 		{"ready to in progress", items.Ready, `{"revision":1,"status":"in_progress"}`, nil},

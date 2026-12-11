@@ -43,7 +43,6 @@ type listedRow struct {
 	Type         string `json:"type"`
 	Title        string `json:"title"`
 	Status       string `json:"status"`
-	Priority     int    `json:"priority"`
 	UpdatedAt    int64  `json:"updated_at"`
 	OpenRequests int    `json:"open_requests"`
 }

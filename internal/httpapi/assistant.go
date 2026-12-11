@@ -81,6 +81,7 @@ func (s *Server) answerScope(ctx context.Context, id string) assistant.Scope {
 }
 
 // patchableFields are the only keys PATCH /api/items/{key} takes from an assistant.
+// priority was removed; it is let through so the handler refuses it by name.
 var patchableFields = map[string]bool{
 	"revision": true, "title": true, "brief": true, "acceptance": true, "priority": true,
 	"status": true, "resolved_by": true, "abandon_unmerged": true,
@@ -104,7 +105,7 @@ func (s *Server) patchItemScopes(ctx context.Context, key string, body []byte) (
 		}
 	}
 	need := map[assistant.Scope]bool{}
-	for _, k := range []string{"title", "brief", "acceptance", "priority"} {
+	for _, k := range []string{"title", "brief", "acceptance"} {
 		if _, ok := f[k]; ok {
 			need[assistant.Write] = true
 		}

@@ -222,7 +222,7 @@ func TestSwarmAPIRoutesListsOnlyWhatTheGrantMayCall(t *testing.T) {
 
 func TestItemsListAsksForCompactRowsAndClampsLimit(t *testing.T) {
 	b := &board{answers: map[string]answer{
-		"GET /api/items": ok(`{"items":[{"key":"TASK-1","type":"task","title":"T","status":"ready","priority":2,"updated_at":9,"open_requests":1}],"next_cursor":"c2"}`),
+		"GET /api/items": ok(`{"items":[{"key":"TASK-1","type":"task","title":"T","status":"ready","updated_at":9,"open_requests":1}],"next_cursor":"c2"}`),
 	}}
 	c := connect(t, b, nil, Read)
 	out, _, isErr := c.call("swarm_items_list", map[string]any{"status": "draft", "type": "bug", "root": "EPIC-1", "q": "login", "cursor": "c1", "limit": 7})
@@ -258,7 +258,7 @@ func TestItemsListAsksForCompactRowsAndClampsLimit(t *testing.T) {
 func TestItemGetKeepsLiveAgentsAndTheirLatestCheckpointOnly(t *testing.T) {
 	b := &board{answers: map[string]answer{
 		"GET /api/items/TASK-9": ok(`{"item":{"key":"TASK-9","title":"T","secret_field":"x"},
-			"children":[{"key":"TASK-10","type":"task","title":"c","status":"ready","priority":0,"extra":1}],
+			"children":[{"key":"TASK-10","type":"task","title":"c","status":"ready","extra":1}],
 			"agents":[{"name":"a1","state":"working","role":"coder"},{"name":"a2","state":"finished"},{"name":"a3","state":"acknowledged"}],
 			"requests":[{"id":"r1","kind":"question","prompt":"p","state":"open","junk":1}]}`),
 		"GET /api/items/TASK-9/checkpoints": ok(`[{"id":"c3","agent_name":"a1","kind":"progress","summary":"newest"},
@@ -311,7 +311,7 @@ func TestItemGetKeepsLiveAgentsAndTheirLatestCheckpointOnly(t *testing.T) {
 func TestItemGetCapsAHugeItemAndSaysWhatWasLeftOut(t *testing.T) {
 	var kids []string
 	for i := range 600 {
-		kids = append(kids, fmt.Sprintf(`{"key":"TASK-%d","type":"task","title":%q,"status":"ready","priority":0}`, i, strings.Repeat("x", 200)))
+		kids = append(kids, fmt.Sprintf(`{"key":"TASK-%d","type":"task","title":%q,"status":"ready"}`, i, strings.Repeat("x", 200)))
 	}
 	b := &board{answers: map[string]answer{
 		"GET /api/items/EPIC-1": ok(`{"item":{"key":"EPIC-1","title":"E"},"children":[` + strings.Join(kids, ",") + `],"requests":[{"id":"r1","kind":"question","prompt":"keep me","state":"open"}]}`),
@@ -377,7 +377,7 @@ func TestItemCreateRulesAndTwoStepReady(t *testing.T) {
 func TestItemUpdateSendsOnlyTheFieldsTheAssistantSet(t *testing.T) {
 	b := &board{answers: map[string]answer{"PATCH /api/items/TASK-5": ok(`{"key":"TASK-5","type":"task","title":"New","status":"ready","revision":8}`)}}
 	c := connect(t, b, nil, Read, Write)
-	out, _, isErr := c.call("swarm_item_update", map[string]any{"key": "TASK-5", "revision": 7, "title": "New", "brief": "", "priority": 0})
+	out, _, isErr := c.call("swarm_item_update", map[string]any{"key": "TASK-5", "revision": 7, "title": "New", "brief": ""})
 	if isErr || out["title"] != "New" || out["revision"] != float64(8) {
 		t.Fatalf("out=%v err=%v", out, isErr)
 	}
@@ -387,9 +387,6 @@ func TestItemUpdateSendsOnlyTheFieldsTheAssistantSet(t *testing.T) {
 	}
 	if v, has := s.Body["brief"]; !has || v != "" {
 		t.Errorf("an explicit empty brief must be sent so it clears the field: %v", s.Body)
-	}
-	if v, has := s.Body["priority"]; !has || v != float64(0) {
-		t.Errorf("an explicit priority 0 must be sent: %v", s.Body)
 	}
 	for _, unset := range []string{"status", "acceptance"} {
 		if _, has := s.Body[unset]; has {

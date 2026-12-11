@@ -72,9 +72,9 @@ func (d *Dispatcher) itemGet(p Principal) mcp.ToolHandlerFor[ItemGetIn, ItemGetO
 			return nil, ItemGetOut{}, errors.New("The board's item answer could not be read.")
 		}
 		out := ItemGetOut{
-			Item: pick(detail.Item, "key", "type", "title", "brief", "acceptance", "status", "priority", "revision",
+			Item: pick(detail.Item, "key", "type", "title", "brief", "acceptance", "status", "revision",
 				"parent_key", "root_key", "spike_intent", "resolved_by", "created_at", "updated_at"),
-			Children: pickAll(detail.Children, "key", "type", "title", "status", "priority"),
+			Children: pickAll(detail.Children, "key", "type", "title", "status"),
 			Requests: pickAll(detail.Requests, "id", "kind", "agent_name", "prompt", "state", "artifact_id", "section_id", "created_at"),
 		}
 		for _, a := range detail.Agents {

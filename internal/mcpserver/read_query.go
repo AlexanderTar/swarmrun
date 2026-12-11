@@ -105,7 +105,7 @@ var readFieldAllowlist = map[string]map[string]bool{
 		"id": true, "key": true, "type": true, "parent_id": true, "parent_key": true,
 		"root_id": true, "root_key": true, "title": true, "brief": true,
 		"acceptance": true, "status": true, "status_before_block": true,
-		"priority": true, "role_hint": true, "tdd_exempt": true, "workflow": true,
+		"role_hint": true, "tdd_exempt": true, "workflow": true,
 		"steps": true, "units": true, "solo": true, "proof": true, "proof_reason": true, "verify": true, "repos": true,
 		"repos_version": true, "suggested_repos": true, "spike_intent": true,
 		"origin_spike_id": true, "legacy_key": true, "sort_order": true,
