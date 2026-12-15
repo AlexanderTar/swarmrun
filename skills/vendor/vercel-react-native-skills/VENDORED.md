@@ -1,9 +1,9 @@
 # Vendored: vercel-react-native-skills
-- Source: https://github.com/vercel-labs/agent-skills@063bee94c3f4df8453406c830b0a7df0f2860278, path skills/react-native-skills
-- Pin: git https://github.com/vercel-labs/agent-skills@063bee94c3f4df8453406c830b0a7df0f2860278 skills/react-native-skills
+- Source: https://github.com/vercel-labs/agent-skills@18e8440f8e9eebe072fe1617bf19af957e942a97, path skills/react-native-skills
+- Pin: git https://github.com/vercel-labs/agent-skills@18e8440f8e9eebe072fe1617bf19af957e942a97 skills/react-native-skills
 - Patches: vendor-patches/vercel-react-native-skills/0001-add-license.patch
 - License: MIT (see LICENSE). Copyright: Vercel, Inc. (per the agent-skills repo README; that repo has no LICENSE file of its own).
-- Vendored on: 2026-09-24
+- Vendored on: 2026-12-15
 - Changes:
   - Added this `LICENSE` file (MIT, crediting Vercel) since the source repo
     ships no LICENSE file of its own.
