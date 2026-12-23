@@ -42,7 +42,7 @@ func TestLinkSwarmSharedLinksAllowlistedDirs(t *testing.T) {
 	if fi, err := os.Lstat(base); err != nil || fi.Mode()&os.ModeSymlink != 0 {
 		t.Fatalf(".swarm base = %v, %v; want a real directory", fi, err)
 	}
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		dst := filepath.Join(base, sub)
 		got, err := filepath.EvalSymlinks(dst)
 		if err != nil {
@@ -85,7 +85,7 @@ func TestLinkSwarmSharedIsIdempotent(t *testing.T) {
 			t.Fatalf("call %d: %v", i, err)
 		}
 	}
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		got, err := filepath.EvalSymlinks(filepath.Join(isolatedHome, ".swarm", sub))
 		want, werr := filepath.EvalSymlinks(filepath.Join(swarmHome, sub))
 		if err != nil || werr != nil || got != want {

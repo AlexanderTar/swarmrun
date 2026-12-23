@@ -742,7 +742,7 @@ func TestMuseSetupEnvExcludesSwarmHomeByPath(t *testing.T) {
 // TestMuseSetupEnvLinksSharedSwarmDirs: with the swarm home nested under
 // the user home, the isolated HOME's .swarm/<dir> must resolve to the real
 // swarm home's agent-facing dirs (screenshots, specs, plans, research,
-// designs, kb), run/ must stay absent, and a second setupEnv for the same
+// designs, kb, instructions, tools, locks), run/ must stay absent, and a second setupEnv for the same
 // session (Resume) must succeed and keep the links.
 func TestMuseSetupEnvLinksSharedSwarmDirs(t *testing.T) {
 	d := testDeps(t)
@@ -757,7 +757,7 @@ func TestMuseSetupEnvLinksSharedSwarmDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := l.Env["HOME"]
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		got, err := filepath.EvalSymlinks(filepath.Join(home, ".swarm", sub))
 		if err != nil {
 			t.Errorf("%s: EvalSymlinks: %v", sub, err)
@@ -788,7 +788,7 @@ func TestMuseSetupEnvLinksSharedSwarmDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		got, err := filepath.EvalSymlinks(filepath.Join(resume.Env["HOME"], ".swarm", sub))
 		want, werr := filepath.EvalSymlinks(filepath.Join(d.Home, sub))
 		if err != nil || werr != nil || got != want {

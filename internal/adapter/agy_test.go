@@ -942,7 +942,7 @@ func TestAgyAssistantTextSinceLastTurnResetsOnToolResult(t *testing.T) {
 // TestAgySetupEnvLinksSharedSwarmDirs: with the swarm home nested under
 // the user home, the isolated agy HOME's .swarm/<dir> must resolve to the
 // real swarm home's agent-facing dirs (screenshots, specs, plans, research,
-// designs, kb), run/ must stay absent, and Resume (same launchDir) must keep
+// designs, kb, instructions, tools, locks), run/ must stay absent, and Resume (same launchDir) must keep
 // the links.
 func TestAgySetupEnvLinksSharedSwarmDirs(t *testing.T) {
 	d := testDeps(t)
@@ -957,7 +957,7 @@ func TestAgySetupEnvLinksSharedSwarmDirs(t *testing.T) {
 		t.Fatal(err)
 	}
 	agyHome := l.Env["HOME"]
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		got, err := filepath.EvalSymlinks(filepath.Join(agyHome, ".swarm", sub))
 		if err != nil {
 			t.Errorf("%s: EvalSymlinks: %v", sub, err)
@@ -985,7 +985,7 @@ func TestAgySetupEnvLinksSharedSwarmDirs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb"} {
+	for _, sub := range []string{"screenshots", "specs", "plans", "research", "designs", "kb", "instructions", "tools", "locks"} {
 		got, err := filepath.EvalSymlinks(filepath.Join(resume.Env["HOME"], ".swarm", sub))
 		want, werr := filepath.EvalSymlinks(filepath.Join(d.Home, sub))
 		if err != nil || werr != nil || got != want {

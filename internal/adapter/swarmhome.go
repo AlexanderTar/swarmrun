@@ -7,13 +7,15 @@ import (
 )
 
 // swarmSharedDirs is the allowlist of agent-facing subdirs of the swarm home
-// that an isolated HOME links in. Skills tell agents to use ~/.swarm paths
-// (screenshots, specs, plans, research, designs, kb), so without these links
+// that an isolated HOME links in. Skills and the user's instructions tell agents
+// to use ~/.swarm paths (screenshots, specs, plans, research, designs, kb, and
+// the user's own instructions, tools and locks), so without these links
 // a spawned agent's mkdir -p recreates them inside the launch dir instead of
 // reaching the real shared folders. Everything else -- run/ (which holds the
 // launch dir the isolated HOME itself lives under: linking it would cycle),
 // db files, config.json -- is never linked.
-var swarmSharedDirs = []string{"screenshots", "specs", "plans", "research", "designs", "kb"}
+var swarmSharedDirs = []string{"screenshots", "specs", "plans", "research", "designs", "kb",
+	"instructions", "tools", "locks"}
 
 // linkSwarmShared links the agent-facing subdirs of the real swarm home into
 // an isolated HOME. When swarmHome sits directly under userHome, destBase
