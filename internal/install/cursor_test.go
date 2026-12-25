@@ -5,41 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 )
-
-// §11.1 / L16: every variable is ${env:NAME} because cursor passes no environment;
-// SWARM_AGENT_KIND is the literal "cursor".
-func TestCursorMCPMapsEveryVariableWithEnvPlaceholders(t *testing.T) {
-	c := fakeHome(t)
-	entry := install.CursorMCP(c)
-	if entry["type"] != "stdio" || entry["command"] != c.Bin {
-		t.Fatalf("entry = %+v", entry)
-	}
-	args, _ := entry["args"].([]string)
-	if len(args) != 1 || args[0] != "mcp" {
-		t.Errorf("args = %v, want [mcp]", entry["args"])
-	}
-	env, _ := entry["env"].(map[string]string)
-	want := map[string]string{
-		"SWARM_URL":        "${env:SWARM_URL}",
-		"SWARM_SESSION":    "${env:SWARM_SESSION}",
-		"SWARM_TOKEN_FILE": "${env:SWARM_TOKEN_FILE}",
-		"SWARM_AGENT_KIND": "cursor",
-	}
-	if len(env) != len(want) {
-		t.Fatalf("env = %+v, want %+v", env, want)
-	}
-	for k, v := range want {
-		if env[k] != v {
-			t.Errorf("env[%s] = %q, want %q", k, env[k], v)
-		}
-	}
-}
 
 // §11.1: lowerCamelCase events, six of them.
 func TestCursorHooksCarriesTheSixLowerCamelCaseEvents(t *testing.T) {
@@ -99,8 +71,8 @@ func TestWriteCursorKeepsTheUsersOtherServersHooksAndConfigKeys(t *testing.T) {
 	if _, ok := m.MCPServers["vercel"]; !ok {
 		t.Error("the user's vercel server was dropped")
 	}
-	if _, ok := m.MCPServers["swarm"]; !ok {
-		t.Error("swarm was not added")
+	if _, ok := m.MCPServers["swarm"]; ok {
+		t.Error("swarm was added to the real mcp.json; a Cursor launch carries it in its own isolated one")
 	}
 
 	hb, _ := os.ReadFile(hooks)
@@ -209,16 +181,16 @@ func TestRemoveLegacyCursorOnACleanHomeCreatesNothing(t *testing.T) {
 }
 
 // §23.4 item 8's precondition: doctor must notice when attribution is back on.
-func TestCheckCursorFailsWhenAttributionIsOnAndWhenTheMCPEntryIsMissing(t *testing.T) {
+func TestCheckCursorFailsBeforeInstallAndWhenAttributionIsOn(t *testing.T) {
 	c := fakeHome(t)
 	run := (&execx.Fake{Responses: map[string]execx.Result{}}).Runner()
-	if ch := findCheck(t, install.CheckCursor(context.Background(), c, run), "Cursor MCP"); ch.OK {
-		t.Error("Cursor MCP must fail before install")
+	if ch := findCheck(t, install.CheckCursor(context.Background(), c, run), "Cursor hooks"); ch.OK {
+		t.Error("Cursor hooks must fail before install")
 	}
 	if _, err := install.WriteCursor(c); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"Cursor MCP", "Cursor hooks", "Cursor attribution"} {
+	for _, name := range []string{"Cursor hooks", "Cursor attribution"} {
 		if ch := findCheck(t, install.CheckCursor(context.Background(), c, run), name); !ch.OK {
 			t.Errorf("%s = %+v after WriteCursor", name, ch)
 		}
@@ -231,4 +203,77 @@ func TestCheckCursorFailsWhenAttributionIsOnAndWhenTheMCPEntryIsMissing(t *testi
 	if ch := findCheck(t, install.CheckCursor(context.Background(), c, run), "Cursor attribution"); ch.OK {
 		t.Error("Cursor attribution must fail when attributeCommitsToAgent is true (L23)")
 	}
+}
+
+// Cursor launches carry swarm in their own isolated mcp.json, so the real file
+// is the user's alone: install neither adds swarm nor creates the file.
+func TestWriteCursorNeverCreatesOrEditsTheRealMCPFile(t *testing.T) {
+	c := fakeHome(t)
+	if _, err := install.WriteCursor(c); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.Cursor("mcp.json")); !os.IsNotExist(err) {
+		t.Errorf("install created ~/.cursor/mcp.json: %v", err)
+	}
+}
+
+// An earlier install wrote swarm into the real mcp.json; the next one takes
+// exactly that entry out and touches nothing else, not even another server
+// the user named "swarm" differently.
+func TestWriteCursorRemovesOnlyTheSwarmEntryAnEarlierInstallWrote(t *testing.T) {
+	const written = `{"type":"stdio","command":"/old/bin/swarm","args":["mcp"],"env":{
+		"SWARM_URL":"${env:SWARM_URL}","SWARM_SESSION":"${env:SWARM_SESSION}",
+		"SWARM_TOKEN_FILE":"${env:SWARM_TOKEN_FILE}","SWARM_AGENT_KIND":"cursor"}}`
+	servers := func(t *testing.T, c install.Config) map[string]json.RawMessage {
+		t.Helper()
+		var m struct {
+			MCPServers map[string]json.RawMessage `json:"mcpServers"`
+		}
+		body, err := os.ReadFile(c.Cursor("mcp.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(body, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m.MCPServers
+	}
+	seed := func(t *testing.T, c install.Config, body string) {
+		t.Helper()
+		if err := os.MkdirAll(c.Cursor(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(c.Cursor("mcp.json"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("install's own entry goes, other servers stay", func(t *testing.T) {
+		c := fakeHome(t)
+		seed(t, c, `{"mcpServers":{"swarm":`+written+`,"vercel":{"command":"npx"}}}`)
+		changed, err := install.WriteCursor(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(changed, c.Cursor("mcp.json")) {
+			t.Errorf("changed = %v, want mcp.json reported", changed)
+		}
+		got := servers(t, c)
+		if _, ok := got["swarm"]; ok {
+			t.Error("the entry install wrote is still there")
+		}
+		if _, ok := got["vercel"]; !ok {
+			t.Error("the user's vercel server was dropped")
+		}
+	})
+	t.Run("a different swarm server of the user's stays", func(t *testing.T) {
+		c := fakeHome(t)
+		seed(t, c, `{"mcpServers":{"swarm":{"command":"node","args":["my-server.js"]}}}`)
+		if _, err := install.WriteCursor(c); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := servers(t, c)["swarm"]; !ok {
+			t.Error("a server install did not write was removed")
+		}
+	})
 }

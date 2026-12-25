@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/advisor"
+	"github.com/AlexanderTar/swarmrun/internal/assistant"
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
@@ -26,6 +28,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/kb"
 	"github.com/AlexanderTar/swarmrun/internal/mcpserver"
 	"github.com/AlexanderTar/swarmrun/internal/notify"
+	"github.com/AlexanderTar/swarmrun/internal/oauth"
 	"github.com/AlexanderTar/swarmrun/internal/repos"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
@@ -59,13 +62,17 @@ type Deps struct {
 	// Auth is the web login and its cookie sessions; nil means a store over DB.
 	// HasCredentials defaults to Auth.HasCredentials.
 	Auth *webauth.Store
+	// Grants holds the assistant grants and tokens; nil means a store over DB.
+	Grants *oauth.Store
 	// HasCredentials reports whether a web login exists. Until it does, lan and
 	// tunnel callers get the "run swarm auth set" 503. Nil counts as false.
 	HasCredentials func(context.Context) bool
-	WriteTimeout   time.Duration                    // per SSE write; 0 means 10 s
-	PingInterval   time.Duration                    // SSE keep-alive; 0 means 25 s
-	Log            func(format string, args ...any) // nil means log.Printf
-	Web            http.Handler                     // board for non-/api paths; nil means not built yet
+	// Now is the clock for the OAuth rate limits and the default grants store; nil means time.Now.
+	Now          func() time.Time
+	WriteTimeout time.Duration                    // per SSE write; 0 means 10 s
+	PingInterval time.Duration                    // SSE keep-alive; 0 means 25 s
+	Log          func(format string, args ...any) // nil means log.Printf
+	Web          http.Handler                     // board for non-/api paths; nil means not built yet
 
 	// Tunnel switches the relay tunnel for the local-only /api/tunnel routes;
 	// nil means this daemon has none.
@@ -97,6 +104,12 @@ const (
 	authDaemon
 	authLoopback
 	authSession
+	// authOAuth is a public OAuth endpoint: no credential, but lan callers get
+	// 404 and tunnel callers wait for a login to exist (oauthGate).
+	authOAuth
+	// authAssistant is /assistant/mcp: gated like authOAuth, then it checks the
+	// bearer token itself. It reads no cookie, so the cookie CSRF check is skipped.
+	authAssistant
 )
 
 type route struct {
@@ -107,12 +120,19 @@ type route struct {
 
 type Server struct {
 	Deps
-	limiter   *webauth.Limiter
-	mux       *http.ServeMux
-	routes    []route
-	idemMu    sync.Mutex
-	done      chan struct{} // closed by Close: ends the SSE streams
-	closeOnce sync.Once
+	limiter *webauth.Limiter
+	// registerLimiter counts every /oauth/register call per IP, apart from the password limiter, with no global lock.
+	registerLimiter *webauth.Limiter
+	// tokenLimiter counts failed /oauth/token calls per IP, with no global lock.
+	tokenLimiter *webauth.Limiter
+	// bearerLimiter counts failed bearer checks on /assistant/mcp per IP, with no global lock.
+	bearerLimiter *webauth.Limiter
+	mux           *http.ServeMux
+	routes        []route
+	routeIndex    map[string]route // "METHOD pattern" as registered on the mux
+	idemMu        sync.Mutex
+	done          chan struct{} // closed by Close: ends the SSE streams
+	closeOnce     sync.Once
 
 	// termMu guards termWait (the pending Ghostty-fallback cancel channel per
 	// agent name) and termFallback (agents that already needed the fallback
@@ -124,6 +144,9 @@ type Server struct {
 	// mcpHandler is built once in New from Deps.MCP (P2 T34): /mcp resolves the
 	// caller itself (session token or daemon token) and delegates to it.
 	mcpHandler http.Handler
+
+	// assistantMCPHandler serves /assistant/mcp once the token is checked (initAssistantMCP).
+	assistantMCPHandler http.Handler
 }
 
 // Close ends every open SSE stream. They never go idle on their own, so
@@ -150,20 +173,33 @@ func New(d Deps) *Server {
 	if d.Log == nil {
 		d.Log = log.Printf
 	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
 	if d.Auth == nil && d.DB != nil {
 		d.Auth = webauth.New(d.DB, time.Now)
+	}
+	if d.Grants == nil && d.DB != nil {
+		d.Grants = oauth.New(d.DB, d.Now)
 	}
 	if d.HasCredentials == nil && d.Auth != nil {
 		d.HasCredentials = func(ctx context.Context) bool { ok, _ := d.Auth.HasCredentials(ctx); return ok }
 	}
-	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now)}
+	s := &Server{Deps: d, mux: http.NewServeMux(), done: make(chan struct{}), limiter: webauth.NewLimiter(time.Now), registerLimiter: webauth.NewPerIPLimiter(d.Now), tokenLimiter: webauth.NewPerIPLimiter(d.Now), bearerLimiter: webauth.NewPerIPLimiter(d.Now)}
 	if d.MCP != nil {
 		s.mcpHandler = d.MCP.Handler(s.resolveMCPCaller)
 	}
 	s.routes = slices.Concat(s.baseRoutes(), s.itemRoutes(), s.configRoutes(),
-		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.agentIORoutes(), s.devRoutes())
+		s.runtimeRoutes(), s.spawnRoutes(), s.requestRoutes(), s.authRoutes(), s.grantRoutes(), s.oauthRoutes(), s.assistantRoutes(), s.tunnelRoutes(), s.lanRoutes(), s.bugRoutes(), s.mcpOfferRoutes(), s.agentIORoutes(), s.devRoutes())
+	s.routeIndex = make(map[string]route, len(s.routes))
 	for _, rt := range s.routes {
+		s.routeIndex[rt.method+" "+rt.pattern] = rt
 		s.mux.HandleFunc(rt.method+" "+rt.pattern, s.wrap(rt))
+	}
+	s.initAssistantMCP()
+	// every other path under these prefixes is a JSON 404, never the board page
+	for _, prefix := range []string{"/oauth/", "/.well-known/"} {
+		s.mux.HandleFunc(prefix, s.wrap(route{pattern: prefix, auth: authOAuth, h: s.oauthNotFound}))
 	}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if s.setupRequired(w, r, RequestOrigin(r)) {
@@ -204,15 +240,27 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 	localOnly := localOnlyRoute(rt)
 	return func(w http.ResponseWriter, r *http.Request) {
 		origin := RequestOrigin(r)
-		if localOnly && origin != OriginLocal {
-			// indistinguishable from a route that does not exist
+		// a route a caller must not learn exists is indistinguishable from one that does not;
+		// an assistant call is held to the scope table here too, so the handler is safe without the dispatcher
+		if localOnly && origin != OriginLocal || origin == OriginAssistant && !assistantMay(rt) {
 			s.writeErr(w, apiErr(http.StatusNotFound, "not_found", "Unknown API route."))
 			return
 		}
-		if s.setupRequired(w, r, origin) {
+		if origin == OriginAssistant {
+			if p, _ := assistant.PrincipalFrom(r.Context()); !assistantHolds(rt, p) {
+				sc, _ := routeScope(rt)
+				s.writeErr(w, apiErr(http.StatusForbidden, "forbidden", (&assistant.ScopeError{Scope: sc}).Error()))
+				return
+			}
+		}
+		if rt.auth == authOAuth || rt.auth == authAssistant {
+			if s.oauthGate(w, r, origin) {
+				return
+			}
+		} else if s.setupRequired(w, r, origin) {
 			return
 		}
-		if _, err := r.Cookie(sessionCookie); err == nil && origin != OriginLocal &&
+		if _, err := r.Cookie(sessionCookie); err == nil && origin != OriginLocal && rt.auth != authAssistant &&
 			r.Method != http.MethodGet && r.Method != http.MethodHead && !sameOrigin(r) {
 			s.writeErr(w, errCrossOrigin) // a cookie write needs a matching Origin (CSRF)
 			return
@@ -222,6 +270,9 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 			if !s.daemonAuthorized(r, origin) {
 				s.writeErr(w, errUnauthorized)
 				return
+			}
+			if origin != OriginAssistant {
+				r = r.WithContext(s.withCaller(r, origin))
 			}
 		case authSession:
 			if _, ok := s.sessionAuth(r); !ok {
@@ -233,10 +284,34 @@ func (s *Server) wrap(rt route) http.HandlerFunc {
 	}
 }
 
+// sessionHeader is the session a swarm CLI call says it runs in (SWARM_SESSION inside an agent).
+const sessionHeader = "X-Swarm-Session"
+
+// withCaller records who is behind an authenticated daemon call: the user for the board, the menubar
+// and a person's terminal, or the agent whose session a local CLI call names. The claim only picks
+// the name shown in the activity; it never changes what the call may do, since the daemon token
+// already allowed it. A session nobody holds names no one rather than passing for the user.
+func (s *Server) withCaller(r *http.Request, origin Origin) context.Context {
+	ctx := r.Context()
+	if ses := r.Header.Get(sessionHeader); ses != "" && origin == OriginLocal {
+		var name string
+		if err := s.DB.QueryRowContext(ctx, `SELECT a.name FROM sessions ses JOIN agents a ON a.id = ses.agent_id WHERE ses.id = ?`, ses).Scan(&name); err != nil {
+			return ctx
+		}
+		return attribution.WithActor(ctx, attribution.Actor{Kind: attribution.ActorAgent, Name: name})
+	}
+	return attribution.WithActor(ctx, attribution.Actor{Kind: attribution.ActorUser})
+}
+
 // daemonAuthorized is the check behind authDaemon routes. The daemon token never
 // leaves this Mac, so it is honoured only from local; lan and tunnel callers
 // present the login cookie instead.
 func (s *Server) daemonAuthorized(r *http.Request, origin Origin) bool {
+	if origin == OriginAssistant {
+		// only assistant.Dispatcher builds such a request, after it checked the
+		// grant's scopes; no credential is involved, so none can be confused
+		return true
+	}
 	if origin != OriginLocal {
 		_, ok := s.cookieSession(r)
 		return ok
@@ -358,13 +433,28 @@ func readJSONLimit(r *http.Request, v any, limit int64) error {
 	return nil
 }
 
-// via is the UI surface making a change (X-Swarm-Via), defaulting to board.
-func via(r *http.Request) string {
-	switch v := r.Header.Get("X-Swarm-Via"); v {
+// via is the UI surface making a change (X-Swarm-Via), defaulting to board. Request bodies
+// carry their own via, which handlers pass through viaOf too (W7).
+func via(r *http.Request) string { return viaOf(r.Context(), r.Header.Get("X-Swarm-Via")) }
+
+// viaOf clamps a caller's claimed surface. assistant is not a surface a client
+// may claim: it is the answer exactly when the request carries an assistant
+// principal, whatever the caller wrote, and board for everyone else.
+func viaOf(ctx context.Context, claimed string) string {
+	if _, ok := assistant.PrincipalFrom(ctx); ok {
+		return assistant.ViaAssistant
+	}
+	switch claimed {
 	case "menubar", "cli", "board":
-		return v
+		return claimed
 	}
 	return "board"
+}
+
+// assistantMay is whether an in-process assistant call may run rt at all.
+func assistantMay(rt route) bool {
+	sc, ok := routeScope(rt)
+	return ok && sc != assistant.Never
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {

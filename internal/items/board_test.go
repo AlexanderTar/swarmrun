@@ -19,18 +19,12 @@ func boardRoots(p items.BoardPage) []string {
 	return out
 }
 
-// seedBoardRoots creates n top-level epics with cycling priorities 0..2 and a
-// story+task under every 5th root, so pages carry descendants too.
+// seedBoardRoots creates n top-level epics and a story+task under every 5th
+// root, so pages carry descendants too.
 func seedBoardRoots(t *testing.T, s *items.Store, n int) {
 	t.Helper()
 	for i := range n {
-		prio := i % 3
-		e, err := s.Create(ctx, items.CreateInput{
-			Type: items.Epic, Title: fmt.Sprintf("Root %02d", i), Priority: &prio,
-		}, user)
-		if err != nil {
-			t.Fatal(err)
-		}
+		e := mk(t, s, items.Epic, "", fmt.Sprintf("Root %02d", i))
 		if i%5 == 0 {
 			st := mk(t, s, items.Story, e.Key, fmt.Sprintf("Story %02d", i))
 			mk(t, s, items.Task, st.Key, fmt.Sprintf("Task %02d", i))
@@ -76,7 +70,7 @@ func TestBoardPagesRootsInOrder(t *testing.T) {
 		t.Fatalf("matches = %d, want 49", p1.Matches)
 	}
 	// Page 1 holds exactly the first 30 roots of the tree order
-	// (priority ASC, created_at DESC, id ASC) and only their trees.
+	// (created_at DESC, id ASC) and only their trees.
 	want := treeRootKeys(t, s)
 	if got := boardRoots(p1); !slices.Equal(got, want[:30]) {
 		t.Fatalf("page 1 roots = %v, want %v", got, want[:30])
@@ -241,8 +235,7 @@ func TestBoardFilteredTotalsSpanPages(t *testing.T) {
 }
 
 // A root inserted between page requests that sorts BEFORE the cursor (the
-// usual case: a new root is the newest in its priority group, so it sorts
-// first) is missed by forward paging, but every pre-existing tree is still
+// usual case: a new root is the newest, so it sorts first) is missed by forward paging, but every pre-existing tree is still
 // visited exactly once: page 2 holds exactly the tail of the pre-insert
 // order. OFFSET 30 would repeat page 1's last root here, so this test pins
 // the keyset property. Roots are counted once per page, not per item.
@@ -258,14 +251,8 @@ func TestBoardInsertBetweenPages(t *testing.T) {
 	if got := boardRoots(p1); !slices.Equal(got, want[:30]) {
 		t.Fatalf("page 1 roots = %v, want %v", got, want[:30])
 	}
-	// Priority 0, created after every seed: sorts before the cursor.
-	zero := 0
-	late, err := s.Create(ctx, items.CreateInput{
-		Type: items.Epic, Title: "Late root", Priority: &zero,
-	}, user)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Created after every seed: the newest root, so it sorts before the cursor.
+	late := mk(t, s, items.Epic, "", "Late root")
 
 	p2, err := s.ListBoard(ctx, items.BoardFilter{Limit: 30, Cursor: p1.NextCursor})
 	if err != nil {
@@ -338,5 +325,32 @@ func TestBoardQFoldsUnicodeCase(t *testing.T) {
 		if got := boardRoots(p); !slices.Equal(got, c.want) {
 			t.Errorf("q=%q roots = %v, want %v", c.q, got, c.want)
 		}
+	}
+}
+
+// The board and the tree listing order top-level items strictly newest
+// first, and paging keeps that order across the cursor.
+func TestTopLevelOrderIsStrictlyChronological(t *testing.T) {
+	s := newStore(t)
+	var created []string
+	for i := range 35 {
+		created = append(created, mk(t, s, items.Epic, "", fmt.Sprintf("Root %02d", i)).Key)
+	}
+	want := slices.Clone(created)
+	slices.Reverse(want)
+
+	if got := treeRootKeys(t, s); !slices.Equal(got, want) {
+		t.Fatalf("tree roots = %v, want newest first %v", got, want)
+	}
+	p1, err := s.ListBoard(ctx, items.BoardFilter{Limit: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p2, err := s.ListBoard(ctx, items.BoardFilter{Limit: 30, Cursor: p1.NextCursor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := append(boardRoots(p1), boardRoots(p2)...); !slices.Equal(got, want) {
+		t.Fatalf("board roots = %v, want newest first %v", got, want)
 	}
 }

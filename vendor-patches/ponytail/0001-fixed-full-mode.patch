@@ -1,0 +1,33 @@
+diff --git a/SKILL.md b/SKILL.md
+index 02c0712..4d84cd0 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -13,7 +13,6 @@ description: >
+   over-engineering, bloat, boilerplate, or unnecessary dependencies. Do NOT
+   use for non-coding requests (general knowledge, prose, translation,
+   summaries, recipes).
+-argument-hint: "[lite|full|ultra]"
+ license: MIT
+ ---
+ 
+@@ -25,9 +24,8 @@ code is the code never written.
+ 
+ ## Persistence
+ 
+-ACTIVE EVERY RESPONSE. No drift back to over-building. Still active if
+-unsure. Off only: "stop ponytail" / "normal mode". Default: **full**.
+-Switch: `/ponytail lite|full|ultra`.
++Swarm runs ponytail at **full** level for coders and mechanical agents;
++there is no mode switching in swarm sessions.
+ 
+ ## The ladder
+ 
+@@ -114,7 +112,6 @@ test, YAGNI applies to tests too.
+ ## Boundaries
+ 
+ Ponytail governs what you build, not how you talk (pair with Caveman for
+-terse prose). "stop ponytail" / "normal mode": revert. Level persists until
+-changed or session end.
++terse prose).
+ 
+ The shortest path to done is the right path.

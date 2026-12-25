@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/desktop"
@@ -39,6 +42,7 @@ type Doctor struct {
 	Session         func(context.Context, string) (SessionRef, bool) // session id -> agent and state
 	Tunnel          func(context.Context) (TunnelInfo, error)        // the daemon's tunnel state; nil skips the row
 	LAN             func(context.Context) (LANInfo, error)           // the daemon's LAN state; nil skips the row
+	Now             func() time.Time                                 // nil means time.Now
 }
 
 // LANInfo is the part of the daemon's LAN status the doctor shows.
@@ -85,6 +89,11 @@ func (d Doctor) Checks(ctx context.Context) []Check {
 		case KindGrok:
 			out = append(out, CheckGrok(ctx, d.Cfg, d.Run)...)
 		}
+	}
+	out = append(out, d.pluginUpdates(ctx)...)
+	out = append(out, d.mcpSignIn(ctx)...)
+	if row, shown := d.selfUpdate(); shown {
+		out = append(out, row)
 	}
 	return append(out, d.superpowers(ctx)...)
 }
@@ -424,4 +433,118 @@ func (d Doctor) data() Check {
 		return Check{"Data", false, db.ErrLegacy.Error()}
 	}
 	return Check{"Data", true, "No Swarm 1.x data."}
+}
+
+// pluginUpdateStale is how long a kind may go without a successful update, or
+// stay held back by a running agent, before the doctor row warns.
+const pluginUpdateStale = 24 * time.Hour
+
+// pluginUpdates is one "<Kind> plugin updates" row per installed agent, from
+// the hourly updater's state file. A row warns (OK with the warning in the
+// detail, like python3: it must never fail doctor, since a kind with agents
+// always running stays deferred for days) when the last attempt failed, the last
+// success is over a day old, or a running agent has held the update back for
+// over a day. A kind the updater has not attempted yet is fine: only the
+// installed daemon runs it.
+func (d Doctor) pluginUpdates(ctx context.Context) []Check {
+	kinds := d.installedKinds(ctx)
+	if len(kinds) == 0 {
+		return nil
+	}
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	st, err := ReadPluginUpdateState(d.Home)
+	var out []Check
+	for _, k := range kinds {
+		name := k.Display() + " plugin updates"
+		if err != nil {
+			out = append(out, Check{name, false, "Can't read the update state: " + err.Error()})
+			continue
+		}
+		out = append(out, kindUpdateCheck(name, st.Kinds[k], now()))
+	}
+	return out
+}
+
+func kindUpdateCheck(name string, s *KindUpdateState, now time.Time) Check {
+	if s == nil || s.LastAttempt.IsZero() {
+		return Check{name, true, "Not run yet. The installed daemon updates plugins hourly."}
+	}
+	switch {
+	case s.Error != "":
+		detail := "Warning: the last update failed: " + s.Error + "."
+		if !s.NextAttempt.IsZero() {
+			detail += " Next attempt " + s.NextAttempt.Local().Format("Jan 2 15:04") + "."
+		}
+		return Check{name, true, detail}
+	case !s.DeferredSince.IsZero() && now.Sub(s.DeferredSince) > pluginUpdateStale:
+		return Check{name, true, "Warning: held back since " + s.DeferredSince.Local().Format("Jan 2 15:04") +
+			" by a running agent of this kind; it updates once none is running."}
+	case !s.LastSuccess.IsZero() && now.Sub(s.LastSuccess) > pluginUpdateStale:
+		return Check{name, true, "Warning: last updated " + s.LastSuccess.Local().Format("Jan 2 15:04") + ", over a day ago."}
+	case s.LastSuccess.IsZero():
+		return Check{name, true, "Not updated yet; held back since " + s.DeferredSince.Local().Format("Jan 2 15:04") + " by a running agent."}
+	}
+	detail := "Updated " + s.LastSuccess.Local().Format("Jan 2 15:04") + "."
+	var vs []string
+	for _, n := range slices.Sorted(maps.Keys(s.Versions)) {
+		vs = append(vs, n+" "+s.Versions[n])
+	}
+	if len(vs) > 0 {
+		detail += " " + strings.Join(vs, ", ") + "."
+	}
+	return Check{name, true, detail}
+}
+
+// selfUpdate is the "Swarm updates" row, from the hourly check's state and the last run's:
+// current, an update ready (sha and subject), a warning that blocks updates, or the last
+// failure. It is left out until the hourly check or an update has written something, so a home
+// the installed daemon never ran in (a test's, a scratch one) shows no row. A failure before anything was installed (start, pull, build) is a warning, since the
+// installed daemon and app are untouched; one at install, register or restart may have left them
+// half replaced, so it fails the row.
+func (d Doctor) selfUpdate() (Check, bool) {
+	const name = "Swarm updates"
+	now := time.Now
+	if d.Now != nil {
+		now = d.Now
+	}
+	st := ReadSelfUpdateState(d.Home)
+	run, hasRun := ReadSelfUpdateRun(d.Home)
+	if st.CheckedAt.IsZero() && !hasRun {
+		return Check{}, false
+	}
+	var status string
+	switch {
+	case st.Ready != nil:
+		status = "Update ready: " + shortSHA(st.Ready.SHA) + " " + st.Ready.Subject + ". Approve it in Needs you."
+	case st.Warn != "":
+		status = "Warning: " + st.Warn
+	case st.Declined != nil:
+		status = "Update " + shortSHA(st.Declined.SHA) + " " + st.Declined.Subject + " was sent back; Swarm asks again when origin/main moves on."
+	case st.CheckedAt.IsZero():
+		status = "Not checked since the update ran."
+	default:
+		status = "Up to date with origin/main (checked " + st.CheckedAt.Local().Format("Jan 2 15:04") + ")."
+	}
+	switch {
+	case hasRun && run.State == RunRunning && now().Sub(run.StartedAt) < 2*time.Hour:
+		return Check{name, true, "Updating to " + shortSHA(run.SHA) + " since " + run.StartedAt.Local().Format("15:04") + "."}, true
+	case hasRun && run.State == RunFailed:
+		detail := "The last update failed at the " + run.Failed + " step: " + run.Error
+		switch run.Failed {
+		case "start", "pull", "build":
+			return Check{name, true, "Warning: " + detail + " The installed Swarm is unchanged. " + status}, true
+		}
+		return Check{name, false, detail + " Check the installed Swarm, then run make install and swarm restart. " + status}, true
+	}
+	return Check{name, true, status}, true
+}
+
+func shortSHA(sha string) string {
+	if len(sha) > 7 {
+		return sha[:7]
+	}
+	return sha
 }

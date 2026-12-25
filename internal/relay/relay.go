@@ -207,6 +207,21 @@ var offlinePage = `<!doctype html><meta charset=utf-8><meta name=viewport conten
 <title>Swarm is offline</title><body style="font:16px system-ui;max-width:28em;margin:20vh auto;padding:0 1em">
 <h1>Swarm is offline</h1><p>The computer running Swarm is not connected. Try again in a minute.</p>`
 
+// offlineJSON is what assistants and OAuth clients get instead of the HTML page: they read
+// JSON, not markup.
+const offlineJSON = `{"error":"offline","message":"Swarm is offline"}`
+
+// wantsJSONOffline reports whether path belongs to the assistant MCP, the OAuth endpoints or
+// discovery, whose callers are programs.
+func wantsJSONOffline(path string) bool {
+	for _, p := range []string{"/assistant", "/oauth", "/.well-known"} {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *handler) proxy(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Upgrade") != "" {
 		http.Error(w, "upgrades are not supported", http.StatusNotImplemented)
@@ -216,9 +231,15 @@ func (h *handler) proxy(w http.ResponseWriter, r *http.Request) {
 	t := h.cur
 	h.mu.Unlock()
 	if t == nil {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Retry-After", "30")
+		if wantsJSONOffline(r.URL.Path) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			io.WriteString(w, offlineJSON)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		io.WriteString(w, offlinePage)
 		return

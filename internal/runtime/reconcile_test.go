@@ -69,6 +69,58 @@ func TestResolveAliveStalePropagatesANotifyFailure(t *testing.T) {
 	}
 }
 
+// BUG-199: the daemon lost the tmux server's socket and every live session was
+// marked crashed in one tick, then auto-retried into a second live copy, while
+// the original processes kept running on the orphaned server. An unreachable
+// server is not evidence that any session died: nothing is crashed or
+// retried however long it lasts, and the user is told once.
+func TestReconcileLeavesLiveSessionsAloneWhileTmuxIsUnreachable(t *testing.T) {
+	t.Parallel()
+	s, tm, at := clockStore(t)
+	ctx := context.Background()
+	orch, _, wSes := worker(t, s)
+	w, _ := s.agentByID(ctx, wSes.AgentID)
+	orchSes := mustSessionID(t, s, orch.ID)
+	s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Accepted, Summary: "starting"})
+
+	// Both panes are confirmed alive once, so a later miss has a real basis.
+	panes(tm, Pane{Session: w.Name, Command: "swarm-fake-agent"},
+		Pane{Session: orch.Name, Command: "swarm-fake-agent"})
+	tm.env[w.Name] = map[string]string{"SWARM_SESSION": wSes.ID}
+	tm.env[orch.Name] = map[string]string{"SWARM_SESSION": orchSes}
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	started := len(tm.started)
+
+	s.Tmux = &erroringTmux{fakeTmux: tm, panesErr: ErrNoServer}
+	for range 4 {
+		at.Advance(spawnGracePeriod + time.Second) // far past the listing-miss grace
+		if err := s.Reconcile(ctx); err != nil {
+			t.Fatalf("Reconcile with the tmux server unreachable: %v", err)
+		}
+	}
+
+	for _, ag := range []Agent{orch, w} {
+		ses, err := s.LatestSession(ctx, ag.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ses.State == Crashed || ses.EndedAt != nil {
+			t.Fatalf("%s session is %s (ended %v) after the tmux server became unreachable, want still running", ag.Name, ses.State, ses.EndedAt)
+		}
+	}
+	if wLatest, _ := s.LatestSession(ctx, w.ID); wLatest.ID != wSes.ID {
+		t.Fatalf("a replacement session %s started for %s, want none", wLatest.ID, w.Name)
+	}
+	if len(tm.started) != started {
+		t.Fatalf("started %d panes while the server was unreachable, want none", len(tm.started)-started)
+	}
+	if n := notifiedCount(s, "tmux.unreachable"); n != 1 {
+		t.Fatalf("tmux.unreachable raised %d times over four ticks, want once", n)
+	}
+}
+
 // A session that has JUST started must not be marked crashed just because
 // this tick's Panes() snapshot doesn't yet contain its pane. P0-crash-2
 // (2026-09-19): a real, live, actively-working orchestrator session was
@@ -1216,12 +1268,12 @@ func TestNoAckAfterTwoMinutesWithNoCheckpointNotifiesAndRelaysOnce(t *testing.T)
 	}
 }
 
-// mcpDownSetup is a live Claude child with a parent, 4 minutes old, whose hooks
-// fired 10 s ago (TASK-1458: Claude froze at startup, its Swarm MCP never
-// connected, and the session stayed Running).
-func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
+// mcpDownStart is a live Claude child with a parent that has just started
+// (TASK-1458: Claude froze at startup, its Swarm MCP never connected, and the
+// session stayed Running). The clock is still at SessionStart.
+func mcpDownStart(t *testing.T) (s *Store, tm *fakeTmux, at *testClock, orch, w Agent, wSes Session) {
 	t.Helper()
-	s, tm, at := clockStore(t)
+	s, tm, at = clockStore(t)
 	ctx := context.Background()
 	orch, w, wSes = worker(t, s)
 	if _, err := s.DB.ExecContext(ctx, `UPDATE agents SET kind = 'claude' WHERE id = ?`, w.ID); err != nil {
@@ -1233,12 +1285,39 @@ func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
 	tm.env[orch.Name] = map[string]string{"SWARM_SESSION": mustSessionID(t, s, orch.ID)}
 	tm.captures[w.Name] = []string{"starting up…\n"}
 	tm.captures[orch.Name] = []string{"working…\n"}
-	at.Advance(4 * time.Minute)
-	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
+	return s, tm, at, orch, w, wSes
+}
+
+// mcpDownHook is a hook other than SessionStart reaching the daemon now.
+func mcpDownHook(t *testing.T, s *Store, sessionID string) {
+	t.Helper()
+	s.NoteActiveHook(sessionID)
+	if _, err := s.DB.ExecContext(context.Background(), `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
+		db.Millis(s.Now()), sessionID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// mcpDownSetup is mcpDownStart four minutes on: its first hook after
+// SessionStart fired 10 s in and its latest 10 s ago.
+func mcpDownSetup(t *testing.T) (s *Store, orch, w Agent, wSes Session) {
+	t.Helper()
+	s, _, at, orch, w, wSes := mcpDownStart(t)
+	at.Advance(10 * time.Second)
+	s.NoteActiveHook(wSes.ID)
+	at.Advance(3*time.Minute + 50*time.Second)
+	if _, err := s.DB.ExecContext(context.Background(), `UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
 		db.Millis(s.Now().Add(-10*time.Second)), wSes.ID); err != nil {
 		t.Fatal(err)
 	}
 	return s, orch, w, wSes
+}
+
+// forgetFirstHook models a session whose only hook so far was SessionStart.
+func forgetFirstHook(s *Store, sessionID string) {
+	s.bookkeepingMu.Lock()
+	defer s.bookkeepingMu.Unlock()
+	delete(s.firstActiveAt, sessionID)
 }
 
 func mcpDownRelays(s *Store, orchID string) int {
@@ -1273,6 +1352,32 @@ func TestMCPDownRelaysOnceForAClaudeSessionThatNeverListedTools(t *testing.T) {
 	}
 }
 
+// A Claude frozen for minutes at startup thaws, fires its first hook, and has
+// not yet read the MCP initialize reply waiting on its pipe. The two-minute
+// wait for tools/list therefore starts at that first hook, not at SessionStart;
+// measured from SessionStart it relays seconds after the thaw (BUG-193, BUG-195).
+func TestMCPDownWaitsTwoMinutesFromTheFirstHookAfterSessionStart(t *testing.T) {
+	t.Parallel()
+	s, _, at, orch, _, wSes := mcpDownStart(t)
+	ctx := context.Background()
+	at.Advance(2*time.Minute + 30*time.Second) // frozen: SessionStart, then nothing
+	mcpDownHook(t, s, wSes.ID)                 // first UserPromptSubmit
+	at.Advance(35 * time.Second)               // t0+3m05s
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := mcpDownRelays(s, orch.ID); n != 0 {
+		t.Fatalf("mcp_down relays = %d 35 s after the first hook, want 0: the session may still connect", n)
+	}
+	at.Advance(86 * time.Second) // t0+4m31s: two minutes past the first hook, no tools/list
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := mcpDownRelays(s, orch.ID); n != 1 {
+		t.Fatalf("mcp_down relays = %d two minutes after the first hook with no tools/list, want 1", n)
+	}
+}
+
 func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -1290,6 +1395,7 @@ func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T
 	t.Run("no hook after start", func(t *testing.T) {
 		s, orch, _, wSes := mcpDownSetup(t)
 		s.DB.Exec(`UPDATE sessions SET last_seen_at = NULL WHERE id = ?`, wSes.ID)
+		forgetFirstHook(s, wSes.ID)
 		if err := s.Reconcile(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -1303,6 +1409,7 @@ func TestMCPDownStaysQuietWhenToolsWereListedOrTheEvidenceIsMissing(t *testing.T
 		// would relaunch it into the same freeze.
 		s, orch, _, wSes := mcpDownSetup(t)
 		s.DB.Exec(`UPDATE sessions SET last_seen_at = started_at + 1000 WHERE id = ?`, wSes.ID)
+		forgetFirstHook(s, wSes.ID)
 		if err := s.Reconcile(ctx); err != nil {
 			t.Fatal(err)
 		}
@@ -4368,5 +4475,34 @@ func TestLeaderBusyKeepsAnIdlePaneFromWaiting(t *testing.T) {
 	s.Reconcile(ctx)
 	if got, _ := s.LatestSession(ctx, a.ID); !got.Waiting {
 		t.Fatal("an idle pane and an idle leader is waiting")
+	}
+}
+
+// The plugin snapshot of a codex agent is hard-linked to ~/.codex/plugins, so
+// removing a dead agent's home must take the snapshot and nothing of the user's
+// own plugin files.
+func TestReclaimCodexHomesRemovesAPluginSnapshotButNotTheUsersPlugins(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	userPlugin := filepath.Join(t.TempDir(), "superpowers", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(userPlugin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(userPlugin, []byte("skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(adapter.CodexHomeDir(home, "ag_dead"), "plugins", "superpowers")
+	if err := os.MkdirAll(snap, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(userPlugin, filepath.Join(snap, "SKILL.md")); err != nil {
+		t.Fatal(err)
+	}
+	reclaimCodexHomes(home, nil, s0Now(t), func(string, ...any) {})
+	if _, err := os.Stat(adapter.CodexHomeDir(home, "ag_dead")); !os.IsNotExist(err) {
+		t.Fatalf("the dead agent's home, snapshot included, is still there: %v", err)
+	}
+	if got, err := os.ReadFile(userPlugin); err != nil || string(got) != "skill" {
+		t.Fatalf("the user's plugin file is %q, %v after the reclaim", got, err)
 	}
 }

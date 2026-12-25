@@ -107,6 +107,9 @@ func runCmdSwarmTests(m *testing.M) int {
 	// test binary.
 	os.Unsetenv("SWARM_HOME")
 	os.Unsetenv("SWARM_URL")
+	// a test run from inside an agent must not inherit its session: with one set,
+	// `swarm mcp add` offers the server to the daemon instead of storing it
+	os.Unsetenv("SWARM_SESSION")
 	return m.Run()
 }
 
@@ -171,39 +174,8 @@ func startDaemon(t *testing.T) (url, home string, stop func()) {
 	t.Setenv("SWARM_TMUX_SOCKET", fmt.Sprintf("swarm-test-%d", os.Getpid()))
 	home = t.TempDir()
 	scan, _ := filepath.EvalSymlinks(t.TempDir())
-	ctx, cancel := context.WithCancel(context.Background())
-	ready := make(chan string, 1)
-	done := make(chan error, 1)
-	go func() {
-		done <- serve(ctx, daemonConfig{UserHome: t.TempDir(), Home: home, Port: 0, ScanRoot: scan, Embedder: offlineEmb{}, Log: t.Logf,
-			Ready: func(addr string) { ready <- addr }})
-	}()
-	select {
-	case addr := <-ready:
-		url = "http://" + addr
-	case err := <-done:
-		t.Fatalf("serve: %v", err)
-	case <-time.After(10 * time.Second):
-		t.Fatal("daemon did not start")
-	}
-	stopped := false
-	stop = func() {
-		if stopped {
-			return
-		}
-		stopped = true
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("serve returned %v", err)
-			}
-		case <-time.After(7 * time.Second):
-			t.Error("daemon did not stop")
-		}
-	}
-	t.Cleanup(stop)
-	return url, home, stop
+	addr, stop := startServe(t, daemonConfig{UserHome: t.TempDir(), Home: home, Port: 0, ScanRoot: scan, Embedder: offlineEmb{}, Log: t.Logf})
+	return "http://" + addr, home, stop
 }
 
 func TestDaemonAndClientCommands(t *testing.T) {
@@ -1018,6 +990,24 @@ func TestInstallPluginsOnlySkipsTheLaunchAgent(t *testing.T) {
 	}
 }
 
+// --no-plugins is what the self-update's register step passes: it reaches the agents step.
+func TestInstallNoPluginsFlagReachesTheAgentsStep(t *testing.T) {
+	savedAgents, savedInstall := installAgents, installLaunchd
+	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedInstall })
+	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error { return nil }
+	var noPlugins bool
+	installAgents = func(ctx context.Context, o install.AgentsOpts) error {
+		noPlugins = o.NoPlugins
+		return nil
+	}
+	if code := run([]string{"install", "--yes", "--no-plugins", "--home", t.TempDir()}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	if !noPlugins {
+		t.Error("NoPlugins was not set")
+	}
+}
+
 // The four modes are mutually exclusive, and each one calls its own runner method.
 func TestMigrateFlagsAreExclusiveAndDispatch(t *testing.T) {
 	pinGOOS(t, "darwin")
@@ -1336,5 +1326,72 @@ func TestRestartCommandReportsFailure(t *testing.T) {
 	var errOut bytes.Buffer
 	if code := run([]string{"restart", "--home", t.TempDir()}, io.Discard, &errOut); code == 0 || !strings.Contains(errOut.String(), "boom") {
 		t.Fatalf("code = %d, stderr = %q", code, errOut.String())
+	}
+}
+
+// `swarm install --source DIR --source-only` (what `make install` runs) records the checkout and
+// the PATH it ran with for the self-update, and touches nothing else.
+func TestInstallSourceOnlyRecordsTheCheckoutAndPath(t *testing.T) {
+	savedAgents, savedLaunchd := installAgents, installLaunchd
+	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedLaunchd })
+	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error {
+		t.Fatal("--source-only must not write the launch agent")
+		return nil
+	}
+	installAgents = func(context.Context, install.AgentsOpts) error {
+		t.Fatal("--source-only must not write agent configuration")
+		return nil
+	}
+	home, checkout := t.TempDir(), t.TempDir()
+	t.Setenv("PATH", "/opt/go/bin:/usr/bin")
+	if code := run([]string{"install", "--source", checkout, "--source-only", "--home", home}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	b, err := os.ReadFile(filepath.Join(home, "state", "source.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct{ Checkout, Path string }
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Checkout != checkout || !strings.HasPrefix(got.Path, "/opt/go/bin:/usr/bin") {
+		t.Fatalf("source.json = %s, want the checkout and the PATH install ran with", b)
+	}
+}
+
+// make install builds the checkout's HEAD, so it records that commit as the installed one: the
+// hourly check offers an update until the installed commit matches origin/main.
+func TestInstallSourceRecordsTheInstalledCommit(t *testing.T) {
+	savedLaunchd := installLaunchd
+	t.Cleanup(func() { installLaunchd = savedLaunchd })
+	home, checkout := t.TempDir(), t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"}} {
+		if out, err := exec.Command("git", append([]string{"-C", checkout}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	head, err := exec.Command("git", "-C", checkout, "rev-parse", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run([]string{"install", "--source", checkout, "--source-only", "--home", home}, io.Discard, io.Discard); code != 0 {
+		t.Fatalf("code = %d", code)
+	}
+	cfg := install.Config{Home: home}
+	if got, want := cfg.ReadSource().Installed, strings.TrimSpace(string(head)); got != want {
+		t.Fatalf("installed = %q, want the checkout's HEAD %q", got, want)
+	}
+}
+
+func TestInstallSourceRefusesAMissingCheckout(t *testing.T) {
+	home := t.TempDir()
+	var errOut bytes.Buffer
+	code := run([]string{"install", "--source", filepath.Join(home, "nope"), "--source-only", "--home", home}, io.Discard, &errOut)
+	if code == 0 || !strings.Contains(errOut.String(), "nope") {
+		t.Fatalf("code = %d stderr = %q, want a refusal naming the folder", code, errOut.String())
+	}
+	if _, err := os.Stat(filepath.Join(home, "state", "source.json")); err == nil {
+		t.Fatal("a missing checkout was recorded")
 	}
 }

@@ -10,10 +10,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 	"github.com/AlexanderTar/swarmrun/internal/kinds"
+	"github.com/AlexanderTar/swarmrun/internal/mcpshare"
 )
 
 type Claude struct{ base }
@@ -116,15 +118,13 @@ func (c *Claude) settingsJSON(s Spec) ([]byte, error) {
 //   - -- <kickoff>: the initial prompt, as a trailing positional after "--"
 //     so it is never parsed as a flag.
 func (c *Claude) flags(s Spec) ([]string, error) {
-	mcp, err := json.Marshal(map[string]any{
-		"mcpServers": map[string]any{
-			"swarm": map[string]any{
-				"type":    "stdio",
-				"command": s.Bin,
-				"args":    []string{"mcp"},
-			},
-		},
-	})
+	// The user's shared servers first, swarm last (see sharedServers).
+	servers := append(c.d.sharedServers(kinds.Claude), mcpshare.Entry{Name: "swarm", Config: map[string]any{
+		"type":    "stdio",
+		"command": s.Bin,
+		"args":    []string{"mcp"},
+	}})
+	mcp, err := json.Marshal(map[string]any{"mcpServers": servers})
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +201,7 @@ func writeProjectSwarmConfig(cwd, swarmHome, userHome, role string, mcp []byte) 
 	if cwd == "" {
 		return nil
 	}
-	if err := os.WriteFile(filepath.Join(cwd, ".mcp.json"), mcp, 0o600); err != nil {
+	if err := writeSecretFile(filepath.Join(cwd, ".mcp.json"), mcp); err != nil {
 		return err
 	}
 	skillsHome, err := install.SkillsHome(swarmHome)
@@ -342,6 +342,14 @@ func (c *Claude) Launch(s Spec) (Launch, error) {
 	}
 	argv := append([]string{"claude", "--session-id", newUUIDv4()}, f...)
 	return Launch{Argv: append(argv, "--", s.Kickoff), Env: claudeEnv()}, nil
+}
+
+// HasConversation reports whether Claude saved a transcript for the id.
+// Claude writes none for a session cut off before its first turn, and
+// `claude --resume` on such an id exits with "No conversation found".
+func (c *Claude) HasConversation(cwd, providerSessionID string) bool {
+	_, err := os.Stat(ClaudeTranscriptPath(c.d.UserHome, cwd, providerSessionID))
+	return err == nil
 }
 
 func (c *Claude) Resume(s Spec) (Launch, error) {
@@ -652,9 +660,23 @@ func (c *Claude) Installed(ctx context.Context) (string, bool) {
 	return fields[0], true
 }
 
+// ErrAuthCheckTimeout means the sign-in check ran out of time, so nothing is
+// known about the sign-in itself: not "signed out". A frozen or loaded machine
+// can stall `claude auth status` past any default (BUG-193).
+const authCheckBudget = 90 * time.Second
+
+var ErrAuthCheckTimeout = errors.New("couldn't check the Claude sign-in (timed out); try again")
+
 func (c *Claude) AuthOK(ctx context.Context) error {
+	// Its own budget, not execx's 30 s default: a slow machine must not turn a
+	// stalled check into "signed out". A shorter caller deadline still applies.
+	ctx, cancel := context.WithTimeout(ctx, authCheckBudget)
+	defer cancel()
 	out, err := c.d.Run(ctx, "claude", "auth", "status", "--json")
 	if err != nil {
+		if ctx.Err() != nil {
+			return ErrAuthCheckTimeout
+		}
 		return fmt.Errorf("Claude isn't signed in. Run `claude /login` in a terminal.")
 	}
 	var res struct {

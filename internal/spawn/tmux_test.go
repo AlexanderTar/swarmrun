@@ -2,6 +2,7 @@ package spawn
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
+	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
 // newSpawner gives each test its own tmux server on a private socket.
@@ -368,14 +370,19 @@ func fakeSpawner(t *testing.T, msg string) *Spawner {
 	return &Spawner{Socket: "swarm", Tmux: "tmux", Run: f.Runner(), Log: func(string, ...any) {}}
 }
 
-func TestPanesTreatsAnUnopenedSocketAsNoPanes(t *testing.T) {
-	s := fakeSpawner(t, "error connecting to /private/tmp/tmux-501/swarm (No such file or directory)")
-	ps, err := s.Panes(context.Background())
-	if err != nil {
-		t.Fatalf("Panes = %v, want nil error (no server yet is not an error)", err)
-	}
-	if ps != nil {
-		t.Fatalf("Panes = %v, want nil", ps)
+// An unreachable tmux server is not "no panes": sessions can still be
+// running on a server whose socket the daemon lost (BUG-199), so Panes says
+// so instead of returning an empty list.
+func TestPanesReportsAnUnreachableServerAsErrNoServer(t *testing.T) {
+	for _, msg := range []string{
+		"error connecting to /private/tmp/tmux-501/swarm (No such file or directory)",
+		"no server running on /private/tmp/tmux-501/swarm",
+	} {
+		s := fakeSpawner(t, msg)
+		ps, err := s.Panes(context.Background())
+		if !errors.Is(err, runtime.ErrNoServer) {
+			t.Fatalf("Panes(%q) = %v, %v; want runtime.ErrNoServer", msg, ps, err)
+		}
 	}
 }
 

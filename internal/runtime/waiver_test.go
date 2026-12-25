@@ -176,6 +176,7 @@ func TestIntegratedHonoursRootWaiversAndWaiveInput(t *testing.T) {
 	setup := func() (*Store, Session) {
 		s, _, _ := newStore(t)
 		orch, _, _ := worker(t, s)
+		finishEpicChildren(t, s)
 		oSes, err := s.LatestSession(ctx, orch.ID)
 		if err != nil {
 			t.Fatal(err)

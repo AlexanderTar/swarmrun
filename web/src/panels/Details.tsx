@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText } from "../api";
+import { ActivityList } from "../components/ActivityList";
 import { AddDependency } from "../components/AddDependency";
 import { AgentList } from "../components/AgentRow";
 import { ArtifactViewer } from "../components/ArtifactViewer";
+import { ByAssistant } from "../components/ByAssistant";
 import { CheckpointList } from "../components/CheckpointList";
 import { MergeList } from "../components/MergeList";
 import { MoveToMenu } from "../components/MoveToMenu";
@@ -12,13 +14,6 @@ import { Alert } from "../components/ui/alert";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "../components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../components/ui/tabs";
 import { Textarea } from "../components/ui/textarea";
 import { WorkflowSection } from "../components/WorkflowSection";
@@ -31,7 +26,7 @@ import { ARTIFACT_LABEL, requestTitle } from "../logic/requestTitle";
 import { agentActionToast } from "../logic/toasts";
 import { checkMove, failureMessage } from "../logic/transitions";
 import { useSession } from "../state/session";
-import type { Item, ItemStatus, PatchItemBody, Priority } from "../types";
+import type { Item, ItemStatus, PatchItemBody } from "../types";
 import type { DetailsProps } from "../views/props";
 
 function Editable(p: {
@@ -240,34 +235,19 @@ export function Details(p: DetailsProps) {
           )}
         </ul>
       )}
-      <Editable
-        label={C.title}
-        value={item.title}
-        maxLength={200}
-        disabled={!p.connected || patch.pending}
-        onSave={(title) => save({ title })}
-        className="text-base font-semibold"
-      />
-      <div className="flex items-center justify-between gap-2">
-        <label className="flex items-center gap-1">
-          {C.priority}
-          <Select
-            value={String(item.priority)}
-            disabled={!p.connected || patch.pending}
-            onValueChange={(value) => void save({ priority: Number(value) as Priority })}
-          >
-            <SelectTrigger aria-label={C.priority} size="sm">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[0, 1, 2, 3].map((n) => (
-                <SelectItem key={n} value={String(n)}>{`P${n}`}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
+      <div className="space-y-1.5">
+        <Editable
+          label={C.title}
+          value={item.title}
+          maxLength={200}
+          disabled={!p.connected || patch.pending}
+          onSave={(title) => save({ title })}
+          className="text-base font-semibold"
+        />
+        {item.created_by_assistant && (
+          <ByAssistant client={item.created_by_assistant.client_name} at={item.created_at} long />
+        )}
       </div>
-
       {d.merges?.length &&
       (item.status === "in_review" || d.merges.some((m) => m.kind === "kept")) ? (
         <MergeList merges={d.merges} />
@@ -345,6 +325,7 @@ export function Details(p: DetailsProps) {
                 ))}
             </ul>
           </section>
+          <ActivityList rows={d.activity ?? []} />
           {d.artifacts.length > 0 && (
             <div>
               <h4 className="text-muted-foreground">{C.artifacts}</h4>

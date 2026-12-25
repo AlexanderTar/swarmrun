@@ -381,6 +381,9 @@ func (s *Store) SetItemRepos(ctx context.Context, itemKey string, repoIDs []stri
 // omitted, since evidence only ever exists for a native answer.
 func (s *Store) ConfirmRepos(ctx context.Context, id string, repoIDs []string, comment string, version int, via, evidence string,
 	after ...func(*sql.Tx, Request) error) (Request, error) {
+	if err := requireUsersWords(ctx, comment); err != nil {
+		return Request{}, err
+	}
 	if len(repoIDs) == 0 {
 		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: "Choose at least one repository."}
 	}
@@ -438,6 +441,9 @@ func (s *Store) ConfirmRepos(ctx context.Context, id string, repoIDs []string, c
 			return err
 		}
 		if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
+			return err
+		}
+		if err := s.notifyAssistantResolved(ctx, tx, req, "approved", comment, rootKey); err != nil {
 			return err
 		}
 		if err := s.Items.ReconcileTx(ctx, tx, rootKey); err != nil {

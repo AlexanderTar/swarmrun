@@ -9,9 +9,11 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 )
@@ -107,6 +109,7 @@ type Plugins struct {
 	HTTP           *http.Client
 	MarketplaceURL string // S-6: no default
 	Log            io.Writer
+	Timeout        time.Duration // per command; zero means commandTimeout
 }
 
 func (p Plugins) logf(format string, args ...any) {
@@ -115,14 +118,42 @@ func (p Plugins) logf(format string, args ...any) {
 	}
 }
 
-// run executes one command, logs its argv and output, and returns the error.
+// logTailLines is how much of a command's output install.log keeps. `codex
+// plugin list` alone prints thousands of lines, and an hourly update would
+// multiply that.
+const logTailLines = 20
+
+// run executes one command with its own timeout and logs its argv, exit status
+// and the last logTailLines lines of output.
 func (p Plugins) run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	out, err := p.Run(ctx, name, args...)
-	p.logf("$ %s %s\n%s", name, strings.Join(args, " "), strings.TrimSpace(string(out)))
-	if err != nil {
-		p.logf("  error: %v", err)
+	timeout := p.Timeout
+	if timeout <= 0 {
+		timeout = commandTimeout
 	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	out, err := p.Run(ctx, name, args...)
+	p.logf("$ %s %s\n%s\n%s", name, strings.Join(args, " "), exitLine(err), lastLines(out, logTailLines))
 	return out, err
+}
+
+// exitLine is a command's exit status. A failure also carries its message,
+// which for a real run holds the command's stderr (a timeout or a missing
+// binary has no exit status, only the message).
+func exitLine(err error) string {
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return "exit 0"
+	case errors.As(err, &exit):
+		return fmt.Sprintf("exit %d: %s", exit.ExitCode(), lastLines([]byte(err.Error()), logTailLines))
+	}
+	return "error: " + lastLines([]byte(err.Error()), logTailLines)
+}
+
+func lastLines(out []byte, n int) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	return strings.Join(lines[max(0, len(lines)-n):], "\n")
 }
 
 // Sync installs or updates every supported plugin for every installed agent. It is
@@ -208,11 +239,9 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		// A bare array of {id: "name@marketplace", version, ...}.
-		var list []struct{ ID string }
-		if json.Unmarshal(out, &list) == nil {
+		if list, err := ParseClaudePluginList(out); err == nil {
 			for _, pl := range list {
-				have[strings.SplitN(pl.ID, "@", 2)[0]] = true
+				have[pl.Name] = true
 			}
 		}
 	case KindCodex:
@@ -220,10 +249,8 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		for _, line := range strings.Split(string(out), "\n") {
-			if name := strings.Fields(line); len(name) > 0 {
-				have[name[0]] = true
-			}
+		for _, pl := range ParseCodexPluginList(out) {
+			have[pl.Name] = true
 		}
 	case KindAgy:
 		out, err := p.run(ctx, "agy", "plugin", "list")
@@ -254,16 +281,9 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		if err != nil {
 			return have
 		}
-		var f struct {
-			Plugins []struct {
-				Record struct {
-					ID string `json:"id"`
-				} `json:"record"`
-			} `json:"plugins"`
-		}
-		if json.Unmarshal(out, &f) == nil {
-			for _, pl := range f.Plugins {
-				have[pl.Record.ID] = true
+		if list, err := ParseMusePluginList(out); err == nil {
+			for _, pl := range list {
+				have[pl.Name] = true
 			}
 		}
 	}
@@ -326,18 +346,20 @@ func (p Plugins) apply(ctx context.Context, k Kind, m MarketplacePlugin, action 
 		_, err := p.run(ctx, "claude", "plugin", "install", m.Name+"@"+MarketplaceName, "--scope", "user", "-y")
 		return err
 	case KindCodex:
-		// §12.4: superpowers comes from openai-curated-remote, the rest from ours.
-		ref := m.Name + "@" + MarketplaceName
-		if m.Name == "superpowers" {
-			ref = "superpowers@openai-curated-remote"
-		}
+		// superpowers comes from our marketplace like the rest: OpenAI's curated
+		// catalog trails obra's releases (7.0.1 while upstream was 7.0.2).
 		if action == "update" {
 			if _, err := p.run(ctx, "codex", "plugin", "marketplace", "upgrade"); err != nil {
 				return err
 			}
 		}
-		_, err := p.run(ctx, "codex", "plugin", "add", ref)
-		return err
+		if _, err := p.run(ctx, "codex", "plugin", "add", m.Name+"@"+MarketplaceName); err != nil {
+			return err
+		}
+		if m.Name == "superpowers" && p.codexHasCuratedSuperpowers(ctx) {
+			return p.removeCuratedSuperpowers(ctx)
+		}
+		return nil
 	case KindAgy:
 		_, err := p.run(ctx, "agy", "plugin", "install", m.Source.URL)
 		return err
@@ -345,6 +367,9 @@ func (p Plugins) apply(ctx context.Context, k Kind, m MarketplacePlugin, action 
 		return p.vendorForCursor(ctx, m, action)
 	case KindMuse:
 		if action == "update" {
+			if p.museFromElsewhere(ctx, m.Name) {
+				return p.museReinstall(ctx, m.Name)
+			}
 			// Probed in `muse plugins --help` 2026-09-23 (no network, refreshes
 			// the installed local plugin from its source).
 			_, err := p.run(ctx, "muse", "plugins", "update", m.Name)
@@ -387,11 +412,40 @@ func (p Plugins) vendorForCursor(ctx context.Context, m MarketplacePlugin, actio
 	if err := json.Unmarshal(body, &any); err != nil {
 		return fmt.Errorf("%s: %w", manifest, err)
 	}
-	local := p.Cfg.Cursor("plugins", "local", m.Name)
-	if err := os.RemoveAll(local); err != nil {
+	return swapInCopy(vendor, p.Cfg.Cursor("plugins", "local", m.Name))
+}
+
+// swapInCopy replaces dst with a copy of src without ever leaving a half-copied
+// dst: the copy is built beside it in .<name>.new, the old folder moves to
+// .<name>.old, the copy moves in, and the old folder is deleted. A failed copy
+// leaves dst as it was; a failed move back restores it.
+func swapInCopy(src, dst string) error {
+	dir, name := filepath.Dir(dst), filepath.Base(dst)
+	fresh, old := filepath.Join(dir, "."+name+".new"), filepath.Join(dir, "."+name+".old")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return copyTree(vendor, local)
+	// Leftovers of an earlier swap that was cut short.
+	if err := errors.Join(os.RemoveAll(fresh), os.RemoveAll(old)); err != nil {
+		return err
+	}
+	if err := copyTree(src, fresh); err != nil {
+		return errors.Join(err, os.RemoveAll(fresh))
+	}
+	_, statErr := os.Lstat(dst)
+	hadOld := statErr == nil
+	if hadOld {
+		if err := os.Rename(dst, old); err != nil {
+			return errors.Join(err, os.RemoveAll(fresh))
+		}
+	}
+	if err := os.Rename(fresh, dst); err != nil {
+		if hadOld {
+			err = errors.Join(err, os.Rename(old, dst))
+		}
+		return errors.Join(err, os.RemoveAll(fresh))
+	}
+	return os.RemoveAll(old)
 }
 
 // copyTree copies src to dst, skipping .git. A symlink anywhere inside the

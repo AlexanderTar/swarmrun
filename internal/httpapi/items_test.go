@@ -193,10 +193,29 @@ func TestListAndGetItems(t *testing.T) {
 	wantErr(t, status, b, 404, "not_found", "No item EPIC-9.")
 }
 
+// Item priority was removed: a request that still sends it, even as null, is refused
+// by name and writes nothing, rather than being accepted with the value ignored.
+func TestItemRequestsRefusePriority(t *testing.T) {
+	e := newEnv(t)
+	epic := e.create(map[string]any{"type": "epic", "title": "Old"})
+	for _, v := range []any{1, 0, "high", nil} {
+		status, b := e.api("PATCH", "/api/items/EPIC-1", map[string]any{"title": "New", "priority": v, "revision": epic.Revision})
+		wantErr(t, status, b, 400, "bad_request", items.ErrPriorityRemoved.Message)
+		status, b = e.api("POST", "/api/items", map[string]any{"type": "epic", "title": "Second", "priority": v})
+		wantErr(t, status, b, 400, "bad_request", items.ErrPriorityRemoved.Message)
+	}
+	if got, err := e.items.Get(bg, "EPIC-1"); err != nil || got.Title != "Old" || got.Revision != epic.Revision {
+		t.Errorf("a refused patch changed the item: %+v, %v", got, err)
+	}
+	if _, n, err := e.items.List(bg, items.ListFilter{}); err != nil || n != 1 {
+		t.Errorf("items after refused creates = %d, %v; want 1", n, err)
+	}
+}
+
 func TestPatchItem(t *testing.T) {
 	e := newEnv(t)
 	epic := e.create(map[string]any{"type": "epic", "title": "Old"})
-	status, b := e.call("PATCH", "/api/items/EPIC-1", map[string]any{"title": "New", "priority": 1, "revision": epic.Revision}, daemonToken, "X-Swarm-Via", "cli")
+	status, b := e.call("PATCH", "/api/items/EPIC-1", map[string]any{"title": "New", "revision": epic.Revision}, daemonToken, "X-Swarm-Via", "cli")
 	got := decode[itemJSON](t, b)
 	if status != 200 || got.Title != "New" || got.Revision != 2 {
 		t.Fatalf("patch = %d %s", status, b)

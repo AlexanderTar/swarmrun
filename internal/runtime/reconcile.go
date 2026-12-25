@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/adapter"
@@ -80,6 +82,7 @@ type liveRow struct {
 	LastCheckpointKind                         CheckpointKind
 	LastCheckpointAt                           *time.Time
 	LastCheckpointNext                         []string
+	PanePid                                    int // 0 until a tick has seen the pane (sessions.pane_pid)
 }
 
 // lastActivity is the most recent evidence of life: a hook call or sync
@@ -119,7 +122,7 @@ func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 			WHERE c.agent_id = a.id AND c.attempt = ses.attempt AND c.kind = 'completed'
 			  AND c.item_id = a.item_id AND (a.role <> 'orchestrator' OR c.daemon_written = 0)
 			  AND `+notSupersededSQL+`),
-		lc.id, lc.kind, lc.created_at, lc.summary, lc.next_json
+		lc.id, lc.kind, lc.created_at, lc.summary, lc.next_json, COALESCE(ses.pane_pid, 0)
 		FROM sessions ses JOIN agents a ON a.id = ses.agent_id JOIN items i ON i.id = a.item_id
 		LEFT JOIN checkpoints lc ON lc.id = (
 			SELECT c.id FROM checkpoints c
@@ -142,7 +145,7 @@ func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.AgentName, &r.TmuxName,
 			&r.ItemID, &r.ItemKey, &r.RootItemID, &r.ParentAgentID, &kind, &role,
 			&state, &r.Attempt, &waiting, &started, &lastSeen, &completedAt,
-			&lcID, &lcKind, &lcAt, &lcSummary, &lcNext); err != nil {
+			&lcID, &lcKind, &lcAt, &lcSummary, &lcNext, &r.PanePid); err != nil {
 			return nil, err
 		}
 		r.Kind, r.Role, r.State = AgentKind(kind), Role(role), SessionState(state)
@@ -174,9 +177,42 @@ func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 // Reconcile applies the §10.6 table once. The daemon runs it every 5 s.
 func (s *Store) Reconcile(ctx context.Context) error {
 	panes, err := s.Tmux.Panes(ctx)
+	if errors.Is(err, ErrNoServer) {
+		// An unreachable server is not "no panes": its sessions may be alive
+		// on a server this daemon lost the socket to (BUG-199), so nothing
+		// is resolved dead this tick. With no live session there is nothing
+		// to protect, and it is just an empty listing.
+		live, lerr := s.liveSessionRows(ctx)
+		if lerr != nil {
+			return lerr
+		}
+		if len(live) > 0 {
+			unreachable := err
+			// A session whose recorded process is gone did die, whatever
+			// tmux can say; the rest stay untouched.
+			left := 0
+			for _, r := range live {
+				if r.PanePid > 0 && !s.pidAlive(r.PanePid) {
+					if err := s.resolveDead(ctx, r, Pane{}, false); err != nil {
+						return err
+					}
+					continue
+				}
+				left++
+			}
+			if left == 0 {
+				return nil
+			}
+			return s.tmuxUnreachable(ctx, left, unreachable)
+		}
+		panes, err = nil, nil
+	}
 	if err != nil {
 		return err
 	}
+	s.bookkeepingMu.Lock()
+	s.tmuxLost = false
+	s.bookkeepingMu.Unlock()
 	byName := map[string]Pane{}
 	for _, p := range panes {
 		byName[p.Session] = p
@@ -201,6 +237,11 @@ func (s *Store) Reconcile(ctx context.Context) error {
 			// the pane, so a later single-tick miss has a recent basis to grace
 			// from instead of falling back to StartedAt (see resolveDead).
 			s.setLastAlive(r.SessionID, s.Now())
+			if p.Pid > 0 && p.Pid != r.PanePid {
+				if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET pane_pid = ? WHERE id = ?`, p.Pid, r.SessionID); err != nil {
+					return err
+				}
+			}
 			if err := s.resolveAlive(ctx, r, p); err != nil {
 				return err
 			}
@@ -304,6 +345,9 @@ func (s *Store) Reconcile(ctx context.Context) error {
 	if err := s.recoverWorkflows(ctx); err != nil {
 		return err
 	}
+	// A finished agent's last MCP adds, before its home is reclaimed below.
+	s.sweepMCPAdds(ctx)
+	s.sweepMCPOffers(ctx)
 	// resumableAgentIDs, not `live`: paused/interrupted sessions are not in
 	// liveSessionRows (LiveStates excludes them) but ARE resumable -- a
 	// paused codex session's thread store lives inside its (agent-keyed)
@@ -877,6 +921,12 @@ func (s *Store) resolveDeadInner(ctx context.Context, r liveRow, p Pane, paneKno
 		}
 		if now.Sub(basis) < spawnGracePeriod {
 			return nil // give the next tick(s) a chance to see the pane again
+		}
+		// A pane missing from the listing is not a dead session while the
+		// process it ran is alive (it may sit on a tmux server this daemon
+		// lost; BUG-199). Crashed only once that process is gone.
+		if r.PanePid > 0 && s.pidAlive(r.PanePid) {
+			return nil
 		}
 	}
 	// Continuity: a session owned by an in-flight replacement operation is
@@ -1626,6 +1676,86 @@ func (s *Store) finishedAgentTmuxNames(ctx context.Context) (map[string]bool, er
 	return out, nil
 }
 
+// panesOrNone lists the panes for callers that only decorate or wake sessions
+// and keep working on an empty listing when the server cannot be reached.
+// Reconcile does not use it: for it, "no server" must not mean "no panes".
+func (s *Store) panesOrNone(ctx context.Context) ([]Pane, error) {
+	panes, err := s.Tmux.Panes(ctx)
+	if errors.Is(err, ErrNoServer) {
+		return nil, nil
+	}
+	return panes, err
+}
+
+// pidAlive reports whether a process with this pid exists (kill -0; a process
+// we may not signal still exists).
+// ponytail: a pid the OS has recycled for an unrelated process reads as alive
+// and keeps a dead session "running" until the agent.stale notice. Upgrade:
+// compare the process start time or command line recorded at start.
+func (s *Store) pidAlive(pid int) bool {
+	err := s.signal(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+// killStalePanes ends the process group of every earlier pane of agent a that
+// is still running. tmux's kill by name only reaches panes on the server the
+// daemon is connected to; a pane left on an orphaned server keeps working
+// next to its replacement. A pid counts only while its command line still
+// names this agent or that session, so a recycled pid is never signalled.
+func (s *Store) killStalePanes(ctx context.Context, a Agent, newSessionID string) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT id, pane_pid FROM sessions
+		WHERE agent_id = ? AND id <> ? AND pane_pid IS NOT NULL`, a.ID, newSessionID)
+	if err != nil {
+		s.logf("start session %s: stale pane pids: %v", a.Name, err)
+		return
+	}
+	type stale struct {
+		session string
+		pid     int
+	}
+	var olds []stale
+	for rows.Next() {
+		var o stale
+		if err := rows.Scan(&o.session, &o.pid); err == nil && o.pid > 0 {
+			olds = append(olds, o)
+		}
+	}
+	rows.Close()
+	if len(olds) == 0 {
+		return
+	}
+	procs, err := s.procs()
+	if err != nil {
+		s.logf("start session %s: list processes: %v", a.Name, err)
+		return
+	}
+	for _, o := range olds {
+		for _, p := range procs {
+			if p.PID == o.pid && (strings.Contains(p.Args, a.Name) || strings.Contains(p.Args, o.session)) {
+				if err := s.signal(-o.pid, syscall.SIGHUP); err != nil && !errors.Is(err, syscall.ESRCH) {
+					s.logf("start session %s: end stale pane process %d: %v", a.Name, o.pid, err)
+				}
+				break
+			}
+		}
+	}
+}
+
+// tmuxUnreachable records that the tmux server could not be reached while
+// sessions are live, and raises tmux.unreachable once per outage.
+func (s *Store) tmuxUnreachable(ctx context.Context, live int, cause error) error {
+	s.bookkeepingMu.Lock()
+	first := !s.tmuxLost
+	s.tmuxLost = true
+	s.bookkeepingMu.Unlock()
+	if !first {
+		return nil
+	}
+	s.logf("reconcile: tmux server unreachable with %d live session(s), not resolving them: %v", live, cause)
+	return s.notify(ctx, nil, NotifyInput{Kind: "tmux.unreachable",
+		Args: map[string]string{"N": strconv.Itoa(live)}})
+}
+
 // notifyUnknownTmux is §17.5's tmux.unknown: a tmux session with no matching
 // row, never killed.
 func (s *Store) notifyUnknownTmux(ctx context.Context, tmuxSession string) error {
@@ -1975,6 +2105,18 @@ func (s *Store) undeliveredAgentMessages(ctx context.Context, cutoff time.Time) 
 // before the daemon relays a reminder to whoever owes the answer (F8).
 const questionAnswerTimeout = 10 * time.Minute
 
+// unansweredQuestionsSQL lists acked agent questions older than its one
+// argument that have no reply. The reply lookup must stay an index search
+// (TestReplyLookupsUseAnIndex): this runs every reconcile tick over every old
+// acked question.
+const unansweredQuestionsSQL = `SELECT q.id, q.from_agent_id, q.to_agent_id, q.root_item_id,
+		COALESCE(q.item_id, ''), q.payload_json
+		FROM messages q
+		WHERE q.kind = 'question' AND q.origin = 'agent' AND q.state = 'acked' AND q.created_at < ?
+		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.reply_to = q.id
+		                AND a.kind IN ('answer', 'approval_result', 'relay'))
+		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.correlation_id = q.id AND a.kind = 'answer')`
+
 // notifyUnansweredQuestions relays a question_unanswered reminder, once, to
 // the agent a question was sent to once it has sat acked (delivered, never
 // answered) for longer than questionAnswerTimeout. It covers plain answers
@@ -1983,12 +2125,7 @@ const questionAnswerTimeout = 10 * time.Minute
 // loop and this scan skips the question (spec §3's owed-answer scan).
 func (s *Store) notifyUnansweredQuestions(ctx context.Context) error {
 	cutoff := db.Millis(s.Now().Add(-questionAnswerTimeout))
-	rows, err := s.DB.QueryContext(ctx, `SELECT q.id, q.from_agent_id, q.to_agent_id, q.root_item_id,
-		COALESCE(q.item_id, ''), q.payload_json
-		FROM messages q
-		WHERE q.kind = 'question' AND q.origin = 'agent' AND q.state = 'acked' AND q.created_at < ?
-		AND NOT EXISTS (SELECT 1 FROM messages a WHERE a.kind IN ('answer', 'approval_result', 'relay')
-		                AND (a.reply_to = q.id OR (a.kind = 'answer' AND a.correlation_id = q.id)))`, cutoff)
+	rows, err := s.DB.QueryContext(ctx, unansweredQuestionsSQL, cutoff)
 	if err != nil {
 		return err
 	}
@@ -2045,9 +2182,9 @@ func (s *Store) notifyUnansweredQuestions(ctx context.Context) error {
 				return nil
 			}
 			var answered int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages
-				WHERE kind IN ('answer', 'approval_result', 'relay')
-				  AND (reply_to = ? OR (kind = 'answer' AND correlation_id = ?))`, u.ID, u.ID).Scan(&answered); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT
+				(SELECT COUNT(*) FROM messages WHERE reply_to = ? AND kind IN ('answer', 'approval_result', 'relay'))
+				+ (SELECT COUNT(*) FROM messages WHERE correlation_id = ? AND kind = 'answer')`, u.ID, u.ID).Scan(&answered); err != nil {
 				return err
 			}
 			if answered > 0 {

@@ -23,7 +23,6 @@ export const ITEM_STATUSES: readonly ItemStatus[] = [
   "done",
   "cancelled",
 ];
-export type Priority = 0 | 1 | 2 | 3;
 export type TddExempt = "docs" | "config" | "mechanical-rename" | "spike-research";
 
 export interface Progress {
@@ -94,7 +93,6 @@ export interface Item {
   acceptance: string[];
   status: ItemStatus;
   status_before_block: ItemStatus | null;
-  priority: Priority;
   role_hint: string | null;
   tdd_exempt: TddExempt | null;
   waivers?: Waiver[] | null;
@@ -123,6 +121,7 @@ export interface Item {
   active_agents: number; // live sessions in the subtree
   open_requests: number; // open requests on this item
   context: boolean; // view=tree context ancestor; always false for view=flat
+  created_by_assistant?: { client_name: string } | null; // set when a hosted assistant created the item
 }
 
 export interface ItemsResponse {
@@ -167,8 +166,26 @@ export interface Todo {
   item_key?: string;
 }
 
+// One row of an item's activity list, newest first. via/client_name/grant_id are set
+// when a hosted assistant did it.
+export interface ActivityRow {
+  seq: number;
+  kind: "item.changed" | "request.resolved" | "agent.changed";
+  at: number;
+  via?: "assistant";
+  client_name?: string;
+  grant_id?: string;
+  // Who acted when no assistant did: the user, or an agent (named). Absent when the daemon itself did.
+  actor?: "user" | "agent";
+  actor_name?: string;
+  request_kind?: string;
+  state?: string;
+  agent?: string;
+}
+
 export interface ItemDetail {
   item: Item;
+  activity?: ActivityRow[];
   ancestors: Item[]; // root first
   children: Item[];
   deps: { blocked_by: Item[]; blocks: Item[] };
@@ -243,7 +260,6 @@ export interface PatchItemBody {
   title?: string;
   brief?: string;
   acceptance?: string[];
-  priority?: Priority;
   status?: ItemStatus;
   revision: number;
 }
@@ -396,7 +412,9 @@ export type RequestKind =
   | "approve_report"
   | "accept_epic"
   | "accept_fix"
-  | "close_spike";
+  | "close_spike"
+  | "swarm_update" // item-less: a newer Swarm is on main
+  | "mcp_share"; // item-less: an MCP server a worker added could be shared
 export type RequestState =
   | "open"
   | "approved"
@@ -442,7 +460,7 @@ export interface Request {
   confirmed: string[] | null;
   binding: RequestBinding | null;
   response_text: string | null;
-  responded_via: "menubar" | "board" | "cli" | "terminal" | "auto" | null;
+  responded_via: "menubar" | "board" | "cli" | "terminal" | "auto" | "assistant" | null;
   responded_at: number | null;
   created_at: number;
   // True while an approval's native prompt is open in the asking agent's terminal (spec 2.2.1).
@@ -661,4 +679,17 @@ export interface Filter {
   q: string;
   type: ItemType | "";
   status: ItemStatus | "";
+}
+
+/** One row of GET /api/auth/grants: a connected assistant (oauth) or a personal access token (pat). */
+export interface Grant {
+  id: string;
+  name: string;
+  kind: "oauth" | "pat";
+  client_name?: string;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+  expires_at: number | null;
+  last_redirect_host: string;
 }

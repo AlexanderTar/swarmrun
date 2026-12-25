@@ -406,3 +406,27 @@ func TestItemsToolUpdateWithoutRevisionSaysRevisionRequired(t *testing.T) {
 		t.Fatalf("err = %q, must not claim a concurrent change", err)
 	}
 }
+
+// An orchestrator's own item edit is stamped as the agent's, so the item's activity never credits it to the user.
+func TestItemUpdateByAnAgentRecordsTheAgentAsTheActor(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	if _, err := s.call(ctx, seed.Caller, "swarm_items",
+		`{"op":"update","key":"`+seed.TaskKey+`","title":"Renamed by an agent","revision":1}`); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := s.RT.Events.ForItem(ctx, seed.TaskKey, 5)
+	if err != nil || len(evs) == 0 {
+		t.Fatalf("events = %v, %v", evs, err)
+	}
+	var p struct {
+		Actor     string `json:"actor"`
+		ActorName string `json:"actor_name"`
+	}
+	if err := json.Unmarshal(evs[0].Payload, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Actor != "agent" || p.ActorName != seed.Caller.AgentName {
+		t.Errorf("item.changed actor = %+v, want agent %q", p, seed.Caller.AgentName)
+	}
+}

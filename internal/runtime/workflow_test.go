@@ -486,6 +486,39 @@ func TestStartWorkflowValidates(t *testing.T) {
 		}
 	})
 
+	// A research workflow writes notes outside the repo, so it needs no worktree
+	// (and starts on a repo with no commits); a template that commits does.
+	t.Run("research starts without a worktree", func(t *testing.T) {
+		s, _, _ := newStore(t)
+		spec, err := workflow.Resolve(workflow.Spec{Template: "research"}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		orch, taskKey := seedWorkflowTask(t, s, spec)
+		st, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey})
+		if err != nil {
+			t.Fatalf("a research workflow with no worktree must start: %v", err)
+		}
+		if st.State != "running" || len(st.Runs) != 1 || st.Runs[0].Role != "researcher" {
+			t.Fatalf("workflow = %+v, want running with one researcher run", st)
+		}
+	})
+
+	t.Run("debug and mechanical still need a worktree", func(t *testing.T) {
+		for _, tmpl := range []string{"debug", "mechanical", "tdd-reviewed"} {
+			s, _, _ := newStore(t)
+			spec, err := workflow.Resolve(workflow.Spec{Template: tmpl}, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			orch, taskKey := seedWorkflowTask(t, s, spec)
+			_, err = s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey})
+			if err == nil || err.Error() != "Start needs a read-write worktree you own." {
+				t.Fatalf("%s: err = %v, want \"Start needs a read-write worktree you own.\"", tmpl, err)
+			}
+		}
+	})
+
 	t.Run("dependencies open", func(t *testing.T) {
 		s, _, _ := newStore(t)
 		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))

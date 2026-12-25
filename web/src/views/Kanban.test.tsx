@@ -447,3 +447,15 @@ describe("Kanban view (§16.7)", () => {
     }
   });
 });
+
+describe("Kanban cards made by an assistant", () => {
+  it("says who created a card, and only on cards an assistant created", async () => {
+    const d = createMockDaemon();
+    d.db.items.find((i) => i.key === "TASK-101")!.created_by_assistant = { client_name: "Muse" };
+    renderWithDaemon(<Host />, { daemon: d, events: false });
+    expect(
+      await within(await screen.findByTestId("card-TASK-101")).findByText("Created by Muse"),
+    ).toBeInTheDocument();
+    expect(within(card("TASK-102")).queryByText(/Created by/)).not.toBeInTheDocument();
+  });
+});

@@ -66,6 +66,24 @@ describe("mock daemon", () => {
     expect(names.filter((n) => n === "login-form-coder-1")).toHaveLength(0);
   });
 
+  it("refuses the removed item priority and writes nothing", () => {
+    const d = createMockDaemon();
+    const story = d.db.items.find((i) => i.key === "STORY-40")!;
+    const { title, revision } = story;
+    const count = d.db.items.length;
+    const refusal = {
+      status: 400,
+      body: { error: { code: "bad_request", message: expect.stringContaining("was removed") } },
+    };
+    expect(
+      call(d, "PATCH", "/api/items/STORY-40", { title: "New", priority: 1, revision }),
+    ).toMatchObject(refusal);
+    expect(
+      call(d, "POST", "/api/items", { type: "epic", title: "Second", priority: null }),
+    ).toMatchObject(refusal);
+    expect([story.title, story.revision, d.db.items.length]).toEqual([title, revision, count]);
+  });
+
   it("applies and refuses status changes", () => {
     const d = createMockDaemon();
     const story = d.db.items.find((i) => i.key === "STORY-40")!;

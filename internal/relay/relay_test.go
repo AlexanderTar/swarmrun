@@ -251,6 +251,57 @@ func TestOfflinePage(t *testing.T) {
 	}
 }
 
+// Assistants and OAuth clients can't read an HTML page: with no tunnel, the assistant, OAuth and
+// discovery routes get a JSON 503 they can show or retry on; every other path keeps the HTML page.
+func TestOfflineAnswersJSONOnAssistantOAuthAndDiscoveryPaths(t *testing.T) {
+	srv := newRelay(t, relay.Options{})
+	for _, tc := range []struct {
+		path string
+		json bool
+	}{
+		{"/assistant/mcp", true},
+		{"/assistant/", true},
+		{"/assistant", true},
+		{"/oauth/token", true},
+		{"/oauth/register", true},
+		{"/.well-known/oauth-authorization-server", true},
+		{"/.well-known/oauth-protected-resource/assistant/mcp", true},
+		{"/", false},
+		{"/mcp", false},
+		{"/api/items", false},
+		{"/assistants", false},
+		{"/oauthx/token", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			resp, err := http.Post(srv.URL+tc.path, "application/json", strings.NewReader("{}"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "30" {
+				t.Fatalf("got %d Retry-After %q, want 503 and 30", resp.StatusCode, resp.Header.Get("Retry-After"))
+			}
+			if !tc.json {
+				if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+					t.Fatalf("content type %q, want the HTML offline page", ct)
+				}
+				return
+			}
+			if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+				t.Fatalf("content type %q, want application/json; body %q", ct, b)
+			}
+			var got struct{ Error, Message string }
+			if err := json.Unmarshal(b, &got); err != nil {
+				t.Fatalf("body is not JSON: %v: %q", err, b)
+			}
+			if got.Error != "offline" || got.Message != "Swarm is offline" {
+				t.Fatalf("body %+v, want error offline and message Swarm is offline", got)
+			}
+		})
+	}
+}
+
 // The offline page carries the board's favicon (the Liquid Glass app icon), inline, so it needs no second request.
 func TestOfflinePageHasTheAppIcon(t *testing.T) {
 	srv := newRelay(t, relay.Options{})

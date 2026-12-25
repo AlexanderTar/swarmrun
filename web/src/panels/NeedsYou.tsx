@@ -147,7 +147,7 @@ export function NeedsYou(p: {
         {resolved ? (
           <div className="space-y-2">
             <p>{C.resolved}</p>
-            {known && (
+            {known && known.item_key !== "" && (
               <Button
                 type="button"
                 variant="link"

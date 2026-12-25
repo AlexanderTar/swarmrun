@@ -3,6 +3,29 @@ import XCTest
 @testable import SwarmBarKit
 
 final class FixtureTests: XCTestCase {
+    /// swarm_update and mcp_share belong to no item (the daemon sends item_key and item_title as ""), and a
+    /// request kind newer than this build must not take the whole payload down with it.
+    func testItemlessAndFutureRequestKindsDecodeWithTheRestOfThePayload() throws {
+        func row(_ id: String, _ kind: String, key: String = "", title: String = "") -> String {
+            #"{"id":"\#(id)","kind":"\#(kind)","is_hitl":false,"agent_name":"swarm-updater","item_key":"\#(key)","#
+                + #""item_title":"\#(title)","prompt":"SECRET","state":"open","created_at":1,"native_pending":false}"#
+        }
+        let json = "[" + [row("r_update", "swarm_update"), row("r_mcp", "mcp_share"),
+                           row("r_future", "rotate_keys"), row("r_plan", "approve_plan", key: "EPIC-1", title: "Auth")]
+            .joined(separator: ",") + "]"
+        let rows = try JSONDecoder().decode([SwarmRequest].self, from: Data(json.utf8))
+        XCTAssertEqual(rows.map(\.id), ["r_update", "r_mcp", "r_future", "r_plan"])
+        XCTAssertEqual(rows.map { $0.kind.rawValue }.prefix(2), ["swarm_update", "mcp_share"])
+        XCTAssertEqual(rows[3].kind, .approvePlan, "a known kind next to an unknown one still decodes")
+        let lines = rows.map(NeedsYouRow.lines)
+        for l in lines.prefix(3) {
+            XCTAssertFalse(l[0].isEmpty || l[0].hasPrefix(" ·"), "an item-less row names its kind, not an empty item: \(l)")
+            XCTAssertFalse(l.contains("SECRET"), "the agent's prompt stays out of the row")
+        }
+        XCTAssertNotEqual(lines[0][0], lines[1][0], "the two kinds read differently")
+        XCTAssertEqual(lines[3], ["EPIC-1 · Auth", "swarm-updater", "Waiting for your input"])
+    }
+
     func testStateFixtureDecodes() throws {
         let s: StateResponse = try Fixture.decode("state.json")
         XCTAssertEqual(s.agents.map(\.name), [

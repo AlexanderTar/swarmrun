@@ -686,6 +686,9 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 	if err := h.touch(ctx, s0, in); err != nil {
 		return nil, err
 	}
+	if ev != "SessionStart" && h.RT != nil {
+		h.RT.NoteActiveHook(s0.ID)
+	}
 	s, err := h.load(ctx, sessionID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -736,6 +739,10 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 	d, err := h.decide(ctx, kind, a, s, ev, in)
 	if err != nil {
 		return nil, err
+	}
+	// servers the agent adds to its own MCP config are shared (runtime/mcpdetect.go)
+	if h.RT != nil && !d.Block {
+		h.detectMCP(ctx, s, ev, in)
 	}
 	// an open tool call is what marks a worker busy, not stuck (runtime/busy.go);
 	// a denied PreToolUse never runs, and a turn end or new prompt closes any
@@ -987,12 +994,6 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 		}
 
 		if in.Command != "" {
-			if isClaudeCommand(in.Command) {
-				return adapter.HookDecision{
-					Block:  true,
-					Reason: "[swarm] Nested agent invocations via shell are disabled. Use swarm_spawn to delegate work.",
-				}, nil
-			}
 			if blocksWorktreeMutation(in.Command, h.WorktreesDir) {
 				reason := worktreeGuardOrchestrator
 				if s.ParentAgentID != "" {
@@ -1244,6 +1245,16 @@ func rewriteClaudeQuestion(raw []byte, np runtime.NativePrompt) (json.RawMessage
 	if q == nil {
 		return nil, false
 	}
+	// Claude's AskUserQuestion takes at most 4 options. A prompt stored before the cap of 3 agent options can
+	// carry 5: drop "Request changes", since the free-text "Other" Claude adds reaches the same decision.
+	if len(np.Options) > 4 {
+		if i := slices.Index(np.Options, "Request changes"); i >= 0 {
+			np.Options = slices.Delete(slices.Clone(np.Options), i, i+1)
+			if i < len(np.Descriptions) {
+				np.Descriptions = slices.Delete(slices.Clone(np.Descriptions), i, i+1)
+			}
+		}
+	}
 	want := make([]any, len(np.Options))
 	same := q["multiSelect"] != true
 	have, _ := q["options"].([]any)
@@ -1272,4 +1283,19 @@ func rewriteClaudeQuestion(raw []byte, np runtime.NativePrompt) (json.RawMessage
 	q["header"], q["question"], q["options"], q["multiSelect"] = np.Header, np.Question, want, false
 	out, err := json.Marshal(input)
 	return out, err == nil
+}
+
+// detectMCP feeds a session's tool and turn hooks to the MCP add detector. A
+// swarm tool's own calls are skipped: they never touch an agent's MCP config.
+func (h *Handler) detectMCP(ctx context.Context, s *sessionRow, ev string, in adapter.HookInput) {
+	text := in.Command + "\n" + string(in.RawToolInput)
+	switch {
+	case in.IsSwarmTool:
+	case ev == "PreToolUse":
+		h.RT.MCPToolBegin(ctx, s.ID, s.AgentID, in.Cwd, text)
+	case ev == "PostToolUse":
+		h.RT.MCPToolEnd(ctx, s.ID, s.AgentID, text)
+	case endsTurn(ev):
+		h.RT.MCPTurnEnd(ctx, s.ID, s.AgentID)
+	}
 }

@@ -667,7 +667,13 @@ type requestSeed struct {
 // orchestrator (Task 33).
 func newRequestServer(t *testing.T) (*runtimeEnv, requestSeed) {
 	t.Helper()
-	e, base := newRuntimeServer(t)
+	return newRequestServerWith(t, nil)
+}
+
+// newRequestServerWith is newRequestServer with an extra Deps tweak.
+func newRequestServerWith(t *testing.T, extra func(d *Deps)) (*runtimeEnv, requestSeed) {
+	t.Helper()
+	e, base := newRuntimeServerWith(t, extra)
 	ctx := bg
 	agentID := agentIDByName(t, e, base.AgentName)
 	itemID := itemIDByKey(t, e, base.RootKey)
@@ -774,9 +780,12 @@ type confirmSeed struct {
 // newConfirmServer seeds a fresh, unconfirmed epic (repos_version starts at 0,
 // unlike the base tree's already-confirmed root) with two open confirm_repos
 // requests on it (Task 33).
-func newConfirmServer(t *testing.T) (*runtimeEnv, confirmSeed) {
+func newConfirmServer(t *testing.T) (*runtimeEnv, confirmSeed) { return newConfirmServerWith(t, nil) }
+
+// newConfirmServerWith is newConfirmServer with a chance to adjust the server's dependencies.
+func newConfirmServerWith(t *testing.T, extra func(d *Deps)) (*runtimeEnv, confirmSeed) {
 	t.Helper()
-	e, base := newRuntimeServer(t)
+	e, base := newRuntimeServerWith(t, extra)
 	ctx := bg
 	epic, err := e.items.Create(ctx, items.CreateInput{Type: items.Epic, Title: "Confirm me"}, items.User("board"))
 	if err != nil {

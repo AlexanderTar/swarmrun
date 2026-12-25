@@ -20,6 +20,7 @@ export const qk = {
   artifact: (id: string, rev?: number, section?: string) =>
     `artifact:${id}:${rev ?? ""}:${section ?? ""}`,
   advice: (name: string) => `advice:${name}`,
+  grants: "grants" as const,
 };
 
 export const useItems = () => useQuery(qk.items, (a) => a.items());

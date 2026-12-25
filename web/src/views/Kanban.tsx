@@ -11,6 +11,7 @@ import {
 } from "@dnd-kit/core";
 import { ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { ByAssistant } from "../components/ByAssistant";
 import { AgentIcon, Key, TypeIcon } from "../components/icons";
 import { MoveToMenu } from "../components/MoveToMenu";
 import { StatusPill } from "../components/StatusLabel";
@@ -126,6 +127,7 @@ function Card(p: {
         {card.title}
       </p>
       {p.parent && <p className="truncate text-muted-foreground">{p.parent}</p>}
+      {card.created_by_assistant && <ByAssistant client={card.created_by_assistant.client_name} />}
       {p.agent && (
         <p className="flex items-center gap-1">
           <AgentIcon kind={p.agent.agent.kind} />

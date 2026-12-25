@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -197,13 +199,17 @@ func (c *Codex) setupEnv(s Spec) (map[string]string, error) {
 		filepath.Join(c.d.UserHome, ".codex", "skills"), s.Role); err != nil {
 		return nil, err
 	}
-	for _, rel := range []string{"hooks.json", "plugins"} {
-		if err := symlinkIfExists(
-			filepath.Join(c.d.UserHome, ".codex", rel),
-			filepath.Join(codexHome, rel),
-		); err != nil {
-			return nil, err
-		}
+	if err := symlinkIfExists(
+		filepath.Join(c.d.UserHome, ".codex", "hooks.json"),
+		filepath.Join(codexHome, "hooks.json"),
+	); err != nil {
+		return nil, err
+	}
+	// The plugins are a private snapshot, not a link to ~/.codex/plugins:
+	// `codex plugin add` deletes the old plugin folder, which would pull files
+	// out from under a running agent. Made on every launch, Resume included.
+	if err := snapshotCodexPlugins(filepath.Join(c.d.UserHome, ".codex", "plugins"), filepath.Join(codexHome, "plugins")); err != nil {
+		return nil, fmt.Errorf("codex plugin snapshot: %w", err)
 	}
 	// D5: pre-trust s.Cwd in this launch's own CODEX_HOME, so codex never
 	// shows its folder-trust dialog. Best-effort, like Claude's pre-trust:
@@ -211,6 +217,11 @@ func (c *Codex) setupEnv(s Spec) (map[string]string, error) {
 	// the Needs-you escalation are the fallback.
 	if err := writeCodexTrust(codexHome, s.Cwd); err != nil {
 		c.d.Log("codex: pre-trust %s: %v", s.Cwd, err)
+	}
+	// The shared servers go in config.toml (0600), never in -c argv, where ps
+	// would show their secrets. Best-effort like the trust above.
+	if err := writeTOMLMCP(filepath.Join(codexHome, "config.toml"), c.d.sharedServers(kinds.Codex)); err != nil {
+		c.d.Log("codex: shared MCP servers: %v", err)
 	}
 	return map[string]string{"CODEX_HOME": codexHome}, nil
 }
@@ -460,14 +471,17 @@ func writeCodexTrust(codexHome, cwd string) error {
 		changed = true
 	}
 	if !changed {
-		return nil // already trusted under every key; do not rewrite the file
+		// already trusted under every key: no rewrite, but a 0644 copy
+		// (an older Swarm's) must not stay readable once shared MCP servers
+		// are written to it
+		return os.Chmod(cfg, 0o600)
 	}
 	doc["projects"] = projects
 	out, err := toml.Marshal(doc)
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(cfg, out, 0o644)
+	return writeSecretFile(cfg, out)
 }
 
 type codexTranscriptEnvelope struct {
@@ -614,3 +628,77 @@ func (c *Codex) AssistantTextSinceLastTurn(transcriptPath string) (string, bool)
 
 // RenameCommand implements SessionRenamer.
 func (*Codex) RenameCommand(name string) (string, bool) { return "/rename " + name, true }
+
+// snapshotCodexPlugins replaces dst with a copy of the plugin cache src, built
+// from hard links so it costs inodes, not bytes: an update that deletes a
+// plugin folder only removes src's names, and the snapshot keeps the files.
+// (ponytail: a file rewritten in place would show through. Probed 2026-12-08
+// on codex 0.162.1 in a scratch CODEX_HOME: `plugin marketplace upgrade` only
+// touches .tmp/marketplaces, outside plugins/, and `plugin add` of a new or the
+// same version writes a new folder (new inodes) and deletes the old one. The
+// upgrade path is a real copy.) A missing
+// src leaves no snapshot. A dst that is an older launch's link to src is
+// removed as a link, never written through.
+func snapshotCodexPlugins(src, dst string) error {
+	if err := os.RemoveAll(dst); err != nil {
+		return err
+	}
+	if _, err := os.Stat(src); err != nil {
+		return nil
+	}
+	tmp := dst + ".new"
+	if err := os.RemoveAll(tmp); err != nil {
+		return err
+	}
+	err := filepath.WalkDir(src, func(path string, e fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		to := filepath.Join(tmp, rel)
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case e.IsDir():
+			return os.MkdirAll(to, info.Mode().Perm()|0o700)
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(target, to)
+		case info.Mode().IsRegular():
+			if os.Link(path, to) == nil {
+				return nil
+			}
+			return copyFile(path, to, info.Mode().Perm()) // another volume, or links refused
+		}
+		return nil // sockets and the like
+	})
+	if err == nil {
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		os.RemoveAll(tmp)
+	}
+	return err
+}
+
+func copyFile(src, dst string, perm fs.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

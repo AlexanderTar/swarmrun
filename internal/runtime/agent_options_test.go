@@ -50,6 +50,13 @@ func TestFinishPromptUsesAgentOptions(t *testing.T) {
 func acceptWithOptions(t *testing.T) (*Store, string, Request) {
 	t.Helper()
 	s, _, _ := newStore(t)
+	ses, req := openAcceptWithOptions(t, s)
+	return s, ses, req
+}
+
+// openAcceptWithOptions runs acceptWithOptions' story on a store the caller built, so it can keep the fake tmux.
+func openAcceptWithOptions(t *testing.T, s *Store) (string, Request) {
+	t.Helper()
 	ctx := context.Background()
 	key, orch, _, err := s.StartSpike(ctx, SpikeInput{Name: "Bump deps", Intent: "chore", Kind: Fake, Model: "fake-1"})
 	if err != nil {
@@ -79,7 +86,7 @@ func acceptWithOptions(t *testing.T) (*Store, string, Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, ses, req
+	return ses, req
 }
 
 func bindingValue(t *testing.T, s *Store, id, path string) string {
@@ -139,6 +146,7 @@ func TestSwarmAskApprovalOptionsStoredAndUsedInNativePrompt(t *testing.T) {
 	ctx := context.Background()
 	ses, _, planID, _ := approvedFeatureSpike(t, s)
 	for name, opts := range map[string][]FinishOption{
+		"four":     {{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}},
 		"five":     {{Label: "a"}, {Label: "b"}, {Label: "c"}, {Label: "d"}, {Label: "e"}},
 		"reserved": {{Label: "Request changes"}},
 	} {

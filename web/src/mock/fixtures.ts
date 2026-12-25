@@ -1,12 +1,14 @@
 import { makeAgent } from "../logic/agentActions";
 import { makeItem } from "../logic/tree";
 import type {
+  ActivityRow,
   Advice,
   AgentCatalogEntry,
   AgentNode,
   Artifact,
   CatalogModel,
   Checkpoint,
+  Grant,
   Item,
   Repo,
   ReposResponse,
@@ -35,6 +37,9 @@ export interface MockDb {
   settings: Settings;
   catalog: AgentCatalogEntry[];
   repos: ReposResponse;
+  grants: Grant[];
+  /** Item detail's activity list, by item key (newest first). */
+  activity?: Record<string, ActivityRow[]>;
   // Test switches for POST /api/spikes and POST /api/items/{key}/orchestrator.
   failAttachments?: boolean;
   force413?: boolean;
@@ -62,7 +67,6 @@ function items(): Item[] {
       key: "EPIC-12",
       title: "Authentication",
       status: "in_progress",
-      priority: 1,
       created_at: NOW - 3000 * MIN,
       repos: ["repo_chat"],
       repos_version: 1,
@@ -115,7 +119,6 @@ function items(): Item[] {
       title: "Login crash",
       status: "blocked",
       status_before_block: "in_progress",
-      priority: 2,
       created_at: NOW - 2000 * MIN,
       progress: { done: 1, total: 2, unit: "tasks" },
     }),
@@ -133,7 +136,6 @@ function items(): Item[] {
       key: "BUG-8",
       title: "Upload retry",
       status: "in_review",
-      priority: 2,
       created_at: NOW - 1500 * MIN,
       open_requests: 1,
       revision: 4,
@@ -142,7 +144,6 @@ function items(): Item[] {
       key: "SPIKE-3",
       title: "Offline mode",
       status: "awaiting_approval",
-      priority: 2,
       created_at: NOW - 100 * MIN,
       spike_intent: "feature",
       open_requests: 4,
@@ -153,7 +154,6 @@ function items(): Item[] {
       key: "SPIKE-4",
       title: "Retry banner copy",
       status: "in_progress",
-      priority: 2,
       created_at: NOW - 90 * MIN,
       spike_intent: "feature",
       open_requests: 1,
@@ -163,7 +163,6 @@ function items(): Item[] {
       key: "SPIKE-5",
       title: "Crash on resume",
       status: "awaiting_approval",
-      priority: 2,
       created_at: NOW - 80 * MIN,
       spike_intent: "debug",
       open_requests: 1,
@@ -172,14 +171,12 @@ function items(): Item[] {
       key: "EPIC-20",
       title: "Billing",
       status: "draft",
-      priority: 2,
       created_at: NOW - 70 * MIN,
     }),
     makeItem({
       key: "EPIC-30",
       title: "Legacy cleanup",
       status: "done",
-      priority: 3,
       created_at: NOW - 9000 * MIN,
       progress: { done: 1, total: 1, unit: "stories" },
     }),
@@ -800,6 +797,56 @@ function repos(): ReposResponse {
   };
 }
 
+const DAY = 24 * 60 * MIN;
+
+function grants(): Grant[] {
+  return [
+    {
+      id: "grt_claude",
+      name: "Claude",
+      kind: "oauth",
+      client_name: "Claude",
+      scopes: ["read", "write", "control"],
+      created_at: NOW - 3 * DAY,
+      last_used_at: NOW - 5 * MIN,
+      expires_at: null,
+      last_redirect_host: "claude.ai",
+    },
+    {
+      id: "grt_muse",
+      name: "Muse",
+      kind: "oauth",
+      client_name: "Muse",
+      scopes: ["read", "write", "control", "approve"],
+      created_at: NOW - 9 * DAY,
+      last_used_at: NOW - 2 * 60 * MIN,
+      expires_at: null,
+      last_redirect_host: "muse.example",
+    },
+    {
+      id: "grt_grok",
+      name: "Grok",
+      kind: "oauth",
+      client_name: "Grok",
+      scopes: ["read"],
+      created_at: NOW - 40 * DAY,
+      last_used_at: null,
+      expires_at: null,
+      last_redirect_host: "grok.com",
+    },
+    {
+      id: "grt_pat",
+      name: "ci-readonly",
+      kind: "pat",
+      scopes: ["read"],
+      created_at: NOW - 8 * DAY,
+      last_used_at: NOW - DAY,
+      expires_at: NOW + 82 * DAY,
+      last_redirect_host: "",
+    },
+  ];
+}
+
 export function seed(): MockDb {
   return {
     token: "mock-token",
@@ -816,14 +863,15 @@ export function seed(): MockDb {
     settings: settings(),
     catalog: catalog(),
     repos: repos(),
+    grants: grants(),
   };
 }
 
 // Paging fixtures: the default seed stays small for the existing view tests; this variant adds
 // generated roots to take the forest past 30 top-level items so board paging (view=board) is
 // exercised by the paging unit tests, the mock serve daemon (dev/Playwright) and the e2e suite.
-// Priority cycles so the page order is deterministic; created_at stays older than every
-// hand-written root except EPIC-30, whose done tree sorts last by priority anyway.
+// Each generated root has its own created_at, older than every hand-written root except
+// EPIC-30, which stays the oldest and so sorts last.
 export function seedPaged(n = 40): MockDb {
   const db = seed();
   for (let i = 0; i < n; i++) {
@@ -835,7 +883,6 @@ export function seedPaged(n = 40): MockDb {
         // done (final) so Hierarchy collapses the generated child by default: one row per root,
         // so a tall viewport genuinely fits early pages and the settle re-check is exercised.
         status: "done",
-        priority: (i % 4) as 0 | 1 | 2 | 3,
         created_at: NOW - (4000 + i) * MIN,
       }),
       // One task per generated root so Kanban's task lanes grow with every page: without it

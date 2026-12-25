@@ -20,6 +20,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/items"
+	"github.com/AlexanderTar/swarmrun/internal/mcpdetect"
 	"github.com/AlexanderTar/swarmrun/internal/repos"
 	"github.com/AlexanderTar/swarmrun/internal/settings"
 	"github.com/AlexanderTar/swarmrun/internal/worktree"
@@ -42,6 +43,11 @@ const (
 	KindAcceptEpic     RequestKind = "accept_epic"
 	KindAcceptFix      RequestKind = "accept_fix"
 	KindCloseSpike     RequestKind = "close_spike"
+	// KindSwarmUpdate (a newer Swarm is on origin/main) and KindMCPShare (an MCP server a worker
+	// added could be shared with every agent) belong to the installation, not to an item: their
+	// requests have no ItemID and are decided by a handler registered with RegisterRequestHandler.
+	KindSwarmUpdate RequestKind = "swarm_update"
+	KindMCPShare    RequestKind = "mcp_share"
 )
 
 type RequestState string
@@ -349,6 +355,11 @@ type Pane struct {
 	Pid        int
 }
 
+// ErrNoServer is what Tmux.Panes returns when the tmux server cannot be
+// reached (its socket is gone or nothing listens on it). That is not "no
+// panes": sessions can still be running on a server this daemon has lost.
+var ErrNoServer = errors.New("tmux server unreachable")
+
 // Tmux is the spawner seam; *spawn.Spawner implements it (Task 4).
 type Tmux interface {
 	Start(ctx context.Context, name, cwd string, env map[string]string, argv []string) error
@@ -394,29 +405,43 @@ type UsageReader interface {
 // Task 12 adds Tmux/Adapters/Worktree/Notify/Bin/DaemonURL/OSEnv/BaseEnv/After;
 // Task 26 adds Advisor.
 type Store struct {
-	DB        *db.DB
-	Events    *events.Store
-	Items     *items.Store
-	Repos     *repos.Service
-	Settings  *settings.Store
-	Catalog   *catalog.Service
-	Home      string // SWARM_HOME
-	Now       func() time.Time
-	Log       func(format string, args ...any)
-	Tmux      Tmux
-	Adapters  map[AgentKind]adapter.Adapter
-	Worktree  *worktree.Service
-	Notify    Notifier
-	Usage     UsageReader                                 // internal/usagegate.Gate; nil means the usage-fallback feature never triggers
-	Advisor   Advisor                                     // internal/advisor.Service (Tasks 25-27); nil means no swarm_advise wiring
-	Exec      execx.Runner                                // runner for prerun commands; nil means execx.Run
-	Bin       string                                      // absolute path to the swarm binary
-	DaemonURL string                                      // http://127.0.0.1:<cfg.Port>; never :7777 in a fixture
-	OSEnv     func(string) string                         // nil means os.Getenv
-	BootedAt  time.Time                                   // when the daemon started; MCP traffic is remembered in memory, so mcp_down skips sessions that predate it (zero: none skipped)
-	BaseEnv   func(func(string) string) map[string]string // always supplied by cmd/swarm; never defaulted here
-	After     func(time.Duration) <-chan time.Time        // nil means time.After
-	Go        func(func())                                // nil means `go f()`; tests run it inline
+	mcp         mcpTrackers // the MCP add detector (mcpdetect.go)
+	reqHandlers reqHandlers // item-less request kinds' decision handlers (requesthandlers.go)
+	pluginHolds pluginHolds // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
+
+	DB       *db.DB
+	Events   *events.Store
+	Items    *items.Store
+	Repos    *repos.Service
+	Settings *settings.Store
+	Catalog  *catalog.Service
+	Home     string // SWARM_HOME
+	UserHome string // the user's home: where agents' own config (~/.claude.json) lives
+	// MCPFS is the filesystem MCP detection reads (nil means the real one); MCPAdds, when set,
+	// receives the servers an agent added instead of the share policy (a test seam).
+	MCPFS   mcpdetect.FS
+	MCPAdds func(ctx context.Context, a Agent, adds []mcpdetect.Added)
+	// PluginsWait and PluginsAfter are the test seams of the launch's plugins.lock
+	// hold (pluginlock.go): how it sleeps while an update runs, and how it
+	// schedules the release when no first hook comes. Nil means real time.
+	PluginsWait  func(context.Context, time.Duration) bool
+	PluginsAfter func(time.Duration, func()) (stop func())
+	Now          func() time.Time
+	Log          func(format string, args ...any)
+	Tmux         Tmux
+	Adapters     map[AgentKind]adapter.Adapter
+	Worktree     *worktree.Service
+	Notify       Notifier
+	Usage        UsageReader                                 // internal/usagegate.Gate; nil means the usage-fallback feature never triggers
+	Advisor      Advisor                                     // internal/advisor.Service (Tasks 25-27); nil means no swarm_advise wiring
+	Exec         execx.Runner                                // runner for prerun commands; nil means execx.Run
+	Bin          string                                      // absolute path to the swarm binary
+	DaemonURL    string                                      // http://127.0.0.1:<cfg.Port>; never :7777 in a fixture
+	OSEnv        func(string) string                         // nil means os.Getenv
+	BootedAt     time.Time                                   // when the daemon started; MCP traffic is remembered in memory, so mcp_down skips sessions that predate it (zero: none skipped)
+	BaseEnv      func(func(string) string) map[string]string // always supplied by cmd/swarm; never defaulted here
+	After        func(time.Duration) <-chan time.Time        // nil means time.After
+	Go           func(func())                                // nil means `go f()`; tests run it inline
 
 	// ScratchRoot is Claude Code's per-uid scratch root (ReclaimScratchpads);
 	// empty means /tmp/claude-<uid>. Tests point it at a temp dir.
@@ -462,12 +487,17 @@ type Store struct {
 	turnMu             sync.Mutex              // serializes setTurn's memory transition with its row write (turn.go), so a concurrent close and open cannot persist out of order
 	wakeSubs           map[string][]chan string
 	mcpSeen            map[string]map[string]bool // session -> JSON-RPC methods its shim has sent to /mcp (mcpdown.go)
+	firstActiveAt      map[string]time.Time       // session -> its first hook other than SessionStart (mcpdown.go)
 	// lastAliveAt is P0-crash-3 (2026-09-19): the last reconcile tick that saw
 	// each live session's pane present and correctly owned (§10.6's resolveDead
 	// doc comment has the incident). Same D57 reasoning as the rest of this
 	// block: a daemon restart just resets a session's grace window back to
 	// counting from its own StartedAt, exactly like a session on its first tick.
 	lastAliveAt map[string]time.Time
+	// tmuxLost is true from the first Reconcile tick that found the tmux
+	// server unreachable with live sessions until a listing works again, so
+	// the user is told once per outage (reconcile.go tmuxUnreachable).
+	tmuxLost bool
 	// promptState is per (session|title) retry/escalation state for visible
 	// prompts reconcile itself matches and drives; in-memory like
 	// lastAliveAt. hasEscalatedPrompt also checks the DB directly (an open

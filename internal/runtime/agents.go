@@ -187,6 +187,9 @@ func (s *Store) Preflight(ctx context.Context, in PreflightInput) error {
 	// it cannot parse, so a flag that changed under us blocks the spawn with a
 	// message the user can act on, rather than launching an unauthenticated agent.
 	if err := a.AuthOK(ctx); err != nil {
+		if errors.Is(err, adapter.ErrAuthCheckTimeout) {
+			return fmt.Errorf("couldn't check the %s sign-in (timed out); try again.", in.Kind.Display())
+		}
 		return fmt.Errorf("%s isn't signed in. Run `%s` in a terminal.", in.Kind.Display(), loginCommand(in.Kind))
 	}
 	models, _, err := s.Catalog.ModelsFor(ctx, in.Kind)
@@ -1635,8 +1638,11 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	// Every error after the insert must retire this session. Launch, pre-run,
 	// and stale-pane cleanup can fail before Tmux.Start; leaving their rows
 	// spawning would make a later exhausted retry look live forever.
+	// Hold the plugins still while this launch reads them, until its first hook.
+	s.holdPluginsForLaunch(ctx, ses.ID)
 	defer func() {
 		if retErr != nil {
+			s.releasePluginsForLaunch(ses.ID)
 			if err := s.failSession(context.WithoutCancel(ctx), a, ses, retErr.Error()); err != nil {
 				s.logf("start session %s: record failure: %v", a.Name, err)
 			}
@@ -1735,6 +1741,9 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		}
 	}
 
+	// Codex and Grok rewrite their config wholesale below: take any server the
+	// agent added to it since its last turn first.
+	s.captureMCPAdds(ctx, a)
 	var l adapter.Launch
 	if resume {
 		l, err = ad.Resume(spec)
@@ -1744,6 +1753,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	if err != nil {
 		return Session{}, err
 	}
+	s.recordMCPBaseline(a, ses.ID, cwd)
 
 	var lastStdout string
 	for _, cmd := range l.PreRun {
@@ -1789,6 +1799,9 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	if err := s.Tmux.Kill(ctx, a.Name); err != nil {
 		return Session{}, err
 	}
+	// The kill above only reaches the server this daemon is connected to; a
+	// pane left on a lost one is ended by its recorded pid (BUG-199).
+	s.killStalePanes(ctx, a, ses.ID)
 	if err := s.Tmux.Start(ctx, a.Name, cwd, env, l.Argv); err != nil {
 		return Session{}, err
 	}

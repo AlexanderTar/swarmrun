@@ -52,6 +52,7 @@ func TestRulesCoverSection175(t *testing.T) {
 		"workflow.escalated":      {"attention", "Workflow needs a decision", "{KEY}: workflow needs a decision — {reason}", "swarm.agent"},
 		"worktree.retained":       {"attention", "Worktree kept", "The worktree for {ROOT-KEY} has {detail} and was kept.", "swarm.info"},
 		"tmux.unknown":            {"attention", "Unknown tmux session", "{name} is running but Swarm has no record of it.", "swarm.info"},
+		"tmux.unreachable":        {"attention", "Can't reach tmux", "Swarm lost its tmux server while {N} agent(s) were running. It leaves them alone until the server answers again.", "swarm.info"},
 		"request.confirm_repos":   {"action", "Confirm repositories", "{KEY}: {name} proposes {N} repositories{expansion}.", "swarm.approval"},
 		"request.close_spike":     {"action", "Close spike?", "{KEY}: {name} found nothing to build ({resolution}).", "swarm.approval"},
 		"request.question":        {"action", "Answer needed", "{KEY}: {prompt}", "swarm.question"},
@@ -67,6 +68,16 @@ func TestRulesCoverSection175(t *testing.T) {
 		"pr.checks_failed": {"attention", "PR checks failed", "{KEY}: {repo} #{N} — {checks}", "swarm.agent"},
 		// CHORE-64: the orchestrator's finishing summary, not a fixed "all PRs merged".
 		"item.merged": {"info", "{KEY} done", "{summary}", "swarm.info"},
+		// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it
+		// and the words it quoted as theirs.
+		"mcp.shared":                          {"info", "MCP server shared", "{name} added {server}. Every agent can use it from its next launch.", "swarm.info"},
+		"mcp.offered":                         {"action", "Share an MCP server?", "{name} added {server}. Approve it in Needs you to share it with every agent.", "swarm.approval"},
+		"swarm.update_failed":                 {"attention", "Swarm update failed", "{detail}", "swarm.info"},
+		"swarm.update_ready":                  {"action", "Swarm update ready", "{subject} is on origin/main. Approve it in Needs you to install it.", "swarm.approval"},
+		"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},
+		"request.assistant_changes_requested": {"attention", "Sent back by {client}", "{KEY}: {client} sent back {subject}: “{comment}”", "swarm.approval"},
+		"request.assistant_answered":          {"attention", "Answered by {client}", "{KEY}: {client} answered: “{comment}”", "swarm.question"},
+		"request.assistant_closed":            {"attention", "Closed by {client}", "{KEY}: {client} closed the spike.", "swarm.approval"},
 	}
 	for kind, w := range want {
 		r, ok := Rules[kind]

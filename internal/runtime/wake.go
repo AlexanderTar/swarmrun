@@ -146,7 +146,7 @@ func (s *Store) wakeCandidates(ctx context.Context) ([]wakeRow, error) {
 	if len(out) == 0 {
 		return out, nil
 	}
-	panes, err := s.Tmux.Panes(ctx)
+	panes, err := s.panesOrNone(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -398,7 +398,7 @@ func (s *Store) pasteSessionRenames(ctx context.Context) (map[string]bool, error
 	if len(due) == 0 {
 		return pasted, nil
 	}
-	panes, err := s.Tmux.Panes(ctx)
+	panes, err := s.panesOrNone(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -761,7 +761,8 @@ func (s *Store) WakeLoop(ctx context.Context, every time.Duration) {
 }
 
 // flushSuppressed delivers one digest per agent holding suppressed rows for
-// kind, then deletes the rows. The digest precedes the reset wake in the same
+// kind, then deletes the rows. Held outcome relays (wholeRelayEvents) go out first
+// as their own relay messages with the full payload; the digest precedes the reset wake in the same
 // batch, so the parent learns what piled up while it was quota-dead at the
 // cost of one message instead of hundreds.
 func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
@@ -795,13 +796,24 @@ func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 			group = append(group, all[0])
 			all = all[1:]
 		}
+		var whole []json.RawMessage
 		lines := make([]string, 0, len(group))
 		for _, g := range group {
-			sample := g.sample
+			count, sample := g.count, g.sample
+			if wholeRelayEvents[g.event] {
+				var held []json.RawMessage
+				if json.Unmarshal([]byte(g.sample), &held) == nil && len(held) > 0 {
+					whole = append(whole, held...)
+					if count -= len(held); count <= 0 {
+						continue
+					}
+					sample = string(held[len(held)-1])
+				}
+			}
 			if len(sample) > 120 {
 				sample = sample[:120]
 			}
-			lines = append(lines, fmt.Sprintf("%s x%d while %s exhausted: %s", g.event, g.count, kind, sample))
+			lines = append(lines, fmt.Sprintf("%s x%d while %s exhausted: %s", g.event, count, kind, sample))
 		}
 		for {
 			body, err := json.Marshal(map[string]any{"lines": lines, "suppressed": true})
@@ -810,9 +822,17 @@ func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 			}
 			if len(body) <= maxDigest || len(lines) == 0 {
 				err := s.tx(ctx, func(tx *sql.Tx) error {
-					if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
-						ToAgentID: id, RootItemID: root, Payload: body}); err != nil {
-						return err
+					for _, p := range whole {
+						if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "relay", Origin: "daemon",
+							ToAgentID: id, RootItemID: root, Payload: p}); err != nil {
+							return err
+						}
+					}
+					if len(lines) > 0 {
+						if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
+							ToAgentID: id, RootItemID: root, Payload: body}); err != nil {
+							return err
+						}
 					}
 					_, err := tx.ExecContext(ctx, `DELETE FROM suppressed_relays WHERE agent_id = ?`, id)
 					return err
@@ -831,14 +851,15 @@ func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 // quotaWakePending reports whether a quota-reset wake has anything to give
 // sessionID (BUG-37, chore-43 decision 6): unacked inbox messages, an open
 // request the agent raised, or no turn-ending checkpoint yet this session --
-// a session mid-task may have stalled on the limit, so it is woken. One whose
+// (a request the user deferred is not one: BUG-224) a session mid-task may have stalled on the limit, so it is woken. One whose
 // latest checkpoint is blocked/handoff/completed/failed/integrated, with an
 // empty inbox and no open requests, is idle by choice and is not.
 func (s *Store) quotaWakePending(ctx context.Context, agentID, sessionID string) (bool, error) {
 	var pending bool
 	err := s.DB.QueryRowContext(ctx, `SELECT
 		EXISTS (SELECT 1 FROM messages WHERE to_agent_id = ?1 AND state != 'acked')
-		OR EXISTS (SELECT 1 FROM requests WHERE agent_id = ?1 AND state = 'open')
+		OR EXISTS (SELECT 1 FROM requests WHERE agent_id = ?1 AND state = 'open'
+			AND json_extract(binding_json, '$.deferred_at') IS NULL)
 		OR COALESCE((SELECT kind FROM checkpoints WHERE session_id = ?2
 			ORDER BY created_at DESC, rowid DESC LIMIT 1), '')
 			NOT IN ('blocked', 'handoff', 'completed', 'failed', 'integrated')`,

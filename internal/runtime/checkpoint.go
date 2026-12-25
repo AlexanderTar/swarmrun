@@ -51,6 +51,10 @@ func progressNextFor(kind AgentKind) string {
 
 const tddMissingCopy = `TDD evidence missing: record the failing test run (phase: "red", ok: false, with its "cmd" and a "note" quoting the failure message) before the passing run (phase: "green", ok: true, with its "cmd") in this round.`
 
+// tddTaggedNoUnitsCopy follows tddMissingCopy when a task with no units got
+// "unit"-tagged evidence but no tag holds a red-before-green pair.
+const tddTaggedNoUnitsCopy = ` This task has no units, but its evidence carries "unit" tags: each tag counts on its own, so a tag needs its own red run before its green run (or leave "unit" off).`
+
 const tddIncompleteTail = `add the test command as "cmd", and on the failing run a "note" quoting the failure message.`
 const pausedTool = "paused: finish your handoff and stop."
 
@@ -133,7 +137,7 @@ type CheckpointInput struct {
 	// Waive records waivers on the root before the integrated checks run
 	// (integrated only; an empty Reason removes the gate's waiver).
 	Waive []Waiver
-	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–4);
+	// FinishOptions are the orchestrator's free-form finish choices (integrated only, 1–3);
 	// the accept request offers them plus "Request changes".
 	FinishOptions []FinishOption
 }
@@ -150,15 +154,16 @@ type FinishOption struct {
 	Description string `json:"description"`
 }
 
-// validateFinishOptions enforces 1–4 unique labels of 1–80 runes, descriptions up to 300,
-// and never the daemon's own "Request changes".
+// validateFinishOptions enforces 1–3 unique labels of 1–80 runes, descriptions up to 300,
+// and never the daemon's own "Request changes". Three is the cap for every agent kind: the prompt adds
+// "Request changes", and Claude's AskUserQuestion takes at most 4 options (BUG-190).
 func validateFinishOptions(opts []FinishOption) error {
 	if len(opts) == 0 {
 		return nil
 	}
 	bad := &items.Error{Code: items.CodeBadRequest,
-		Message: "finish_options needs 1–4 options with unique labels of 1–80 characters."}
-	if len(opts) > 4 {
+		Message: "finish_options needs 1–3 options with unique labels of 1–80 characters."}
+	if len(opts) > 3 {
 		return bad
 	}
 	seen := map[string]bool{}
@@ -595,6 +600,9 @@ type earlierProof struct {
 	render bool // a render entry (a render unit's proof), not a red-then-green pair
 	heads  map[string]string
 	endMs  int64
+	// redMs and greenMs are when the unit's first red and its green were
+	// recorded (unix milliseconds); both are 0 for a render entry.
+	redMs, greenMs int64
 }
 
 // carryFromEarlierAgents drops from left the units an earlier agent of this
@@ -603,15 +611,19 @@ type earlierProof struct {
 //   - this round's evidence (entries) does not mention it (touching it again
 //     needs its own red then green),
 //   - its green was recorded with the worktree HEAD at that moment, and the
-//     first commit after that HEAD on the way to the new sha is a plain
-//     commit the earlier agent made while active (so it is in the history of
-//     what is being completed, not merged in and not the fresh agent's), and
+//     unit's commit is a plain commit the earlier agent made while active (so
+//     it is in the history of what is being completed, not merged in and not
+//     the fresh agent's): that HEAD itself when it was made between the
+//     unit's red and its green (red, commit, green), otherwise the first
+//     commit after it (red, green, commit), and
 //   - no commit made after the earlier agent ended touches a file that
 //     commit changed (the unit's code did not change in this round).
 //
-// ponytail: the unit's commit is "the first commit after its green", which
-// holds for the one-commit-per-unit protocol (green, commit, next unit); two
-// greens anchored to the same HEADs are ambiguous, so neither carries. Change
+// ponytail: the unit's commit is the recorded HEAD when its time falls between
+// the unit's red and green, else "the first commit after its green": both
+// orders of the one-commit-per-unit protocol. A previous unit's commit made
+// late, between this unit's red and green, would be taken for this unit's;
+// two greens anchored to the same HEADs are ambiguous, so neither carries. Change
 // detection is by file: a fresh agent editing a file a carried unit's commit
 // touched (even for another unit) forces new red/green or a waiver.
 func (s *Store) carryFromEarlierAgents(ctx context.Context, tx *sql.Tx, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int, proofOf func(int) string) ([]int, error) {
@@ -681,7 +693,7 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 	}
 	defer rows.Close()
 	var endMs int64
-	reds := map[int]bool{}
+	reds := map[int]int64{} // unit -> first red's checkpoint time
 	proofs := map[int]earlierProof{}
 	for rows.Next() {
 		var at int64
@@ -700,9 +712,13 @@ func (s *Store) earlierAgentProofs(ctx context.Context, tx *sql.Tx, agentID stri
 			}
 			switch {
 			case v.Phase == "red" && !v.OK:
-				reds[v.Unit] = true
-			case v.Phase == "green" && v.OK && reds[v.Unit] && len(v.Heads) > 0:
-				proofs[v.Unit] = earlierProof{heads: v.Heads}
+				if _, seen := reds[v.Unit]; !seen {
+					reds[v.Unit] = at
+				}
+			case v.Phase == "green" && v.OK && len(v.Heads) > 0:
+				if redAt, seen := reds[v.Unit]; seen {
+					proofs[v.Unit] = earlierProof{heads: v.Heads, redMs: redAt, greenMs: at}
+				}
 			case v.Phase == "render" && v.OK && hasPath(v.Note) && len(v.Heads) > 0:
 				proofs[v.Unit] = earlierProof{render: true, heads: v.Heads}
 			}
@@ -757,16 +773,8 @@ func (s *Store) unitCommitCarries(ctx context.Context, wts []rwWorktree, refs []
 			if strings.HasPrefix(g.SHA, "-") {
 				continue // never let a declared sha pose as a git option
 			}
-			// First commit descending from the anchor on the way to g.SHA.
-			out, err := s.git(ctx, w.Path, "rev-list", "--reverse", "--first-parent", "--ancestry-path", "--parents", anchor+".."+g.SHA)
-			first, _, _ := strings.Cut(out, "\n")
-			f := strings.Fields(first)
-			if err != nil || len(f) != 2 { // none, or a merge commit
-				continue
-			}
-			c := f[0]
-			ct, err := s.git(ctx, w.Path, "show", "-s", "--format=%ct", c)
-			if n, perr := strconv.ParseInt(ct, 10, 64); err != nil || perr != nil || n > endSec {
+			c := s.unitCommit(ctx, w.Path, anchor, g.SHA, p)
+			if c == "" {
 				continue
 			}
 			files, err := s.git(ctx, w.Path, "diff-tree", "-z", "--root", "--no-commit-id", "--name-only", "-r", c)
@@ -790,6 +798,38 @@ func (s *Store) unitCommitCarries(ctx context.Context, wts []rwWorktree, refs []
 		}
 	}
 	return false
+}
+
+// unitCommit returns the commit that holds p's unit on the way to sha, or "".
+// It is the recorded anchor itself when that is a plain commit made between
+// the unit's red and green (red, commit, green); otherwise the first commit
+// descending from the anchor, which the earlier agent made before it ended
+// (red, green, commit).
+func (s *Store) unitCommit(ctx context.Context, path, anchor, sha string, p earlierProof) string {
+	endSec := p.endMs / 1000
+	plain := func(c string) bool {
+		ct, err := s.git(ctx, path, "show", "-s", "--format=%ct", c)
+		n, perr := strconv.ParseInt(ct, 10, 64)
+		return err == nil && perr == nil && n <= endSec
+	}
+	if p.greenMs > p.redMs { // red and green in one checkpoint leave no room for a commit between
+		out, err := s.git(ctx, path, "show", "-s", "--format=%P %ct", anchor)
+		parents, ct, _ := strings.Cut(out, " ")
+		if n, perr := strconv.ParseInt(ct, 10, 64); err == nil && perr == nil && n >= p.redMs/1000 && n <= p.greenMs/1000 && n <= endSec &&
+			len(strings.Fields(parents)) == 1 { // a merge or root commit is not a unit's own
+			if _, err := s.git(ctx, path, "merge-base", "--is-ancestor", anchor, sha); err == nil {
+				return anchor
+			}
+		}
+	}
+	// First commit descending from the anchor on the way to sha.
+	out, err := s.git(ctx, path, "rev-list", "--reverse", "--first-parent", "--ancestry-path", "--parents", anchor+".."+sha)
+	first, _, _ := strings.Cut(out, "\n")
+	f := strings.Fields(first)
+	if err != nil || len(f) != 2 || !plain(f[0]) { // none, a merge commit, or after the agent ended
+		return ""
+	}
+	return f[0]
 }
 
 // stampHeads returns vs with each unit-tagged green or render carrying the HEAD of
@@ -1302,6 +1342,11 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 		}
 	}
 	needPair := !batched && proofOf(0) == items.ProofTest || len(pairs) > 0
+	if !batched && len(pairs) == 0 && needPair {
+		// A task with no units has no unit space to pin evidence to: any tag's
+		// own pair counts, as it does for a package-wide fix-round finding.
+		packageWide = true
+	}
 	if batched && len(pairs) == 0 && packageWide && len(testUnits) > 0 {
 		needPair = true
 	}
@@ -1313,7 +1358,11 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 		case len(missing) > 0:
 			return tddMissingUnitsError(missing)
 		case !ok:
-			return &items.Error{Code: items.CodeBadRequest, Message: tddMissingCopy}
+			msg := tddMissingCopy
+			if !batched && slices.ContainsFunc(entries, func(v Verify) bool { return v.Unit != 0 }) {
+				msg += tddTaggedNoUnitsCopy
+			}
+			return &items.Error{Code: items.CodeBadRequest, Message: msg}
 		}
 	}
 	var noRender, noPath []int
@@ -2149,9 +2198,12 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			// CHORE-64: work that changed no repo has no PR or merge to offer; the orchestrator says how it finishes.
 			if len(in.Git) == 0 && len(in.FinishOptions) == 0 {
 				return &items.Error{Code: items.CodeBadRequest, Message: "An integrated checkpoint with no git needs " +
-					"finish_options: 1–4 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
+					"finish_options: 1–3 ways to finish work that changed no repository (e.g. \"Accept as done\")."}
 			}
 			if err := validateFinishOptions(in.FinishOptions); err != nil {
+				return err
+			}
+			if err := s.refuseOpenChild(ctx, tx, it, in.Git); err != nil {
 				return err
 			}
 			if len(in.Waive) > 0 {
@@ -2778,4 +2830,46 @@ func optionsJSON(opts []FinishOption) string {
 	}
 	b, _ := json.Marshal(opts)
 	return string(b)
+}
+
+// refuseOpenChild refuses an integrated checkpoint on a root that still has an open child task (BUG-209).
+// Reconcile opens the finish request only once every child is done or cancelled and the integrated checkpoint is newer
+// than the last child change, so a checkpoint written earlier can never open one: accepting it would only mislead.
+// A draft follow-up under a Done root is exempt only while the checkpoint changes nothing: when it carries new
+// work the root reopens and the draft would keep the finish request closed, so it is refused like any open child.
+func (s *Store) refuseOpenChild(ctx context.Context, tx *sql.Tx, it items.Item, git []GitRef) error {
+	if it.Type != items.Epic && it.Type != items.Bug && it.Type != items.Chore {
+		return nil
+	}
+	q := `SELECT key, status FROM items WHERE parent_id = ? AND archived_at IS NULL AND status NOT IN ('done', 'cancelled')`
+	if it.Status == items.Done {
+		reopens, err := s.integratesNewWork(ctx, tx, it.ID, "", git)
+		if err != nil {
+			return err
+		}
+		if !reopens {
+			q += ` AND status != 'draft'`
+		}
+	}
+	rows, err := tx.QueryContext(ctx, q+` ORDER BY created_at, rowid`, it.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var open []string
+	for rows.Next() {
+		var key, status string
+		if err := rows.Scan(&key, &status); err != nil {
+			return err
+		}
+		open = append(open, fmt.Sprintf("%s (%s)", key, strings.ReplaceAll(status, "_", " ")))
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf("Can't integrate %s yet: %s still open. "+
+		"Finish or cancel it, then write integrated; the finish question opens then.", it.Key, strings.Join(open, ", "))}
 }

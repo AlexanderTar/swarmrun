@@ -179,6 +179,7 @@ func newDoctor(home, daemonURL string) install.Doctor {
 		Session: sessionLookup(home),
 		Tunnel:  tunnelProbe(home, daemonURL),
 		LAN:     lanProbe(home, daemonURL),
+		Now:     time.Now,
 	}
 }
 
@@ -226,7 +227,10 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 	dry := fs.Bool("dry-run", false, "print what would change")
 	plugins := fs.Bool("plugins", false, "only install or update the superpowers plugins and graphify")
 	yes := fs.Bool("yes", false, "answer the Swarm 1.x removal prompt with yes")
+	noPlugins := fs.Bool("no-plugins", false, "leave the superpowers plugins as they are (what the self-update runs; the hourly updater owns them)")
 	live := fs.Bool("live", false, liveUsage)
+	source := fs.String("source", "", "the Swarm source checkout the self-update pulls and builds; recorded with the PATH this runs with")
+	sourceOnly := fs.Bool("source-only", false, "with --source, record it and stop (what make install runs)")
 	if code, done := parse(fs, args); done {
 		return code
 	}
@@ -235,7 +239,20 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	isolate(&cfg, *live)
+	if *sourceOnly && *source == "" {
+		fmt.Fprintln(stderr, "swarm: --source-only needs --source")
+		return 2
+	}
+	if *source != "" && !*dry {
+		if err := recordSource(cfg, *source); err != nil {
+			return fail(stderr, err)
+		}
+		if *sourceOnly {
+			return 0
+		}
+	}
 	o := agentsOpts(cfg, *yes, *plugins, os.Stdin, stdout)
+	o.NoPlugins = *noPlugins
 	o.ClaudeSessions = daemonClaudeSessions(*home, *base)
 	if *plugins {
 		if err := installAgents(context.Background(), o); err != nil {
@@ -258,6 +275,27 @@ func cmdInstall(args []string, stdout, stderr io.Writer) int {
 		return fail(stderr, err)
 	}
 	return 0
+}
+
+// recordSource writes the absolute checkout, the PATH this process runs with (a launchd job has
+// no shell PATH of its own) and the commit being installed, for the self-update.
+func recordSource(cfg install.Config, dir string) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
+	if fi, err := os.Stat(abs); err != nil || !fi.IsDir() {
+		return fmt.Errorf("%s is not a folder: pass the Swarm source checkout", abs)
+	}
+	if err := cfg.RecordSource(abs, install.LaunchPath(os.Getenv("PATH"), cfg.UserHome)); err != nil {
+		return err
+	}
+	// make install builds the checkout's HEAD; the self-update compares origin/main with this
+	// commit. Not a git checkout (or no git): record none, and the check falls back to HEAD.
+	if out, err := execx.Run(context.Background(), "git", "-C", abs, "rev-parse", "HEAD"); err == nil {
+		return cfg.RecordInstalled(strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // cmdRestart restarts the installed daemon (bootout, wait, bootstrap) after

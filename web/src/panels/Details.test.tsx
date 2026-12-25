@@ -1,11 +1,11 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { toast as sonner } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { G } from "../copy";
 import { useConnection } from "../data/hooks";
 import { createMockDaemon } from "../mock/daemon";
 import { SessionProvider } from "../state/session";
 import { renderWithDaemon } from "../test/render";
-import { comboText, pickOption } from "../test/select";
 import type { DetailsProps } from "../views/props";
 import { Details } from "./Details";
 
@@ -468,7 +468,7 @@ describe("Details panel (§16.9)", () => {
     expect(d.calls.some((c) => c.path.endsWith("/terminal"))).toBe(false);
     expect(document.querySelector("[data-sonner-toast]")).toBeNull();
   });
-  it("shows the breadcrumb, title, status and priority", async () => {
+  it("shows the breadcrumb, title and status, with no priority control", async () => {
     setup("STORY-40");
     expect(await screen.findByText("EPIC-12 › STORY-40")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Login" })).toBeInTheDocument();
@@ -476,7 +476,8 @@ describe("Details panel (§16.9)", () => {
       "aria-haspopup",
       "menu",
     );
-    expect(comboText("Priority")).toBe("P2");
+    expect(screen.queryByRole("combobox", { name: "Priority" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Priority")).not.toBeInTheDocument();
     expect(screen.getByText("Story")).toBeInTheDocument();
     const header = screen.getByText("EPIC-12 › STORY-40").parentElement?.parentElement;
     expect(within(header!).getByRole("button", { name: "In progress" })).toBeInTheDocument();
@@ -530,7 +531,7 @@ describe("Details panel (§16.9)", () => {
     ).toBeInTheDocument();
   });
 
-  it("changes status and priority, and explains refusals", async () => {
+  it("changes status and explains refusals", async () => {
     const { user, daemon } = setup("TASK-103");
     await user.click(await screen.findByRole("button", { name: "Ready" }));
     expect(await screen.findByRole("menuitem", { name: /^Done/ })).toHaveAttribute(
@@ -544,12 +545,6 @@ describe("Details panel (§16.9)", () => {
       }),
     );
     expect(await screen.findByText("Moved TASK-103 to Blocked")).toBeInTheDocument();
-    await pickOption(user, "Priority", "P0");
-    await waitFor(() =>
-      expect(daemon.calls.filter((c) => c.method === "PATCH").at(-1)?.body).toMatchObject({
-        priority: 0,
-      }),
-    );
   });
 
   it("routes Done on an epic to acceptance", async () => {
@@ -615,7 +610,9 @@ describe("Details panel (§16.9)", () => {
           item: { ...(base.item as object), title: "Refetched title" },
         },
       });
-      await pickOption(user, "Priority", "P0");
+      // any saved edit refetches the detail
+      await user.click(screen.getByRole("button", { name: "Authentication" }));
+      await user.type(screen.getByRole("textbox", { name: "Title" }), " v2{Enter}");
       await screen.findByRole("button", { name: "Refetched title" });
       expect(screen.getByRole("tab", { name: chosenTab })).toHaveAttribute("aria-selected", "true");
     },
@@ -899,18 +896,20 @@ describe("Details panel (§16.9)", () => {
     expect(screen.queryByRole("button", { name: "Password reset form" })).not.toBeInTheDocument();
   });
 
-  it("disables the priority select and edit triggers while a patch is in flight", async () => {
+  it("disables the status and edit triggers while a patch is in flight", async () => {
     const d = createMockDaemon();
     const release = d.hold("PATCH /api/items/TASK-103");
     const { user } = setup("TASK-103", {}, d);
     const titleButton = await screen.findByRole("button", { name: "Password reset form" });
     const briefButton = screen.getByRole("button", { name: "Brief" });
-    await pickOption(user, "Priority", "P0");
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Priority" })).toBeDisabled());
+    const statusButton = screen.getByRole("button", { name: "Ready" });
+    await user.click(statusButton);
+    await user.click(screen.getByRole("menuitem", { name: /^Blocked/ }));
+    await waitFor(() => expect(statusButton).toBeDisabled());
     expect(titleButton).toBeDisabled();
     expect(briefButton).toBeDisabled();
     release();
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Priority" })).toBeEnabled());
+    await waitFor(() => expect(briefButton).toBeEnabled());
   });
 
   it("disables an open title editor while its save is in flight", async () => {
@@ -989,5 +988,98 @@ describe("Details panel (§16.9)", () => {
     expect(d.calls.some((c) => c.path === "/api/items/TASK-101" && c.method === "PATCH")).toBe(
       false,
     );
+  });
+});
+
+describe("Details attribution", () => {
+  const MIN = 60_000;
+  it("says which assistant created the item, under the title", async () => {
+    const d = createMockDaemon();
+    d.db.items.find((i) => i.key === "TASK-102")!.created_by_assistant = { client_name: "Muse" };
+    setup("TASK-102", {}, d);
+    expect(await screen.findByText(/Created by Muse \(assistant\)/)).toBeInTheDocument();
+  });
+
+  it("shows no assistant line on an item the board created", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByText(/Created by .*\(assistant\)/)).not.toBeInTheDocument();
+  });
+
+  it("lists activity newest first, naming the user, agent or assistant that acted and no one when unknown", async () => {
+    const d = createMockDaemon();
+    const at = Date.now();
+    d.db.activity = {
+      "TASK-102": [
+        {
+          seq: 5,
+          kind: "request.resolved",
+          at: at - MIN,
+          via: "assistant",
+          client_name: "Muse",
+          grant_id: "g1",
+          request_kind: "approve_plan",
+          state: "approved",
+        },
+        { seq: 4, kind: "item.changed", at: at - 3 * MIN, actor: "user" },
+        {
+          seq: 3,
+          kind: "item.changed",
+          at: at - 4 * MIN,
+          actor: "agent",
+          actor_name: "epic-orchestrator",
+        },
+        { seq: 2, kind: "item.changed", at: at - 5 * MIN },
+        {
+          seq: 1,
+          kind: "item.changed",
+          at: at - 9 * MIN,
+          via: "assistant",
+          client_name: "Claude",
+          grant_id: "g2",
+        },
+      ],
+    };
+    setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(5);
+    const chip = (i: number) => within(rows[i]!).queryByText(G.assistantChip);
+    // The assistant, by its own name and chip.
+    expect(rows[0]).toHaveTextContent("Muse");
+    expect(rows[0]).toHaveTextContent(G.didRequest("approve_plan", "approved"));
+    expect(chip(0)).toBeInTheDocument();
+    // "You" only where the daemon says the user acted.
+    expect(rows[1]).toHaveTextContent(G.you);
+    expect(rows[2]).toHaveTextContent("epic-orchestrator");
+    expect(rows[2]).not.toHaveTextContent(G.you);
+    // No actor recorded: no subject at all, so never "You" and never an assistant.
+    expect(rows[3]).not.toHaveTextContent(G.you);
+    expect(rows[3]).toHaveTextContent(G.itemChanged);
+    for (const i of [1, 2, 3]) expect(chip(i)).not.toBeInTheDocument();
+    expect(rows[4]).toHaveTextContent("Claude");
+    expect(chip(4)).toBeInTheDocument();
+  });
+
+  it("shows the first 20 activity rows and the rest after Show more", async () => {
+    const d = createMockDaemon();
+    d.db.activity = {
+      "TASK-102": Array.from({ length: 25 }, (_, i) => ({
+        seq: 100 - i,
+        kind: "item.changed" as const,
+        at: Date.now() - i * MIN,
+      })),
+    };
+    const { user } = setup("TASK-102", {}, d);
+    const list = await screen.findByRole("list", { name: "Activity" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(20);
+    await user.click(screen.getByRole("button", { name: "Show more" }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(25);
+  });
+
+  it("has no Activity section when there is no activity", async () => {
+    setup("TASK-102");
+    await screen.findByText("Overview");
+    expect(screen.queryByRole("heading", { name: "Activity" })).not.toBeInTheDocument();
   });
 });

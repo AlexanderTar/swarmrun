@@ -119,6 +119,9 @@ export const C = {
   signingIn: "Signing in…",
   signOut: "Sign out",
   account: "Account",
+  connectedAssistants: "Connected assistants",
+  connectedAssistantsHint:
+    "Assistants and tokens that can use your board. Revoke one to cut it off right away.",
   wrongLogin: "Wrong email or password.",
   tooManyAttempts: (seconds?: number) => {
     if (seconds === undefined) return "Too many attempts. Try again later.";
@@ -129,6 +132,8 @@ export const C = {
   newOrchestrator: "New orchestrator",
   newChore: "New chore",
   newItem: "New item",
+  /** The New button reads just "New" on a phone, where the row is tight; its accessible name stays the full label. */
+  newItemShort: "New",
   search: "Search name or key…",
   searchShort: "Search",
   type: "Type",
@@ -191,6 +196,8 @@ export const C = {
   approveSection: "Approve section",
   approvePlan: "Approve plan",
   approveReport: "Approve report",
+  approveSwarmUpdate: "Approve update",
+  approveMcpShare: "Approve MCP share",
   acceptEpic: "Finish epic",
   acceptFix: "Finish fix",
   createPrAutoMerge: "Create PR + auto-merge",
@@ -234,7 +241,6 @@ export const C = {
   acknowledge: "Acknowledge",
   retry: "Retry",
   agents: "Agents",
-  priority: "Priority",
   advisor: "Advisor",
   noAdvisor: "No advisor",
   notSupported: "Not supported",
@@ -365,7 +371,7 @@ export const T = {
   toastAcked: (name: string) => `Acknowledged ${name}`,
   toastRetrying: (name: string) => `Retrying ${name}`,
   toastTerminal: (name: string) => `Opening terminal for ${name}`,
-  toastApproved: (key: string) => `Approved ${key}`,
+  toastApproved: (key: string) => (key ? `Approved ${key}` : "Approved"),
   toastSpikeClosed: (key: string) => `Closed ${key}`,
   toastChangesSent: (who: string) => `Sent change request to ${who}`,
   toastReposConfirmed: (n: number) => `Confirmed ${n} ${n === 1 ? "repository" : "repositories"}`,
@@ -433,3 +439,138 @@ export const T = {
     joinParts(["Advice", advisor, duration, tokens, cost]),
   advisorTotals: (tokens: string, cost: string) => joinParts(["Advisor", `${tokens} tokens`, cost]),
 };
+
+/** The Connected assistants sheet. */
+export const G = {
+  createdBy: (client: string) => `Created by ${client}`,
+  createdByLong: (client: string, age: string) => `Created by ${client} (assistant) · ${age}`,
+  activity: "Activity",
+  you: "You",
+  agentActor: "An agent",
+  assistantChip: "Assistant",
+  showMore: "Show more",
+  didItemChanged: "changed it",
+  didAgent: (agent: string) => (agent ? `controlled ${agent}` : "controlled an agent"),
+  // Rows with no named actor (the user, an agent or Swarm itself): the payload doesn't say who, so no subject.
+  itemChanged: "Changed",
+  agentChanged: (agent: string) =>
+    agent ? `${agent}'s state changed` : "An agent's state changed",
+  requestResolved: (state: string) =>
+    state === "changes_requested"
+      ? "Request sent back"
+      : state === "answered"
+        ? "Question answered"
+        : "Request resolved",
+  didRequest: (kind: string, state: string) => {
+    if (state === "changes_requested") return "sent it back";
+    if (state === "answered") return "answered a question";
+    if (state === "approved") {
+      if (kind === "approve_plan") return "approved the plan";
+      if (kind === "approve_section") return "approved the spec";
+      if (kind === "approve_report") return "approved the report";
+      if (kind === "close_spike") return "closed the spike";
+      if (kind === "confirm_repos") return "confirmed the repositories";
+      return "accepted it";
+    }
+    return "resolved a request";
+  },
+  loading: "Loading…",
+  loadFailed: (reason: string) => `Couldn't load connected assistants: ${reason}`,
+  tryAgain: "Try again",
+  emptyTitle: "No assistants connected",
+  emptyBody: "Add Swarm as a connector in Claude, Grok or Muse, then sign in here when it asks.",
+  assistants: "Assistants",
+  tokens: "Access tokens",
+  tokensHint: "For tools that can't sign in. Make one on this Mac with",
+  tokensCommand: "swarm auth tokens create",
+  change: "Change",
+  revoke: "Revoke",
+  changeFor: (name: string) => `Change permissions for ${name}`,
+  revokeFor: (name: string) => `Revoke ${name}`,
+  revoking: "Revoking…",
+  connected: (age: string) => `Connected ${age}`,
+  created: (age: string) => `Created ${age}`,
+  lastUsed: (age: string) => `Last used ${age}`,
+  neverUsed: "Never used",
+  expiresIn: (span: string) => `Expires in ${span}`,
+  expiredAgo: (age: string) => `Expired ${age}`,
+  changesApply: (name: string) =>
+    `Changes apply from ${name}'s next request. Anything it already did stays as it is.`,
+  cancel: "Cancel",
+  save: "Save",
+  saving: "Saving…",
+  saveFailed: (reason: string) => `Couldn't save: ${reason}`,
+  saved: (name: string) => `${name}'s permissions changed`,
+  revokeTitle: (name: string) => `Revoke ${name}?`,
+  revokeAssistantBody: (name: string) =>
+    `${name} loses access to Swarm right away. What it already did stays on the board. To use it again, connect it again from ${name}.`,
+  revokeTokenBody:
+    "Anything using this token stops working right away. What it already did stays on the board.",
+  revoked: (name: string) => `${name} revoked`,
+};
+
+/** The assistant sign-in and consent screens (/oauth/authorize). */
+export const A = {
+  loading: "Loading…",
+  signInTail: " wants to connect to Swarm. Sign in to continue.",
+  ranOutTitle: "Your sign-in ran out",
+  ranOutBody: (client: string) =>
+    `Sign in again to finish connecting ${client}. The permissions you picked are kept.`,
+  connectTitle: (client: string) => `Connect ${client} to Swarm`,
+  connectBody: (client: string) =>
+    `${client} will work on your board as an assistant. Everything it does is labelled with its name.`,
+  returnTo: "After you choose, you go back to",
+  hostThisComputer: "(an app on this computer)",
+  hostYourDevice: "(an app on your device)",
+  canDo: (client: string) => `What ${client} can do`,
+  footnote: (client: string) =>
+    `With Write and Control, ${client} can create and start work from what it reads. Nothing is merged without your answer unless you tick Approve.`,
+  signedInAs: (email: string) => `Signed in as ${email}`,
+  deny: "Deny",
+  allow: "Allow",
+  connecting: "Connecting…",
+  couldntConnect: (client: string) => `Couldn't connect ${client}`,
+  offline: "Swarm is offline. Try again when your Mac is back.",
+  offlineTitle: "Can't reach Swarm",
+  unusableTitle: "This link can't be used",
+  badRedirectBody:
+    "It would send you to an address the assistant didn't register, so Swarm stopped it. Nothing was connected.",
+  badRedirectHint:
+    "Start connecting again from the assistant. If this keeps happening, remove Swarm from it and add it again.",
+  badClientBody:
+    "Swarm doesn't recognise the assistant that sent you here, or the link is out of date. Nothing was connected.",
+  badClientHint: "Start connecting again from the assistant.",
+  openBoard: "Open the board",
+  deniedTitle: (client: string) => `${client} wasn't connected`,
+  deniedBody: (client: string) => `${client} can't use your board. You can close this page.`,
+  connectedTitle: (client: string) => `${client} is connected`,
+  connectedBody: (client: string) => `You can return to ${client}.`,
+  connectedHint:
+    "To change what it can do or revoke it, open the board, then Account menu → Connected assistants.",
+  backTo: (client: string) => `Back to ${client}`,
+  scopes: {
+    read: {
+      name: "Read",
+      line: "See items, agents, requests, artifacts, notifications and settings.",
+    },
+    write: {
+      name: "Write",
+      line: "Create, edit and move items, and change their dependencies. It can't start work.",
+    },
+    control: {
+      name: "Control",
+      line: "Start work and spikes, pause, resume or cancel agents, and answer their questions.",
+    },
+    approve: {
+      name: "Approve",
+      line: "Approve or send back specs, plans and reports, choose how finished work is merged, and close spikes.",
+      warning:
+        "Leave this off unless you trust everything it reads. A misleading email could get work approved or merged.",
+    },
+    admin: {
+      name: "Admin",
+      line: "Change settings and agent instructions, add repos, and read what agents print in their terminals.",
+      warning: "Terminal output can include passwords and keys. Leave this off unless you need it.",
+    },
+  },
+} as const;

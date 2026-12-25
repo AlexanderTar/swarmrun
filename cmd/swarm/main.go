@@ -18,6 +18,7 @@ Commands:
   daemon [--port N]                run the daemon (launchd or systemd starts it)
   install [--plugins] [--yes] [--live]  set up the daemon service, agent integrations and the superpowers plugins
   restart [--live]                 restart the installed daemon (use after make install; never launchctl kickstart -k)
+  update --check-env               show the build tools and signing identity the Swarm self-update helper finds
   uninstall [--live]               remove the daemon service and agent integrations (keeps data)
   migrate [--dry-run | --resume | --rollback] [--live]   import Swarm 1.x data and cut over
   doctor [--json] [--legacy]       check prerequisites, agents, skills, Ollama, signing; --legacy reports 1.x state
@@ -26,6 +27,8 @@ Commands:
   repos [--rescan] | repos add PATH
   kb search QUERY | kb status
   mcp                              the stdio MCP server every agent launches
+  mcp list | add NAME --url U | add NAME -- CMD... | add-json NAME JSON|- | remove|enable|disable NAME
+                                   the MCP servers every new agent loads (secrets kept in ~/.swarm/mcp/secrets.json, mode 0600)
   hook <agent> <event>             the hook client every agent's config calls
   new --name N --intent feature|debug|chore [--repo PATH...] [--agent A --model M --effort E] [--request TEXT]
   start KEY [--agent A --model M --effort E] [--repo PATH...]
@@ -46,6 +49,7 @@ Commands:
   confirm-repos REQ PATH... [--comment TEXT]
   request-changes REQ COMMENT
   auth set|status|logout-all       the email and password for remote (lan, tunnel) access
+  auth tokens create|list|revoke   personal access tokens and connected assistants
   tunnel enable [--url wss://RELAY] | disable | status   reach the board through the relay (needs swarm auth set)
   lan enable | disable | status   serve the board on the local network as swarm.local (needs swarm auth set)
   usage [--refresh]
@@ -83,6 +87,8 @@ func runWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 		return cmdInstall(args[1:], stdout, stderr)
 	case "restart":
 		return cmdRestart(args[1:], stdout, stderr)
+	case "update":
+		return cmdUpdate(args[1:], stdout, stderr)
 	case "uninstall":
 		return cmdUninstall(args[1:], stdout, stderr)
 	case "migrate":

@@ -917,6 +917,7 @@ func TestIntegratedRequiresGitAndVerificationAndIsOrchestratorOnly(t *testing.T)
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, wSes := worker(t, s)
+	finishEpicChildren(t, s)
 	oSes, _ := s.LatestSession(ctx, orch.ID)
 	if _, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Integrated,
 		Summary: "merged"}); err == nil {
@@ -2762,6 +2763,7 @@ func TestIntegratedNeedsIntegrationVerify(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
+	finishEpicChildren(t, s)
 	oSes, err := s.LatestSession(ctx, orch.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -2805,6 +2807,7 @@ func TestIntegratedNeedsFinalReviewPass(t *testing.T) {
 	s, _, _ := newStore(t)
 	ctx := context.Background()
 	orch, _, _ := worker(t, s)
+	finishEpicChildren(t, s)
 	oSes, err := s.LatestSession(ctx, orch.ID)
 	if err != nil {
 		t.Fatal(err)

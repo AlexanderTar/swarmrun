@@ -40,6 +40,7 @@ func hookEndsTurn(ev string) bool {
 // turn open. cursor's UserPromptSubmit (beforeSubmitPrompt) is not a turn
 // start. grok's shutdown Stop is not a turn end.
 func (s *Store) NoteHookTurn(sessionID string, kind kinds.AgentKind, event string, blocked bool, reason string) {
+	s.releasePluginsForLaunch(sessionID) // the agent has loaded its plugins: an update may run
 	now := s.now()
 	if event == "Stop" && kind == Grok && reason == "shutdown" {
 		s.touchLastHook(sessionID, now)

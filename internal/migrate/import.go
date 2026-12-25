@@ -295,9 +295,9 @@ func insertItem(ctx context.Context, tx *sql.Tx, r itemRow, parentID, rootID str
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO items
 		(id, key, type, parent_id, root_id, title, brief, acceptance_json, status, status_before_block,
-		 priority, confirmed_repos_json, repos_version, repo_hints_json, suggested_repos_json,
+		 confirmed_repos_json, repos_version, repo_hints_json, suggested_repos_json,
 		 legacy_key, sort_order, revision, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 2, '[]', 0, '[]', ?, ?, ?, 1, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, '[]', 0, '[]', ?, ?, ?, 1, ?, ?)`,
 		id, key, r.Type, parent, rootID, r.Title, Brief(r.Source.InitialContext, r.Source.HandoffNote),
 		status, before, string(suggested), legacy, r.SortOrder, created, updated); err != nil {
 		return "", err

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/db"
+	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/items"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 	"github.com/AlexanderTar/swarmrun/internal/workflow"
@@ -41,6 +42,12 @@ type itemWire struct {
 	CreatedAt      int64           `json:"created_at"`
 	UpdatedAt      int64           `json:"updated_at"`
 	Context        bool            `json:"context"`
+	// CreatedByAssistant is set on an item a hosted assistant created; the board's cards say "by <client>".
+	CreatedByAssistant *createdByAssistant `json:"created_by_assistant"`
+}
+
+type createdByAssistant struct {
+	ClientName string `json:"client_name"`
 }
 
 func orNull(s string) *string {
@@ -67,6 +74,9 @@ func (s *Server) itemOut(ctx context.Context, it items.Item) (itemWire, error) {
 		SpikeIntent: orNull(it.SpikeIntent), OriginSpikeID: orNull(it.OriginSpikeID),
 		LegacyKey: orNull(it.LegacyKey), Progress: it.Progress, Context: it.Context,
 		CreatedAt: db.Millis(it.CreatedAt), UpdatedAt: db.Millis(it.UpdatedAt)}
+	if it.CreatedByGrantID != "" {
+		w.CreatedByAssistant = &createdByAssistant{ClientName: it.CreatedByClient}
+	}
 	if it.ArchivedAt != nil {
 		ms := db.Millis(*it.ArchivedAt)
 		w.ArchivedAt = &ms
@@ -174,6 +184,10 @@ func (s *Server) listItems(w http.ResponseWriter, r *http.Request) {
 		s.listBoard(w, r)
 		return
 	}
+	if q.Get("view") == "compact" {
+		s.listCompact(w, r)
+		return
+	}
 	list, n, err := s.Items.List(r.Context(), items.ListFilter{View: q.Get("view"), Type: items.Type(q.Get("type")),
 		Status: items.Status(q.Get("status")), Q: q.Get("q"), Root: q.Get("root"), Match: q.Get("match")})
 	if err != nil {
@@ -228,6 +242,43 @@ func (s *Server) listBoard(w http.ResponseWriter, r *http.Request) {
 		"roots_total": page.RootsTotal, "next_cursor": page.NextCursor})
 }
 
+// compactRowWire is one row of the paged compact listing the assistant's
+// swarm_items_list reads: no text, so a page stays small however long the briefs are.
+type compactRowWire struct {
+	Key          string       `json:"key"`
+	Type         items.Type   `json:"type"`
+	Title        string       `json:"title"`
+	Status       items.Status `json:"status"`
+	UpdatedAt    int64        `json:"updated_at"`
+	OpenRequests int          `json:"open_requests"`
+}
+
+// listCompact serves view=compact: open top-level items by default, at most
+// limit rows (default 50, capped at 200) and an opaque cursor for the next page.
+func (s *Server) listCompact(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	limit := 0
+	if ls := q.Get("limit"); ls != "" {
+		n, err := strconv.Atoi(ls)
+		if err != nil || n < 1 {
+			s.writeErr(w, apiErr(http.StatusBadRequest, "bad_request", "limit must be a positive number."))
+			return
+		}
+		limit = n
+	}
+	page, err := s.Items.ListCompact(r.Context(), items.CompactFilter{Status: items.Status(q.Get("status")),
+		Type: items.Type(q.Get("type")), Root: q.Get("root"), Q: q.Get("q"), Cursor: q.Get("cursor"), Limit: limit})
+	if err != nil {
+		s.writeErr(w, err)
+		return
+	}
+	rows := make([]compactRowWire, len(page.Rows))
+	for i, c := range page.Rows {
+		rows[i] = compactRowWire(c)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": rows, "next_cursor": page.NextCursor})
+}
+
 func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		RequestID  string   `json:"request_id"`
@@ -236,6 +287,8 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		Brief      string   `json:"brief"`
 		Acceptance []string `json:"acceptance"`
 		ParentKey  string   `json:"parent_key"`
+		// removed field: raw so any value, null included, reaches the store's refusal
+		Priority json.RawMessage `json:"priority"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		s.writeErr(w, err)
@@ -247,7 +300,7 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 	}
 	s.idempotent(w, r, body.RequestID, "POST /api/items", http.StatusCreated, func(ctx context.Context) (any, error) {
 		it, err := s.Items.Create(ctx, items.CreateInput{Type: items.Type(body.Type), Title: body.Title,
-			Brief: body.Brief, Acceptance: body.Acceptance, ParentKey: body.ParentKey}, items.User(via(r)))
+			Brief: body.Brief, Acceptance: body.Acceptance, ParentKey: body.ParentKey, Priority: body.Priority}, items.User(via(r)))
 		if err != nil {
 			return nil, err
 		}
@@ -256,6 +309,58 @@ func (s *Server) createItem(w http.ResponseWriter, r *http.Request) {
 		}
 		return s.itemOut(ctx, it)
 	})
+}
+
+// activityRowWire is one row of an item's activity list, built from the stored
+// events (no events endpoint). Via, ClientName and GrantID are set when an
+// assistant caused it.
+type activityRowWire struct {
+	Seq         int64  `json:"seq"`
+	Kind        string `json:"kind"`
+	At          int64  `json:"at"`
+	Via         string `json:"via,omitempty"`
+	ClientName  string `json:"client_name,omitempty"`
+	GrantID     string `json:"grant_id,omitempty"`
+	Actor       string `json:"actor,omitempty"`      // user or agent, when no assistant did it
+	ActorName   string `json:"actor_name,omitempty"` // the agent's name
+	RequestKind string `json:"request_kind,omitempty"`
+	State       string `json:"state,omitempty"`
+	Agent       string `json:"agent,omitempty"`
+}
+
+const activityLimit = 50
+
+// activityOut is the item's recent activity, newest first.
+func (s *Server) activityOut(ctx context.Context, key string) ([]activityRowWire, error) {
+	evs, err := s.Events.ForItem(ctx, key, activityLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]activityRowWire, 0, len(evs))
+	for _, ev := range evs {
+		var p struct {
+			Via        string `json:"via"`
+			ClientName string `json:"client_name"`
+			GrantID    string `json:"grant_id"`
+			Actor      string `json:"actor"`
+			ActorName  string `json:"actor_name"`
+			Kind       string `json:"kind"`
+			State      string `json:"state"`
+			Name       string `json:"name"`
+		}
+		if json.Unmarshal(ev.Payload, &p) != nil {
+			continue
+		}
+		row := activityRowWire{Seq: ev.Seq, Kind: ev.Type, At: ev.CreatedAt, Via: p.Via, ClientName: p.ClientName, GrantID: p.GrantID, Actor: p.Actor, ActorName: p.ActorName}
+		switch ev.Type {
+		case events.RequestResolved:
+			row.RequestKind, row.State = p.Kind, p.State
+		case events.AgentChanged:
+			row.Agent = p.Name
+		}
+		out = append(out, row)
+	}
+	return out, nil
 }
 
 func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
@@ -286,6 +391,10 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := map[string]any{"item": item, "agents": []any{}, "requests": []any{}, "artifacts": []any{}}
+	if out["activity"], err = s.activityOut(ctx, key); err != nil {
+		s.writeErr(w, err)
+		return
+	}
 	// RT is nil in a P1-only harness (no P2 wired yet, D13); once wired (always
 	// true from cmd/swarm's daemon, Task 35), these three fill in.
 	if s.RT != nil {
@@ -391,14 +500,14 @@ func (s *Server) getItem(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) patchItem(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Title           *string       `json:"title"`
-		Brief           *string       `json:"brief"`
-		Acceptance      *[]string     `json:"acceptance"`
-		Priority        *int          `json:"priority"`
-		Status          *items.Status `json:"status"`
-		ResolvedBy      *string       `json:"resolved_by"`
-		AbandonUnmerged bool          `json:"abandon_unmerged"`
-		Revision        *int          `json:"revision"`
+		Title           *string         `json:"title"`
+		Brief           *string         `json:"brief"`
+		Acceptance      *[]string       `json:"acceptance"`
+		Priority        json.RawMessage `json:"priority"` // removed field, as in createItem
+		Status          *items.Status   `json:"status"`
+		ResolvedBy      *string         `json:"resolved_by"`
+		AbandonUnmerged bool            `json:"abandon_unmerged"`
+		Revision        *int            `json:"revision"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		s.writeErr(w, err)

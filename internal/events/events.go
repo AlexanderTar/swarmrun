@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 )
 
@@ -22,6 +23,7 @@ const (
 	SettingsChanged   = "settings.changed"
 	CatalogChanged    = "catalog.changed"
 	ReposChanged      = "repos.changed"
+	GrantsChanged     = "grants.changed"
 
 	AgentChanged        = "agent.changed"
 	AgentDetached       = "agent.detached"
@@ -31,6 +33,30 @@ const (
 	TerminalOpen        = "terminal.open"
 	WorktreeDiscarded   = "worktree.discarded"
 )
+
+// attributed are the events that say who caused them: the assistant, or else the
+// user or agent the call's context names. Work the daemon does on its own
+// carries neither, so its events keep their old shape.
+var attributed = map[string]bool{ItemChanged: true, ItemResolved: true, RequestResolved: true, AgentChanged: true}
+
+// withFields adds string fields to a JSON object payload; any other payload is left alone.
+func withFields(body []byte, fields map[string]string) []byte {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(body, &obj) != nil || obj == nil {
+		return body
+	}
+	for k, v := range fields {
+		if v == "" {
+			continue
+		}
+		obj[k], _ = json.Marshal(v)
+	}
+	out, err := json.Marshal(obj)
+	if err != nil {
+		return body
+	}
+	return out
+}
 
 type Event struct {
 	Seq       int64           `json:"seq"`
@@ -55,6 +81,13 @@ func (s *Store) Append(ctx context.Context, tx *sql.Tx, typ string, payload any)
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return 0, err
+	}
+	if attributed[typ] {
+		if who, ok := attribution.From(ctx); ok {
+			body = withFields(body, map[string]string{"via": attribution.Via, "grant_id": who.GrantID, "client_name": who.ClientName})
+		} else if a, ok := attribution.ActorFrom(ctx); ok {
+			body = withFields(body, map[string]string{"actor": a.Kind, "actor_name": a.Name})
+		}
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO events (type, payload_json, created_at) VALUES (?, ?, ?)`,
 		typ, string(body), db.Millis(s.Now()))
@@ -92,6 +125,34 @@ func (s *Store) Publish(ctx context.Context, typ string, payload any) (int64, er
 func (s *Store) After(ctx context.Context, after int64, limit int) ([]Event, error) {
 	rows, err := s.DB.QueryContext(ctx,
 		`SELECT seq, type, payload_json, created_at FROM events WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		var payload string
+		if err := rows.Scan(&e.Seq, &e.Type, &payload, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		e.Payload = json.RawMessage(payload)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// ForItem is the newest events that concern one item, newest first: its changes and
+// resolved-by closes, its resolved requests, and agent controls an assistant made on its root.
+// Agent events without an assistant are skipped, since they fire constantly.
+// ponytail: scans the retained events (7 days) with json_extract; add an item_key column if this gets slow.
+func (s *Store) ForItem(ctx context.Context, key string, limit int) ([]Event, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT seq, type, payload_json, created_at FROM events WHERE
+		(type = ?1 AND json_extract(payload_json, '$.key') = ?4)
+		OR (type = ?2 AND json_extract(payload_json, '$.item_key') = ?4)
+		OR (type = ?3 AND json_extract(payload_json, '$.root_key') = ?4 AND json_extract(payload_json, '$.via') IS NOT NULL)
+		OR (type = ?6 AND json_extract(payload_json, '$.key') = ?4)
+		ORDER BY seq DESC LIMIT ?5`, ItemChanged, RequestResolved, AgentChanged, key, limit, ItemResolved)
 	if err != nil {
 		return nil, err
 	}

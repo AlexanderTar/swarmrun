@@ -201,6 +201,11 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0043_drop_item_priority.sql removes items.priority, which a v1 database
+	// still has and 0003's items rebuild copies.
+	if _, err := raw.Exec(`ALTER TABLE items ADD COLUMN priority INTEGER NOT NULL DEFAULT 2`); err != nil {
+		t.Fatal(err)
+	}
 	// 0036_operation_attachments_failed.sql adds this with a plain ALTER TABLE.
 	if _, err := raw.Exec(`ALTER TABLE agent_operations DROP COLUMN attachments_failed`); err != nil {
 		t.Fatal(err)
@@ -235,6 +240,28 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 	// 0032_web_auth.sql likewise uses plain CREATE TABLE.
 	for _, tbl := range []string{"web_sessions", "web_auth"} {
 		if _, err := raw.Exec(`DROP TABLE ` + tbl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 0038_assistant_grants.sql likewise uses plain CREATE TABLE.
+	for _, tbl := range []string{"oauth_codes", "assistant_tokens", "assistant_grants", "assistant_clients"} {
+		if _, err := raw.Exec(`DROP TABLE ` + tbl); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 0039_item_created_by_assistant.sql adds items.created_by_* with plain ALTER TABLE.
+	for _, col := range []string{"created_by_grant_id", "created_by_client"} {
+		if _, err := raw.Exec(`ALTER TABLE items DROP COLUMN ` + col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 0040_session_pane_pid.sql adds sessions.pane_pid with plain ALTER TABLE.
+	if _, err := raw.Exec(`ALTER TABLE sessions DROP COLUMN pane_pid`); err != nil {
+		t.Fatal(err)
+	}
+	// 0041_messages_reply_indexes.sql creates its indexes with plain CREATE INDEX.
+	for _, idx := range []string{"messages_reply_to", "messages_correlation"} {
+		if _, err := raw.Exec(`DROP INDEX ` + idx); err != nil {
 			t.Fatal(err)
 		}
 	}

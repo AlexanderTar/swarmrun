@@ -1,0 +1,23 @@
+{
+  "installed": [
+    {
+      "pluginId": "superpowers@superpowers-marketplace",
+      "name": "superpowers",
+      "marketplaceName": "superpowers-marketplace",
+      "version": "7.0.2",
+      "installed": true,
+      "enabled": true,
+      "source": {
+        "source": "git",
+        "url": "https://github.com/obra/superpowers.git"
+      },
+      "marketplaceSource": {
+        "sourceType": "git",
+        "source": "https://github.com/obra/superpowers-marketplace.git"
+      },
+      "installPolicy": "AVAILABLE",
+      "authPolicy": "ON_INSTALL"
+    }
+  ],
+  "available": []
+}

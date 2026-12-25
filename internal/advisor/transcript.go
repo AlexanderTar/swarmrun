@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/grokhome"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
@@ -425,27 +426,6 @@ func readMuseLines(lines [][]byte) []Turn {
 
 // ---------- transcript path derivation ----------
 
-var nonAlnum = regexp.MustCompile(`[^A-Za-z0-9]`)
-
-// encodeCwd turns a workspace path into the directory-name encoding an
-// agent's own transcript store uses: every "/" becomes "-" (claude's caller
-// then maps every other non-alphanumeric char to "-" too). trimLeading
-// drops the resulting leading dash (cursor's convention); claude keeps it.
-// The path is resolved through EvalSymlinks first ("realpath"); a cwd that
-// no longer exists (or never did, e.g. in a test) falls back to the path as
-// given rather than erroring the whole lookup.
-func encodeCwd(cwd string, trimLeading bool) string {
-	real, err := filepath.EvalSymlinks(cwd)
-	if err != nil {
-		real = cwd
-	}
-	enc := strings.ReplaceAll(real, "/", "-")
-	if trimLeading {
-		enc = strings.TrimPrefix(enc, "-")
-	}
-	return enc
-}
-
 // TranscriptPath derives the path to an agent's own transcript when its hook
 // does not report one directly (§11.6): cursor sends transcript_path: null
 // and agy sends workspacePaths: [] (P0-2). Claude and codex hooks already
@@ -476,16 +456,14 @@ func TranscriptPath(kind runtime.AgentKind, userHome, swarmHome, cwd, providerSe
 		}
 		return hits[0], nil
 	case runtime.Cursor:
-		enc := encodeCwd(cwd, true)
+		enc := adapter.EncodeCwd(cwd, true)
 		return filepath.Join(userHome, ".cursor", "projects", enc, "agent-transcripts",
 			providerSessionID, providerSessionID+".jsonl"), nil
 	case runtime.Agy:
 		return filepath.Join(userHome, ".gemini", "antigravity-cli", "brain", providerSessionID,
 			".system_generated", "logs", "transcript_full.jsonl"), nil
 	case runtime.Claude:
-		// Claude Code maps every non-alphanumeric char to "-", not just "/".
-		enc := nonAlnum.ReplaceAllString(encodeCwd(cwd, false), "-")
-		return filepath.Join(userHome, ".claude", "projects", enc, providerSessionID+".jsonl"), nil
+		return adapter.ClaudeTranscriptPath(userHome, cwd, providerSessionID), nil
 	}
 	return "", fmt.Errorf("%s has no derivable transcript path; use the hook's transcript_path", kind.Display())
 }

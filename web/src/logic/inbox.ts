@@ -1,6 +1,7 @@
 import { C } from "../copy";
 import type { AgentNode, InboxFilter, Request } from "../types";
 import { flattenAgents } from "./agentActions";
+import { isItemless, SCOPE_LABEL } from "./review";
 
 // Every request waiting on the user, minus an approval whose native prompt is already open in a
 // terminal (spec 2.2.1): the bound question row already represents it.
@@ -21,7 +22,7 @@ export function filterRequests(reqs: Request[], f: InboxFilter): Request[] {
 
 // The generic Needs-you row, the same for every kind (spec 2.2.2): never the agent's own text.
 export const needsYouRow = (r: Request): [string, string, string] => [
-  `${r.item_key} · ${r.item_title}`,
+  isItemless(r) ? SCOPE_LABEL[r.kind] : `${r.item_key} · ${r.item_title}`,
   r.agent_name ?? r.terminal_agent ?? "—",
   C.needsYouMessage,
 ];

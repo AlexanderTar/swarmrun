@@ -1,6 +1,7 @@
 package runtime
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"os"
@@ -229,17 +230,22 @@ func TestNativeAnswerNextStep(t *testing.T) {
 		responseText string
 		want         []string
 		notWant      []string
+		ref          string // defaults to a request ref
 	}{
-		{"approve", "Approve", []string{`Recorded "Approve" for req_X`, `decision:"approve"`}, nil},
-		{"request_changes", "Request changes", []string{`Recorded "Request changes" for req_X`, `decision:"request_changes"`}, nil},
+		{"approve", "Approve", []string{`Recorded "Approve" for req_X`, `decision:"approve"`}, nil, ""},
+		{"request_changes", "Request changes", []string{`Recorded "Request changes" for req_X`, `decision:"request_changes"`}, nil, ""},
 		{"typed free text", "Approve, but drop endurio-docs", []string{
 			`decide approve or request_changes from the user's text "Approve, but drop endurio-docs"`,
-			"if the text is neither an approval nor a change request, ask the user again instead of forwarding"}, nil},
+			`decision:"defer"`}, nil, ""},
+		// A child's approval question (msg_ ref) has no finish request to defer.
+		{"typed free text on a child approval", "Maybe later", []string{`the user's text "Maybe later"`},
+			[]string{`defer`}, "msg_X"},
 		{"agy placeholder", "Resolved in terminal", []string{"the option the user picked"},
-			[]string{`the user's text "Resolved in terminal"`}},
+			[]string{`the user's text "Resolved in terminal"`}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := Request{Binding: []byte(`{"ref":"req_X"}`), ResponseText: tc.responseText}
+			ref := cmp.Or(tc.ref, "req_X")
+			req := Request{Binding: []byte(`{"ref":"` + ref + `"}`), ResponseText: tc.responseText}
 			got := NativeAnswerNextStep(req)
 			for _, w := range tc.want {
 				if !strings.Contains(got, w) {

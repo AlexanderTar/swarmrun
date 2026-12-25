@@ -160,6 +160,8 @@ type daemon struct {
 	lan *lan.Manager
 	// notify shows desktop notifications (Linux, installed daemon only); nil otherwise.
 	notify func(context.Context)
+	// pluginUpdate is the hourly plugin updater; nil outside the production daemon.
+	pluginUpdate func(context.Context)
 }
 
 // openDaemon prepares the home folder, opens the database and wires every service.
@@ -277,7 +279,7 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	adDeps := adapter.Deps{Home: cfg.Home, UserHome: userHome, Bin: selfPath(), Run: execx.Run,
 		RunEnv: execx.RunEnv, Start: execx.Start, StartEnv: execx.StartEnv, Now: now, Log: cfg.Log}
 	rt := &runtime.Store{DB: d, Events: ev, Items: it, Repos: rp, Settings: st, Catalog: cat,
-		Home: cfg.Home, Now: now, BootedAt: now(), Log: cfg.Log, Tmux: spawner, Worktree: wt, Notify: nt,
+		Home: cfg.Home, UserHome: userHome, Now: now, BootedAt: now(), Log: cfg.Log, Tmux: spawner, Worktree: wt, Notify: nt,
 		Bin: selfPath(), DaemonURL: fmt.Sprintf("http://127.0.0.1:%d", cfg.Port),
 		OSEnv: os.Getenv, BaseEnv: plat.baseEnv,
 		// The two strings `swarm attach` and the Ghostty fallback need, so
@@ -296,6 +298,21 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 		Adapters: rt.Adapters, Catalog: cat, Run: execx.RunFor(240 * time.Second), RunEnv: execx.RunEnv, Now: now, Log: cfg.Log,
 		MaxConcurrent: 2, Timeout: 240 * time.Second, Deliver: rt.DeliverAdvice}
 	rt.Advisor = adv
+	// The Swarm self-update: the hourly check (production only, see pluginUpdaterFor) opens the
+	// request, and approving it starts the detached helper. The handler is registered in every
+	// daemon so a request is never left with nothing to decide it, but only the installed daemon
+	// starts the real helper.
+	ucfg := updateConfig(os.Getenv, cfg.Home, userHome)
+	su := selfUpdaterFor(ucfg, rt, nt, cfg.Log)
+	rt.RegisterRequestHandler(runtime.KindSwarmUpdate, swarmUpdateHandler(ucfg, installedDaemon(os.Getenv),
+		func(ctx context.Context) error { return ucfg.StartSelfUpdateHelper(ctx, execx.Run) },
+		func() {
+			wctx, cancel := context.WithTimeout(context.Background(), staleRun)
+			defer cancel()
+			su.WatchRun(wctx)
+		}, time.Now))
+	// A worker's MCP server add waits as an mcp_share request; approving it shares the server.
+	rt.RegisterRequestHandler(runtime.KindMCPShare, runtime.MCPShareHandler(cfg.Home))
 	wt.OnRetained = rt.OnWorktreeRetained               // the §17.5 "Worktree kept" notification
 	it.RequestPayload = rt.RequestPayload               // R5: full Request on request.*
 	it.RequestOpened = rt.OnRequestOpened               // §17.5 for the daemon-opened accept requests
@@ -344,7 +361,8 @@ func openDaemon(ctx context.Context, cfg daemonConfig) (*daemon, error) {
 	tn.Handler = api.Handler()
 	lm.Handler = tn.Handler
 	return &daemon{cfg: cfg, db: d, ev: ev, cat: cat, st: st, rp: rp, idx: idx, api: api,
-		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log)}, nil
+		rt: rt, up: up, tn: tn, lan: lm, notify: notifierFor(plat, os.Getenv, ev, st, cfg.Log),
+		pluginUpdate: pluginUpdaterFor(os.Getenv, cfg.Home, userHome, d, su, cfg.Log)}, nil
 }
 
 // notifierFor is the desktop notifier's loop, or nil. Only Linux has one (the
@@ -412,6 +430,9 @@ func serve(ctx context.Context, cfg daemonConfig) error {
 			func(ctx context.Context) { dm.up.Loop(ctx, nil) }, // §13 (a no-op with no sources, S-4)
 			func(ctx context.Context) { quotaResetLoop(ctx, dm.up, dm.rt, cfg.Log) },
 		)
+	}
+	if cfg.Background && dm.pluginUpdate != nil {
+		loops = append(loops, dm.pluginUpdate)
 	}
 	if dm.notify != nil {
 		loops = append(loops, dm.notify)

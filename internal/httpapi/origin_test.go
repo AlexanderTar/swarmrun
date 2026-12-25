@@ -109,7 +109,7 @@ func TestRemoteOriginPolicy(t *testing.T) {
 		{"POST", "/api/agents/a/terminal-opened"},
 		{"GET", "/api/agents/a/replacement"},
 		{"POST", "/api/dev/seed"},
-		{"GET", "/api/bugs"},
+		{"GET", "/api/bugs"}, {"GET", "/api/bugs/bug_1"}, {"POST", "/api/bugs/bug_1/issue"},
 		{"GET", "/api/kb/status"}, {"GET", "/api/kb/search"}, {"GET", "/api/kb/specs/alpha"},
 	}
 	for _, origin := range []Origin{OriginLAN, OriginTunnel} {

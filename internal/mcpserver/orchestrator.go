@@ -173,7 +173,7 @@ func itemsTool(s *Server) ToolDef {
 		Schema: objSchemaRequired(`"op":{"type":"string","enum":["create","update","link","unlink"]},
 			"key":{"type":"string"},"parent":{"type":"string"},"type":{"type":"string"},
 			"title":{"type":"string"},"brief":{"type":"string"},"acceptance":{"type":"array"},
-			"priority":{"type":"integer"},"role_hint":{"type":"string"},"tdd_exempt":{"type":"string"},
+			"role_hint":{"type":"string"},"tdd_exempt":{"type":"string"},
 			"workflow":{"type":"object"},"steps":{"type":"array"},"units":{"type":"array"},
 			"solo":{"type":"string"},"proof":{"type":"string","enum":["test","render","check"]},"proof_reason":{"type":"string"},
 			"verify":{"type":"array"},"intent":{"type":"string"},
@@ -184,25 +184,26 @@ func itemsTool(s *Server) ToolDef {
 			[]string{"op"}),
 		Handler: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {
 			var in struct {
-				Op          string         `json:"op"`
-				Key         string         `json:"key"`
-				Parent      string         `json:"parent"`
-				Type        string         `json:"type"`
-				Title       string         `json:"title"`
-				Brief       string         `json:"brief"`
-				Acceptance  []string       `json:"acceptance"`
-				Priority    *int           `json:"priority"`
-				RoleHint    string         `json:"role_hint"`
-				TddExempt   string         `json:"tdd_exempt"`
-				Workflow    *workflow.Spec `json:"workflow"`
-				Steps       []string       `json:"steps"`
-				Units       []items.Unit   `json:"units"`
-				Solo        string         `json:"solo"`
-				Proof       *string        `json:"proof"`        // a pointer: update tells "" (reset) from absent
-				ProofReason *string        `json:"proof_reason"` // likewise: "" clears the reason
-				Verify      []string       `json:"verify"`
-				Intent      string         `json:"intent"`
-				Repos       []string       `json:"repos"`
+				Op         string   `json:"op"`
+				Key        string   `json:"key"`
+				Parent     string   `json:"parent"`
+				Type       string   `json:"type"`
+				Title      string   `json:"title"`
+				Brief      string   `json:"brief"`
+				Acceptance []string `json:"acceptance"`
+				// Priority was removed; raw so any value, null included, is refused.
+				Priority    json.RawMessage `json:"priority"`
+				RoleHint    string          `json:"role_hint"`
+				TddExempt   string          `json:"tdd_exempt"`
+				Workflow    *workflow.Spec  `json:"workflow"`
+				Steps       []string        `json:"steps"`
+				Units       []items.Unit    `json:"units"`
+				Solo        string          `json:"solo"`
+				Proof       *string         `json:"proof"`        // a pointer: update tells "" (reset) from absent
+				ProofReason *string         `json:"proof_reason"` // likewise: "" clears the reason
+				Verify      []string        `json:"verify"`
+				Intent      string          `json:"intent"`
+				Repos       []string        `json:"repos"`
 				// Revision stays raw JSON so a "latest" shortcut (or any
 				// non-integer) is refused explicitly by parseItemRevision
 				// (F11) instead of decoding into zero and failing later
@@ -224,6 +225,9 @@ func itemsTool(s *Server) ToolDef {
 			}
 			if err := decode(args, &in); err != nil {
 				return nil, err
+			}
+			if in.Priority != nil {
+				return nil, items.ErrPriorityRemoved
 			}
 			a, err := callerAgent(ctx, s, c)
 			if err != nil {
@@ -254,7 +258,7 @@ func itemsTool(s *Server) ToolDef {
 					func(tx *sql.Tx) (err error) {
 						out, err = s.RT.Items.CreateTx(ctx, tx, items.CreateInput{
 							Type: items.Type(in.Type), ParentKey: in.Parent, Title: in.Title, Brief: in.Brief,
-							Acceptance: in.Acceptance, Priority: in.Priority, RoleHint: in.RoleHint,
+							Acceptance: in.Acceptance, RoleHint: in.RoleHint,
 							TddExempt: in.TddExempt, Workflow: in.Workflow, Steps: in.Steps, Units: in.Units,
 							Solo: in.Solo, Verify: in.Verify, Proof: deref(in.Proof), ProofReason: deref(in.ProofReason), Repos: in.Repos, Status: items.Status(in.Status),
 							SpikeIntent: in.Intent,
@@ -336,9 +340,6 @@ func itemsTool(s *Server) ToolDef {
 				}
 				if in.Acceptance != nil {
 					p.Acceptance = &in.Acceptance
-				}
-				if in.Priority != nil {
-					p.Priority = in.Priority
 				}
 				if in.TddExempt != "" {
 					p.TddExempt = &in.TddExempt

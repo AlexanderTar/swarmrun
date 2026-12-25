@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
@@ -66,8 +67,8 @@ type CreateInput struct {
 	Title          string
 	Brief          string
 	Acceptance     []string
-	Status         Status // "" means Draft; only Draft or Ready
-	Priority       *int   // nil means 2
+	Status         Status          // "" means Draft; only Draft or Ready
+	Priority       json.RawMessage // removed field: any value is refused (ErrPriorityRemoved)
 	RoleHint       string
 	TddExempt      string
 	Proof          string // task-level proof of a task without units
@@ -91,7 +92,7 @@ type Patch struct {
 	Title       *string
 	Brief       *string
 	Acceptance  *[]string
-	Priority    *int
+	Priority    json.RawMessage // removed field: any value is refused (ErrPriorityRemoved)
 	TddExempt   *string
 	Proof       *string
 	ProofReason *string
@@ -110,6 +111,28 @@ type Patch struct {
 	// Status the normal check allows still moves plainly, with no override recorded.
 	OverrideReason string
 	Revision       int
+}
+
+// fieldNames lists the fields p sets, by the names an orchestrator passes them
+// under (Revision is not a field).
+func (p Patch) fieldNames() []string {
+	var out []string
+	for _, f := range []struct {
+		name string
+		set  bool
+	}{
+		{"title", p.Title != nil}, {"brief", p.Brief != nil}, {"acceptance", p.Acceptance != nil},
+		{"tdd_exempt", p.TddExempt != nil}, {"proof", p.Proof != nil},
+		{"proof_reason", p.ProofReason != nil}, {"workflow", p.Workflow != nil}, {"steps", p.Steps != nil},
+		{"units", p.Units != nil}, {"solo", p.Solo != nil}, {"verify", p.Verify != nil}, {"status", p.Status != nil},
+		{"resolved_by", p.ResolvedBy != nil}, {"abandon_unmerged", p.AbandonUnmerged},
+		{"waive", len(p.Waive) > 0}, {"override_reason", p.OverrideReason != ""},
+	} {
+		if f.set {
+			out = append(out, f.name)
+		}
+	}
+	return out
 }
 
 // WaiveInput is one waiver an orchestrator adds (or, with an empty Reason, removes).
@@ -140,12 +163,13 @@ type querier interface {
 }
 
 const itemCols = `i.id, i.key, i.type, COALESCE(i.parent_id, ''), COALESCE(p.key, ''), i.root_id, r.key,
- i.title, i.brief, i.acceptance_json, i.status, COALESCE(i.status_before_block, ''), i.priority,
+ i.title, i.brief, i.acceptance_json, i.status, COALESCE(i.status_before_block, ''),
  COALESCE(i.role_hint, ''), COALESCE(i.tdd_exempt, ''), i.confirmed_repos_json, i.repos_version,
  i.repo_hints_json, i.suggested_repos_json, COALESCE(i.spike_intent, ''), COALESCE(i.origin_spike_id, ''),
  COALESCE(i.legacy_key, ''), i.sort_order, i.revision, i.archived_at, i.created_at, i.updated_at,
  i.workflow_json, COALESCE(i.steps_json, '[]'), COALESCE(i.units_json, '[]'), COALESCE(i.solo, ''), COALESCE(i.verify_json, '[]'),
- i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, ''), COALESCE(i.proof, ''), COALESCE(i.proof_reason, '')
+ i.title_pending, i.waivers_json, i.override_json, COALESCE(rb.key, ''), COALESCE(i.proof, ''), COALESCE(i.proof_reason, ''),
+ COALESCE(i.created_by_grant_id, ''), COALESCE(i.created_by_client, '')
  FROM items i LEFT JOIN items p ON p.id = i.parent_id JOIN items r ON r.id = i.root_id
  LEFT JOIN items rb ON rb.id = i.resolved_by_id`
 
@@ -161,12 +185,12 @@ func scanItem(sc scanner) (Item, error) {
 	var titlePending int
 	var waiversRaw, overrideRaw sql.NullString
 	err := sc.Scan(&it.ID, &it.Key, &it.Type, &it.ParentID, &it.ParentKey, &it.RootID, &it.RootKey,
-		&it.Title, &it.Brief, &acc, &it.Status, &it.StatusBeforeBlock, &it.Priority,
+		&it.Title, &it.Brief, &acc, &it.Status, &it.StatusBeforeBlock,
 		&it.RoleHint, &it.TddExempt, &confirmed, &it.ReposVersion,
 		&hints, &suggested, &it.SpikeIntent, &it.OriginSpikeID,
 		&it.LegacyKey, &it.SortOrder, &it.Revision, &archived, &created, &updated,
 		&workflowJSON, &stepsRaw, &unitsRaw, &it.Solo, &verifyRaw, &titlePending, &waiversRaw, &overrideRaw, &it.ResolvedBy,
-		&it.Proof, &it.ProofReason)
+		&it.Proof, &it.ProofReason, &it.CreatedByGrantID, &it.CreatedByClient)
 	if err != nil {
 		return it, err
 	}
@@ -451,13 +475,6 @@ func ValidateProof(proof, reason, prefix string) error {
 	return errf(CodeBadRequest, "%sproof must be one of test, render, check", prefix)
 }
 
-func validPriority(p int) error {
-	if p < 0 || p > 3 {
-		return errf(CodeBadRequest, "Priority must be between 0 and 3.")
-	}
-	return nil
-}
-
 func (s *Store) Create(ctx context.Context, in CreateInput, by Actor) (Item, error) {
 	var out Item
 	err := s.write(ctx, func(tx *sql.Tx) (err error) {
@@ -468,6 +485,9 @@ func (s *Store) Create(ctx context.Context, in CreateInput, by Actor) (Item, err
 }
 
 func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Actor) (Item, error) {
+	if in.Priority != nil {
+		return Item{}, ErrPriorityRemoved
+	}
 	in.Title = strings.TrimSpace(in.Title)
 	switch in.Type {
 	case Epic, Story, Task, Bug, Spike, Chore:
@@ -475,13 +495,6 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 		return Item{}, errf(CodeBadRequest, "Unknown item type %q.", in.Type)
 	}
 	if err := validateText(in.Title, in.Brief); err != nil {
-		return Item{}, err
-	}
-	prio := 2
-	if in.Priority != nil {
-		prio = *in.Priority
-	}
-	if err := validPriority(prio); err != nil {
 		return Item{}, err
 	}
 	if in.Status == "" {
@@ -568,7 +581,7 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 			return Item{}, errf(CodeBadRequest, "%s can't be a child of %s.",
 				capitalize(article(string(in.Type))), article(string(parent.Type)))
 		}
-		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, parent, true); err != nil {
+		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, parent, true, nil); err != nil {
 			return Item{}, err
 		}
 		rootID, parentID = parent.RootID, sql.NullString{String: parent.ID, Valid: true}
@@ -605,17 +618,19 @@ func (s *Store) CreateTx(ctx context.Context, tx *sql.Tx, in CreateInput, by Act
 		}
 	}
 	now := db.Millis(s.Now())
+	madeBy, _ := attribution.From(ctx) // set only for an item an assistant creates
 	_, err = tx.ExecContext(ctx, `INSERT INTO items (id, key, type, parent_id, root_id, title, brief, acceptance_json,
-		status, priority, role_hint, tdd_exempt, confirmed_repos_json, repos_version, repo_hints_json, spike_intent,
+		status, role_hint, tdd_exempt, confirmed_repos_json, repos_version, repo_hints_json, spike_intent,
 		suggested_repos_json, origin_spike_id, legacy_key, sort_order, created_at, updated_at,
-		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized, proof, proof_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?,
-		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''))`,
+		workflow_json, steps_json, units_json, solo, verify_json, title_pending, materialized, proof, proof_reason,
+		created_by_grant_id, created_by_client)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?,
+		NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
 		id, key, in.Type, parentID, rootID, in.Title, in.Brief, jsonList(in.Acceptance),
-		in.Status, prio, in.RoleHint, in.TddExempt, confirmed, reposVersion, hints, in.SpikeIntent,
+		in.Status, in.RoleHint, in.TddExempt, confirmed, reposVersion, hints, in.SpikeIntent,
 		jsonList(in.SuggestedRepos), in.OriginSpikeID, in.LegacyKey, in.SortOrder, now, now,
 		workflowJSONString(in.Workflow), jsonList(in.Steps), jsonUnits(in.Units), in.Solo, jsonList(in.Verify), in.TitlePending, in.Materialized,
-		in.Proof, in.ProofReason)
+		in.Proof, in.ProofReason, madeBy.GrantID, madeBy.ClientName)
 	if err != nil {
 		return Item{}, err
 	}
@@ -653,10 +668,19 @@ func (s *Store) orchestratorScope(ctx context.Context, q querier, by Actor, it I
 // write records an item.cross_root_edit event. crossOK is false for anything but a create or a
 // title/brief/acceptance update. A root's orchestrator, queued or active, closes the door: a queued one
 // already holds a copy of the brief that an outside edit would not update.
-func (s *Store) orchestratorScopeOrCrossRoot(ctx context.Context, tx *sql.Tx, by Actor, it Item, crossOK bool) error {
+//
+// refused names the patch fields that keep crossOK false, so the refusal can say why.
+func (s *Store) orchestratorScopeOrCrossRoot(ctx context.Context, tx *sql.Tx, by Actor, it Item, crossOK bool, refused []string) error {
 	scopeErr := s.orchestratorScope(ctx, tx, by, it)
-	if scopeErr == nil || !crossOK {
-		return scopeErr
+	if scopeErr == nil {
+		return nil
+	}
+	if !crossOK {
+		if len(refused) == 0 || by.Child {
+			return scopeErr
+		}
+		return errf(CodeBadRequest, "%s; from outside its root only title, brief and acceptance can change, and this call also sets %s. Leave those to the orchestrator of that root, or put them in its brief.",
+			strings.TrimSuffix(scopeErr.Error(), "."), strings.Join(refused, ", "))
 	}
 	if by.Child {
 		return errf(CodeBadRequest, "%s, and only a top-level orchestrator may edit another root.", strings.TrimSuffix(scopeErr.Error(), "."))
@@ -722,6 +746,9 @@ func (s *Store) Update(ctx context.Context, key string, p Patch, by Actor) (Item
 // caller commits its own tx and is responsible for calling Events.Notify()
 // after that commit.
 func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, by Actor) (Item, error) {
+	if p.Priority != nil {
+		return Item{}, ErrPriorityRemoved
+	}
 	it, err := s.getTx(ctx, tx, key)
 	if err != nil {
 		return Item{}, err
@@ -731,7 +758,7 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		textOnly := p.Title != nil || p.Brief != nil || p.Acceptance != nil
 		rest := p
 		rest.Title, rest.Brief, rest.Acceptance, rest.Revision = nil, nil, nil, 0
-		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, it, textOnly && reflect.DeepEqual(rest, Patch{})); err != nil {
+		if err := s.orchestratorScopeOrCrossRoot(ctx, tx, by, it, textOnly && reflect.DeepEqual(rest, Patch{}), rest.fieldNames()); err != nil {
 			return Item{}, err
 		}
 	}
@@ -747,7 +774,7 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		}
 		p.Revision = it.Revision
 	}
-	if p.Title != nil || p.Brief != nil || p.Acceptance != nil || p.Priority != nil || p.TddExempt != nil ||
+	if p.Title != nil || p.Brief != nil || p.Acceptance != nil || p.TddExempt != nil ||
 		p.Workflow != nil || p.Steps != nil || p.Units != nil || p.Solo != nil || p.Verify != nil ||
 		p.Proof != nil || p.ProofReason != nil {
 		if p.Title != nil {
@@ -758,9 +785,6 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		}
 		if p.Acceptance != nil {
 			it.Acceptance = *p.Acceptance
-		}
-		if p.Priority != nil {
-			it.Priority = *p.Priority
 		}
 		if p.TddExempt != nil {
 			it.TddExempt = *p.TddExempt
@@ -789,8 +813,8 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 		// ValidateBrief measures only a brief this patch writes. The assembled
 		// kickoff check further down (CheckBriefs) also runs on a title edit
 		// while the task can still start, so an over-cap task can be
-		// re-prioritised at any time but retitled only once Done or Cancelled
-		// (or when it has no workflow, which CheckBriefs does not measure).
+		// edited at any time but retitled only once Done or Cancelled (or when
+		// it has no workflow, which CheckBriefs does not measure).
 		if err := ValidateTitle(it.Title); err != nil {
 			return Item{}, err
 		}
@@ -798,9 +822,6 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 			if err := ValidateBrief(it.Brief); err != nil {
 				return Item{}, err
 			}
-		}
-		if err := validPriority(it.Priority); err != nil {
-			return Item{}, err
 		}
 		if it.TddExempt != "" {
 			if err := ValidateTddExempt(it.Type, it.TddExempt); err != nil {
@@ -846,11 +867,11 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 				return Item{}, err
 			}
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, brief = ?, acceptance_json = ?, priority = ?,
+		res, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, brief = ?, acceptance_json = ?,
 			tdd_exempt = NULLIF(?, ''), role_hint = NULLIF(?, ''), workflow_json = NULLIF(?, ''), steps_json = ?,
 			units_json = ?, solo = NULLIF(?, ''), verify_json = ?, proof = NULLIF(?, ''), proof_reason = NULLIF(?, ''),
 			revision = revision + 1, updated_at = ? WHERE id = ? AND revision = ?`,
-			it.Title, it.Brief, jsonList(it.Acceptance), it.Priority, it.TddExempt, it.RoleHint,
+			it.Title, it.Brief, jsonList(it.Acceptance), it.TddExempt, it.RoleHint,
 			workflowJSONString(it.Workflow), jsonList(it.Steps), jsonUnits(it.Units), it.Solo, jsonList(it.Verify),
 			it.Proof, it.ProofReason, db.Millis(s.Now()), it.ID, p.Revision)
 		if err != nil {

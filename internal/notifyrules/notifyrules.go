@@ -45,6 +45,7 @@ var Rules = map[string]Rule{
 	"workflow.escalated":      {"attention", "Workflow needs a decision", "{KEY}: workflow needs a decision — {reason}", "swarm.agent"},
 	"worktree.retained":       {"attention", "Worktree kept", "The worktree for {ROOT-KEY} has {detail} and was kept.", "swarm.info"},
 	"tmux.unknown":            {"attention", "Unknown tmux session", "{name} is running but Swarm has no record of it.", "swarm.info"},
+	"tmux.unreachable":        {"attention", "Can't reach tmux", "Swarm lost its tmux server while {N} agent(s) were running. It leaves them alone until the server answers again.", "swarm.info"},
 	"request.confirm_repos":   {"action", "Confirm repositories", "{KEY}: {name} proposes {N} repositories{expansion}.", "swarm.approval"},
 	"request.close_spike":     {"action", "Close spike?", "{KEY}: {name} found nothing to build ({resolution}).", "swarm.approval"},
 	"request.question":        {"action", "Answer needed", "{KEY}: {prompt}", "swarm.question"},
@@ -56,10 +57,20 @@ var Rules = map[string]Rule{
 	"request.accept_epic":     {"action", "Finish {KEY}?", "{KEY}: {summary}", "swarm.approval"},
 	"request.accept_fix":      {"action", "Finish {KEY}?", "{KEY}: {summary}", "swarm.approval"},
 	"pr.checks_failed":        {"attention", "PR checks failed", "{KEY}: {repo} #{N} — {checks}", "swarm.agent"},
+	"swarm.update_ready":      {"action", "Swarm update ready", "{subject} is on origin/main. Approve it in Needs you to install it.", "swarm.approval"},
+	"swarm.update_failed":     {"attention", "Swarm update failed", "{detail}", "swarm.info"},
+	"mcp.shared":              {"info", "MCP server shared", "{name} added {server}. Every agent can use it from its next launch.", "swarm.info"},
+	"mcp.offered":             {"action", "Share an MCP server?", "{name} added {server}. Approve it in Needs you to share it with every agent.", "swarm.approval"},
 	"item.merged":             {"info", "{KEY} done", "{summary}", "swarm.info"},
 	// Added by CHORE-171 (orchestrator final note): the first daemon nudge
 	// to an idle orchestrator on a Done root raises this once.
 	"agent.final_note": {"attention", "Final note needed", "{name} finished {KEY} but hasn't written its final completed note.", "swarm.agent"},
+	// SPIKE-101: a hosted assistant resolved a request. The user sees which assistant did it and
+	// the words it quoted as theirs. {subject} is "the plan", "the report", "the section" and so on.
+	"request.assistant_approved":          {"attention", "Approved by {client}", "{KEY}: {client} approved {subject}: “{comment}”", "swarm.approval"},
+	"request.assistant_changes_requested": {"attention", "Sent back by {client}", "{KEY}: {client} sent back {subject}: “{comment}”", "swarm.approval"},
+	"request.assistant_answered":          {"attention", "Answered by {client}", "{KEY}: {client} answered: “{comment}”", "swarm.question"},
+	"request.assistant_closed":            {"attention", "Closed by {client}", "{KEY}: {client} closed the spike.", "swarm.approval"},
 }
 
 // placeholderRe finds every {name} in a template.

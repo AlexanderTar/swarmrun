@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/db"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
@@ -46,7 +47,7 @@ type AskInput struct {
 	Kind    string // "question" | "approval" | "confirm_repos" | "native_prompt" | "native_answer"
 	Prompt  string
 	Options []string
-	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–4); the user's native
+	// ApprovalOptions are kind:"approval"'s agent-proposed choices (1–3); the user's native
 	// prompt offers them plus "Request changes". Choice is native_answer's pick.
 	ApprovalOptions []FinishOption
 	Choice          string
@@ -192,7 +193,7 @@ func (s *Store) requestTx(ctx context.Context, q txQuerier, id string) (Request,
 	var artifactRevision sql.NullInt64
 	var respondedAt sql.NullInt64
 	var created int64
-	err := q.QueryRowContext(ctx, `SELECT id, kind, is_hitl, COALESCE(agent_id,''), COALESCE(session_id,''), item_id,
+	err := q.QueryRowContext(ctx, `SELECT id, kind, is_hitl, COALESCE(agent_id,''), COALESCE(session_id,''), COALESCE(item_id,''),
 		COALESCE(artifact_id,''), COALESCE(section_id,''), COALESCE(section_sha256,''), prompt, options_json,
 		state, COALESCE(confirmed_json,'[]'), artifact_revision, COALESCE(binding_json,''),
 		COALESCE(response_text,''), COALESCE(responded_via,''), responded_at, created_at
@@ -401,13 +402,15 @@ func (s *Store) RequestWireTx(ctx context.Context, tx *sql.Tx, id string) (Reque
 	if err != nil {
 		return RequestWire{}, err
 	}
-	key, err := s.itemKey(ctx, tx, r.ItemID)
-	if err != nil {
-		return RequestWire{}, err
-	}
-	it, err := s.Items.GetTx(ctx, tx, key)
-	if err != nil {
-		return RequestWire{}, err
+	var key string
+	var it items.Item // zero for an item-less request
+	if r.ItemID != "" {
+		if key, err = s.itemKey(ctx, tx, r.ItemID); err != nil {
+			return RequestWire{}, err
+		}
+		if it, err = s.Items.GetTx(ctx, tx, key); err != nil {
+			return RequestWire{}, err
+		}
 	}
 	confirmed := r.Confirmed
 	if confirmed == nil {
@@ -612,7 +615,10 @@ func (s *Store) relayRequestTx(ctx context.Context, tx *sql.Tx, id string) error
 			delete(payload, "question")
 			delete(payload, "native_prompt")
 			payload["next"] = PrintNext
-			if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
+			if s.deferredTx(ctx, tx, req.ID) {
+				// BUG-224: the user said they'd decide later. A reminder to print, with no question after it.
+				payload["next"] = DeferredPrintNext
+			} else if err := s.startPrintTx(ctx, tx, req.ID); err != nil {
 				return err
 			}
 		}
@@ -682,7 +688,8 @@ func (s *Store) routeAcceptTx(ctx context.Context, tx *sql.Tx, id string) error 
 // relayed again: swarm_sync redelivers it. Skipped entirely: permission
 // prompts (their pane is gone) and ref-bound question rows (the shadow of an
 // approval relayed on its own; msg_ refs keep question_unanswered). n is
-// how many requests still wait on the user.
+// how many requests the agent is told about: a request the user deferred (BUG-224)
+// is left out on a same-session wake and counted in a fresh session.
 //
 // since is the quota-reset cutoff a caller is retrying against (zero for the
 // session-start caller, which has no such notion). checkQuotaResets calls
@@ -757,7 +764,8 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		args = append(args, a.ID, visible, visible)
 		rows, err := tx.QueryContext(ctx, `SELECT r.id,
 			EXISTS (SELECT 1 FROM messages m WHERE m.to_agent_id = r.agent_id AND m.request_id = r.id
-				AND m.kind = 'relay' AND (`+pendingCond+`))
+				AND m.kind = 'relay' AND (`+pendingCond+`)),
+			json_extract(r.binding_json, '$.deferred_at') IS NOT NULL
 			FROM requests r
 			WHERE r.agent_id = ? AND r.state = 'open' AND r.kind <> 'prompt'
 			  AND NOT (r.kind = 'question' AND json_extract(r.binding_json, '$.ref') IS NOT NULL)
@@ -771,10 +779,15 @@ func (s *Store) resurfaceOpenRequests(ctx context.Context, a Agent, sessionID st
 		var relay []string
 		for rows.Next() {
 			var id string
-			var pending bool
-			if err := rows.Scan(&id, &pending); err != nil {
+			var pending, deferred bool
+			if err := rows.Scan(&id, &pending, &deferred); err != nil {
 				rows.Close()
 				return err
+			}
+			// BUG-224: a deferred request stays open for the board; only a fresh session hears of it again, so
+			// a wake neither relays it nor counts it among the requests the agent should ask.
+			if deferred && !fresh {
+				continue
 			}
 			n++
 			if !pending {
@@ -939,15 +952,18 @@ func (s *Store) closeRequestTx(ctx context.Context, tx *sql.Tx, reqID string) er
 		WHERE id = ? AND state = 'open'`, db.Millis(s.Now()), reqID); err != nil {
 		return err
 	}
-	key, err := s.itemKey(ctx, tx, req.ItemID)
-	if err != nil {
-		return err
-	}
 	w, err := s.RequestWireTx(ctx, tx, reqID)
 	if err != nil {
 		return err
 	}
 	if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
+		return err
+	}
+	if req.ItemID == "" { // a request with no item (swarm_update) has none to reconcile
+		return nil
+	}
+	key, err := s.itemKey(ctx, tx, req.ItemID)
+	if err != nil {
 		return err
 	}
 	return s.Items.ReconcileTx(ctx, tx, key)
@@ -1542,11 +1558,21 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 				return err
 			}
 		}
+		if err := s.dispatchRequestHandler(ctx, tx, req, RequestDecision{State: RequestState(state), Comment: responseText, Via: via}); err != nil {
+			return err
+		}
 		// An accept row routed to the root orchestrator (routeAcceptTx) has an
 		// agent and gets its approval_result like any approval; an unrouted one
 		// (no live orchestrator) has nobody to tell, so the enqueue is skipped.
 		if req.AgentID != "" {
-			rootID, err := s.rootItemID(ctx, tx, req.ItemID)
+			var rootID string
+			if req.ItemID != "" {
+				rootID, err = s.rootItemID(ctx, tx, req.ItemID)
+			} else { // an item-less request has no item to root the reply in: use the asking agent's
+				var a Agent
+				a, err = s.agentByIDTx(ctx, tx, req.AgentID)
+				rootID = a.RootItemID
+			}
 			if err != nil {
 				return err
 			}
@@ -1555,9 +1581,11 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 				return err
 			}
 		}
-		key, err := s.itemKey(ctx, tx, req.ItemID)
-		if err != nil {
-			return err
+		var key string
+		if req.ItemID != "" {
+			if key, err = s.itemKey(ctx, tx, req.ItemID); err != nil {
+				return err
+			}
 		}
 		w, err := s.RequestWireTx(ctx, tx, id)
 		if err != nil {
@@ -1566,13 +1594,54 @@ func (s *Store) resolve(ctx context.Context, id, state, responseText, via, origi
 		if _, err := s.Events.Append(ctx, tx, events.RequestResolved, w); err != nil {
 			return err
 		}
-		if err := s.Items.ReconcileTx(ctx, tx, key); err != nil {
+		if err := s.notifyAssistantResolved(ctx, tx, req, state, responseText, key); err != nil {
 			return err
+		}
+		if key != "" {
+			if err := s.Items.ReconcileTx(ctx, tx, key); err != nil {
+				return err
+			}
 		}
 		out, err = s.requestTx(ctx, tx, id)
 		return err
 	})
 	return out, err
+}
+
+// requireUsersWords refuses a hosted assistant's approval that carries none of the user's own words:
+// the comment is what the user later reads in "Approved by X". Board, CLI and agent callers have no
+// assistant in ctx and may approve without a comment.
+func requireUsersWords(ctx context.Context, comment string) error {
+	if _, ok := attribution.From(ctx); ok && strings.TrimSpace(comment) == "" {
+		return &items.Error{Code: items.CodeBadRequest, Message: "Quote the user's own words in comment."}
+	}
+	return nil
+}
+
+// notifyAssistantResolved tells the user that a hosted assistant, not they, resolved req, naming the
+// assistant and quoting the comment it recorded. A board, terminal or agent caller has no assistant
+// in ctx and raises nothing.
+func (s *Store) notifyAssistantResolved(ctx context.Context, tx *sql.Tx, req Request, state, comment, itemKey string) error {
+	who, ok := attribution.From(ctx)
+	if !ok {
+		return nil
+	}
+	kind := "request.assistant_approved"
+	switch {
+	case req.Kind == KindCloseSpike:
+		kind = "request.assistant_closed"
+	case state == "answered":
+		kind = "request.assistant_answered"
+	case state == "changes_requested":
+		kind = "request.assistant_changes_requested"
+	}
+	subject := map[RequestKind]string{KindApprovePlan: "the plan", KindApproveReport: "the report", KindApproveSection: "the section",
+		KindConfirmRepos: "the repositories", KindAcceptEpic: "the finish", KindAcceptFix: "the finish"}[req.Kind]
+	if subject == "" {
+		subject = "the request"
+	}
+	return s.notify(ctx, tx, NotifyInput{Kind: kind, ItemKey: itemKey, RequestID: req.ID,
+		Args: map[string]string{"client": who.ClientName, "KEY": itemKey, "subject": subject, "comment": comment}})
 }
 
 func (s *Store) rootItemID(ctx context.Context, tx *sql.Tx, itemID string) (string, error) {
@@ -1638,6 +1707,9 @@ func approveCheck(in ApproveInput) func(Request) error {
 // An accept row also needs a finish choice (in.Merge), checked against the
 // binding's repos and stored in $.merge in the same tx.
 func (s *Store) Approve(ctx context.Context, id string, in ApproveInput, after ...func(*sql.Tx, Request) error) (Request, error) {
+	if err := requireUsersWords(ctx, in.Comment); err != nil {
+		return Request{}, err
+	}
 	if utf8.RuneCountInString(in.Comment) > 2000 {
 		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: "Comment must be at most 2000 characters."}
 	}

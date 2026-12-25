@@ -51,6 +51,9 @@ public enum RequestLine {
         case .acceptEpic, .acceptFix: return Copy.acceptItem(r.itemKey)
         case .confirmRepos: return r.proposedRepos.map(Copy.confirmRepositories) ?? Copy.confirmRepositories
         case .closeSpike: return Copy.closeSpike
+        case .swarmUpdate: return Copy.approveSwarmUpdate
+        case .mcpShare: return Copy.approveMCPShare
+        case .other: return Copy.needsYouMessage
         }
     }
 }
@@ -61,7 +64,8 @@ public enum RequestLine {
 public enum NeedsYouRow {
     public static func lines(_ r: SwarmRequest) -> [String] {
         let third = (r.kind == .acceptEpic || r.kind == .acceptFix) ? Copy.acceptItem(r.itemKey) : Copy.needsYouMessage
-        return ["\(r.itemKey) · \(r.itemTitle)", r.agentName ?? r.terminalAgent ?? "—", third]
+        let first = r.itemKey.isEmpty ? RequestLine.text(r) : "\(r.itemKey) · \(r.itemTitle)"
+        return [first, r.agentName ?? r.terminalAgent ?? "—", third]
     }
 }
 

@@ -294,10 +294,10 @@ func seedSuperpowersVersion(t *testing.T, c install.Config, k install.Kind, vers
 func TestDoctorReportsSuperpowersVersionPerKindAndWarnsBelowTheMinimum(t *testing.T) {
 	update := map[install.Kind]string{
 		install.KindClaude: "claude plugin update superpowers@superpowers-marketplace",
-		install.KindCodex:  "comes from OpenAI's curated catalog",
+		install.KindCodex:  "swarm install",
 		install.KindAgy:    "agy plugin install https://github.com/obra/superpowers.git",
 		install.KindCursor: "swarm install",
-		install.KindMuse:   "muse plugins update superpowers",
+		install.KindMuse:   "swarm install",
 		install.KindGrok:   "remove ~/.swarm/grok/installed-plugins/superpowers-* and rerun swarm install",
 	}
 	for k, cmd := range update {

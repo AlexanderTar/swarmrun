@@ -86,7 +86,10 @@ type daemon struct {
 }
 
 // newDaemon is the real httpapi handler over a temp database with a login set.
-func newDaemon(t *testing.T) *daemon {
+func newDaemon(t *testing.T) *daemon { return newDaemonWith(t, nil) }
+
+// newDaemonWith is newDaemon with a chance to adjust the handler's dependencies.
+func newDaemonWith(t *testing.T, adjust func(*httpapi.Deps)) *daemon {
 	t.Helper()
 	d := dbtest.Open(t)
 	ev := events.New(d, time.Now)
@@ -94,9 +97,13 @@ func newDaemon(t *testing.T) *daemon {
 	if err := auth.SetCredentials(context.Background(), email, password); err != nil {
 		t.Fatal(err)
 	}
-	api := httpapi.New(httpapi.Deps{Version: "test", Token: "daemon-token-for-tests", DB: d, Events: ev,
+	deps := httpapi.Deps{Version: "test", Token: "daemon-token-for-tests", DB: d, Events: ev,
 		Items: &items.Store{DB: d, Events: ev, Now: time.Now}, Auth: auth,
-		Run: (&execx.Fake{}).Runner(), WriteTimeout: time.Second})
+		Run: (&execx.Fake{}).Runner(), WriteTimeout: time.Second}
+	if adjust != nil {
+		adjust(&deps)
+	}
+	api := httpapi.New(deps)
 	return &daemon{handler: api.Handler(), events: ev}
 }
 

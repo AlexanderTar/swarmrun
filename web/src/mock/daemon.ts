@@ -10,6 +10,7 @@ const PARENT_HINT: Partial<Record<ItemType, string>> = {
   story: "A story needs a parent epic.",
   task: "A task needs a parent story, bug or spike.",
 };
+const SCOPE_ORDER = ["read", "write", "control", "approve", "admin"];
 const article = (w: string) => (/^[aeiou]/i.test(w) ? `an ${w}` : `a ${w}`);
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -175,11 +176,13 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       },
       agents: all.filter((a) => !a.parent_name || !names.has(a.parent_name)),
       requests: db.requests.filter((r) => r.state === "open" && r.item_key === key),
+      activity: db.activity?.[key] ?? [],
       artifacts: db.artifacts.filter((a) => a.artifact.item_key === key).map((a) => a.artifact),
     });
   }
 
   function patch(key: string, body: Body): MockResponse {
+    if (body.priority !== undefined) return priorityRemoved();
     const it = item(key);
     if (!it) return notFound(key);
     if (body.revision !== it.revision) return fail(409, "conflict", C.staleRevision);
@@ -191,7 +194,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       it.status_before_block = body.status === "blocked" ? it.status : null;
       it.status = body.status;
     }
-    for (const f of ["title", "brief", "acceptance", "priority"] as const)
+    for (const f of ["title", "brief", "acceptance"] as const)
       if (body[f] !== undefined) (it as Body)[f] = body[f];
     it.revision += 1;
     it.updated_at = NOW;
@@ -200,7 +203,12 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     return ok(it);
   }
 
+  // mirrors items.ErrPriorityRemoved: the daemon refuses the removed field by name
+  const priorityRemoved = () =>
+    fail(400, "bad_request", "Item priority was removed. Leave priority out of the request.");
+
   function createItem(body: Body): MockResponse {
+    if (body.priority !== undefined) return priorityRemoved();
     return once(body.request_id, () => {
       if (body.type === "spike")
         return fail(400, "bad_request", "Spikes start with an intent. Use New orchestrator.");
@@ -628,11 +636,10 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     "done",
     "cancelled",
   ];
-  const encCursor = (it: Item) =>
-    btoa(JSON.stringify({ p: it.priority, c: it.created_at, id: it.id }));
-  const decCursor = (cur: string): { p: number; c: number; id: string } | null => {
+  const encCursor = (it: Item) => btoa(JSON.stringify({ c: it.created_at, id: it.id }));
+  const decCursor = (cur: string): { c: number; id: string } | null => {
     try {
-      const c = JSON.parse(atob(cur)) as { p: number; c: number; id: string };
+      const c = JSON.parse(atob(cur)) as { c: number; id: string };
       return typeof c.id === "string" && c.id !== "" ? c : null;
     } catch {
       return null;
@@ -670,12 +677,7 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
     if (cursor !== "") {
       const c = decCursor(cursor);
       if (!c) return fail(400, "bad_request", "cursor is invalid.");
-      page = page.filter(
-        (r) =>
-          r.priority > c.p ||
-          (r.priority === c.p && r.created_at < c.c) ||
-          (r.priority === c.p && r.created_at === c.c && r.id > c.id),
-      );
+      page = page.filter((r) => r.created_at < c.c || (r.created_at === c.c && r.id > c.id));
     }
     const slice = page.slice(0, limit);
     const last = slice[limit - 1];
@@ -796,6 +798,27 @@ export function createMockDaemon(db: MockDb = seed()): MockDaemon {
       "GET",
       /^\/api\/agents\/(?<name>[^/]+)\/advice$/,
       (c) => ok(db.advice[c.p.name as string] ?? []),
+    ],
+    ["GET", /^\/api\/auth\/grants$/, () => ok({ grants: db.grants })],
+    [
+      "PATCH",
+      /^\/api\/auth\/grants\/(?<id>[^/]+)$/,
+      (c) => {
+        const g = db.grants.find((x) => x.id === c.p.id);
+        if (!g) return fail(404, "not_found", "No such grant.");
+        g.scopes = SCOPE_ORDER.filter((s) => (c.body.scopes as string[]).includes(s));
+        return ok({ id: g.id, scopes: g.scopes });
+      },
+    ],
+    [
+      "DELETE",
+      /^\/api\/auth\/grants\/(?<id>[^/]+)$/,
+      (c) => {
+        const i = db.grants.findIndex((x) => x.id === c.p.id);
+        if (i < 0) return fail(404, "not_found", "No such grant.");
+        db.grants.splice(i, 1);
+        return ok(undefined, 204);
+      },
     ],
     ["GET", /^\/api\/requests$/, () => ok(db.requests.filter((r) => r.state === "open"))],
     [

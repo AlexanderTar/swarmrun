@@ -58,7 +58,8 @@ type Actor struct {
 }
 
 func User(via string) Actor { return Actor{Kind: ActorUser, Via: via} }
-func Daemon() Actor         { return Actor{Kind: ActorDaemon} }
+
+func Daemon() Actor { return Actor{Kind: ActorDaemon} }
 func Orchestrator(agentID, rootID string) Actor {
 	return Actor{Kind: ActorAgent, AgentID: agentID, Role: "orchestrator", RootID: rootID}
 }
@@ -127,7 +128,6 @@ type Item struct {
 	Acceptance        []string `json:"acceptance"`
 	Status            Status   `json:"status"`
 	StatusBeforeBlock Status   `json:"status_before_block,omitempty"`
-	Priority          int      `json:"priority"`
 	RoleHint          string   `json:"role_hint,omitempty"`
 	TddExempt         string   `json:"tdd_exempt,omitempty"`
 	// Proof and ProofReason are the task-level proof of a task without units.
@@ -154,13 +154,17 @@ type Item struct {
 	Waivers      []Waiver  `json:"waivers,omitempty"`
 	Override     *Override `json:"override,omitempty"`
 	// ResolvedBy is the key of the Done root that closed this one (resolved-by close).
-	ResolvedBy string     `json:"resolved_by,omitempty"`
-	LegacyKey  string     `json:"legacy_key,omitempty"`
-	SortOrder  int        `json:"sort_order"`
-	Revision   int        `json:"revision"`
-	ArchivedAt *time.Time `json:"archived_at,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ResolvedBy string `json:"resolved_by,omitempty"`
+	// CreatedByGrantID and CreatedByClient name the assistant that made the item, empty for everyone
+	// else. The wire carries them as created_by_assistant (httpapi), not through this struct.
+	CreatedByGrantID string     `json:"-"`
+	CreatedByClient  string     `json:"-"`
+	LegacyKey        string     `json:"legacy_key,omitempty"`
+	SortOrder        int        `json:"sort_order"`
+	Revision         int        `json:"revision"`
+	ArchivedAt       *time.Time `json:"archived_at,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 	// computed, not stored
 	BlockedBy    []string  `json:"blocked_by"`
 	Progress     *Progress `json:"progress,omitempty"`
@@ -177,6 +181,10 @@ const (
 )
 
 const StaleRevision = "This item changed elsewhere. Showing its latest status."
+
+// ErrPriorityRemoved refuses a request that still sends an item priority: items
+// have none (migration 0043), and ignoring it would look like it was applied.
+var ErrPriorityRemoved = &Error{Code: CodeBadRequest, Message: "Item priority was removed. Leave priority out of the request."}
 
 // Error carries an API error code (§7) and user-facing copy (§17.3).
 type Error struct {

@@ -1245,11 +1245,41 @@ func TestItemsLinkUnlinkRequestIDReplays(t *testing.T) {
 	}
 }
 
+// Item priority was removed: swarm_items refuses it by name and writes nothing.
+func TestItemsToolRefusesPriority(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	before, err := s.RT.Items.Get(ctx, seed.TaskKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, count, err := s.RT.Items.List(ctx, items.ListFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for op, args := range map[string]string{
+		"create": `{"op":"create","type":"task","parent":"` + seed.StoryKey + `","title":"Sneaky","workflow":{"template":"tdd-reviewed"},"priority":1}`,
+		"update": `{"op":"update","key":"` + seed.TaskKey + `","title":"Renamed","priority":null,"revision":1}`,
+	} {
+		_, err := s.call(ctx, seed.Caller, "swarm_items", args)
+		var ie *items.Error
+		if !errors.As(err, &ie) || ie.Code != items.CodeBadRequest || ie.Message != items.ErrPriorityRemoved.Message {
+			t.Errorf("%s with priority: err = %v, want bad_request naming the removal", op, err)
+		}
+	}
+	if got, err := s.RT.Items.Get(ctx, seed.TaskKey); err != nil || got.Title != before.Title || got.Revision != before.Revision {
+		t.Errorf("a refused update changed the item: %+v, %v", got, err)
+	}
+	if _, n, err := s.RT.Items.List(ctx, items.ListFilter{}); err != nil || n != count {
+		t.Errorf("items after a refused create = %d, %v; want %d", n, err, count)
+	}
+}
+
 func TestItemsToolFullUpdate(t *testing.T) {
 	s, seed := newOrchestratorServer(t)
 	ctx := context.Background()
 	out, err := s.call(ctx, seed.Caller, "swarm_items", `{"op":"update","key":"`+seed.TaskKey+
-		`","brief":"new brief","acceptance":["a","b"],"priority":1,"revision":1}`)
+		`","brief":"new brief","acceptance":["a","b"],"revision":1}`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -100,7 +100,7 @@ func TestCreateDefaultsAndKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e.Key != "EPIC-1" || e.Status != items.Draft || e.Priority != 2 || e.Revision != 1 ||
+	if e.Key != "EPIC-1" || e.Status != items.Draft || e.Revision != 1 ||
 		e.Title != "Auth" || e.Acceptance == nil || len(e.Acceptance) != 0 || e.Repos == nil || e.TitlePending {
 		t.Fatalf("epic = %+v", e)
 	}
@@ -138,7 +138,6 @@ func TestCreateWithTitlePendingRoundTrips(t *testing.T) {
 
 func TestCreateValidation(t *testing.T) {
 	s := newStore(t)
-	p := func(n int) *int { return &n }
 	cases := []struct {
 		in   items.CreateInput
 		msg  string
@@ -146,7 +145,6 @@ func TestCreateValidation(t *testing.T) {
 	}{
 		{items.CreateInput{Type: items.Epic, Title: "   "}, "Title must be 1–200 characters.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Epic, Title: strings.Repeat("é", 201)}, "Title must be 1–200 characters.", items.CodeBadRequest},
-		{items.CreateInput{Type: items.Epic, Title: "t", Priority: p(4)}, "Priority must be between 0 and 3.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Spike, Title: "t"}, "Spikes start with an intent. Use New orchestrator.", items.CodeBadRequest},
 		{items.CreateInput{Type: items.Spike, Title: "t", SpikeIntent: "vibes"}, "Spikes start with an intent. Use New orchestrator.", items.CodeBadRequest},
 		{items.CreateInput{Type: "saga", Title: "t"}, `Unknown item type "saga".`, items.CodeBadRequest},
@@ -164,6 +162,30 @@ func TestCreateValidation(t *testing.T) {
 	}
 	if _, err := s.Create(ctx, items.CreateInput{Type: items.Epic, Title: "t", Brief: strings.Repeat("b", 2000)}, user); err != nil {
 		t.Errorf("2000 runes brief must be accepted: %v", err)
+	}
+}
+
+// Item priority was removed: a caller still sending one is told so, and nothing is written.
+func TestPriorityIsRefused(t *testing.T) {
+	s := newStore(t)
+	removed := func(err error) bool {
+		return code(err) == items.CodeBadRequest && strings.Contains(err.Error(), "priority was removed")
+	}
+	_, err := s.Create(ctx, items.CreateInput{Type: items.Epic, Title: "t", Priority: json.RawMessage(`1`)}, user)
+	if !removed(err) {
+		t.Errorf("create with priority: err = %v, want bad_request naming the removal", err)
+	}
+	if _, n, err := s.List(ctx, items.ListFilter{}); err != nil || n != 0 {
+		t.Errorf("a refused create left %d item(s), %v", n, err)
+	}
+	e := mk(t, s, items.Epic, "", "Old")
+	title := "New"
+	_, err = s.Update(ctx, e.Key, items.Patch{Title: &title, Priority: json.RawMessage(`1`), Revision: e.Revision}, user)
+	if !removed(err) {
+		t.Errorf("update with priority: err = %v, want bad_request naming the removal", err)
+	}
+	if got, err := s.Get(ctx, e.Key); err != nil || got.Title != "Old" || got.Revision != e.Revision {
+		t.Errorf("a refused update changed the item: %+v, %v", got, err)
 	}
 }
 
@@ -218,6 +240,32 @@ func TestOrchestratorStaysInItsRoot(t *testing.T) {
 	_, err = s.Update(ctx, st2.Key, items.Patch{Title: &p, Revision: st2.Revision}, items.Orchestrator("agt_1", e1.ID))
 	if err == nil || err.Error() != "STORY-1 is outside EPIC-1, and its root is In progress; only a Draft or Ready root can be edited from outside." {
 		t.Fatalf("update err = %v", err)
+	}
+}
+
+// An edit from another root may change only title, brief and acceptance. When
+// the call also sets other fields, the refusal says which and states the rule,
+// instead of the bare "is outside".
+func TestCrossRootUpdateRefusalNamesFieldsAndRule(t *testing.T) {
+	s := newStore(t)
+	e1 := mk(t, s, items.Epic, "", "One")
+	e2 := mk(t, s, items.Epic, "", "Two")
+	st2 := mk(t, s, items.Story, e2.Key, "Other")
+	orch := items.Orchestrator("agt_1", e1.ID)
+	brief := "new brief"
+	units := []items.Unit{{Title: "u", Steps: []string{"do it"}}}
+	_, err := s.Update(ctx, st2.Key, items.Patch{Brief: &brief, Units: &units, Revision: st2.Revision}, orch)
+	if err == nil || code(err) != items.CodeBadRequest {
+		t.Fatalf("err = %v, want a bad request", err)
+	}
+	for _, want := range []string{st2.Key + " is outside " + e1.Key, "units", "title, brief and acceptance"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want it to contain %q", err, want)
+		}
+	}
+	// The text-only edit still goes through.
+	if _, err := s.Update(ctx, st2.Key, items.Patch{Brief: &brief, Revision: st2.Revision}, orch); err != nil {
+		t.Fatalf("a brief-only cross-root edit: %v", err)
 	}
 }
 
@@ -386,9 +434,9 @@ func TestRepoHintsMustBeConfirmedForTheRoot(t *testing.T) {
 func TestUpdateUsesRevision(t *testing.T) {
 	s := newStore(t)
 	e := mk(t, s, items.Epic, "", "Old")
-	title, brief, acc, prio := "New", "brief", []string{"works"}, 0
-	got, err := s.Update(ctx, e.Key, items.Patch{Title: &title, Brief: &brief, Acceptance: &acc, Priority: &prio, Revision: 1}, user)
-	if err != nil || got.Title != "New" || got.Brief != "brief" || got.Priority != 0 || got.Revision != 2 || !slices.Equal(got.Acceptance, acc) {
+	title, brief, acc := "New", "brief", []string{"works"}
+	got, err := s.Update(ctx, e.Key, items.Patch{Title: &title, Brief: &brief, Acceptance: &acc, Revision: 1}, user)
+	if err != nil || got.Title != "New" || got.Brief != "brief" || got.Revision != 2 || !slices.Equal(got.Acceptance, acc) {
 		t.Fatalf("update = %+v, %v", got, err)
 	}
 	_, err = s.Update(ctx, e.Key, items.Patch{Title: &title, Revision: 1}, user)
@@ -920,7 +968,7 @@ func TestWaiveRefusals(t *testing.T) {
 		"unknown gate": {orch, st, "lint", "x", "Unknown gate lint; waivable gates: " + strings.Join(items.WaivableGates, ", ") + "."},
 		"empty reason": {orch, st, "tdd", "", "Give a reason (1–300 characters)."},
 		"long reason":  {orch, st, "tdd", strings.Repeat("x", 301), "Give a reason (1–300 characters)."},
-		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "."},
+		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "; from outside its root only title, brief and acceptance can change, and this call also sets waive. Leave those to the orchestrator of that root, or put them in its brief."},
 	} {
 		_, err := s.Update(ctx, c.it.Key, waivePatch(c.it, c.gate, c.why), c.by)
 		if err == nil || err.Error() != c.want || code(err) != items.CodeBadRequest {

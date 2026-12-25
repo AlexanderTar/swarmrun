@@ -33,7 +33,6 @@ const roots = (n: number, off = 0): Item[] =>
       key: `EPIC-${off + i}`,
       title: `Epic ${off + i}`,
       status: "ready",
-      priority: 2,
       created_at: 1_000_000 - (off + i) * 1_000,
     }),
   );

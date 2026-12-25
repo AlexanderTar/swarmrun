@@ -22,6 +22,7 @@ type Limiter struct {
 	clients     map[string][]time.Time
 	global      []time.Time
 	lockedUntil time.Time
+	perIPOnly   bool // no global lock
 }
 
 func NewLimiter(now func() time.Time) *Limiter {
@@ -62,6 +63,9 @@ func (l *Limiter) Fail(clientIP string) {
 	if clientIP != "" {
 		l.clients[clientIP] = append(l.clients[clientIP], now)
 	}
+	if l.perIPOnly {
+		return
+	}
 	l.global = append(recent(l.global, now, globalWindow), now)
 	if len(l.global) >= globalMax {
 		l.lockedUntil, l.global = now.Add(lockFor), nil
@@ -82,4 +86,13 @@ func recent(ts []time.Time, now time.Time, window time.Duration) []time.Time {
 		i++
 	}
 	return ts[i:]
+}
+
+// NewPerIPLimiter is a limiter for public endpoints: 5 failures per client per
+// 15 minutes, with no global lock, so a flood of failures from many IPs can't
+// lock out everyone else.
+func NewPerIPLimiter(now func() time.Time) *Limiter {
+	l := NewLimiter(now)
+	l.perIPOnly = true
+	return l
 }

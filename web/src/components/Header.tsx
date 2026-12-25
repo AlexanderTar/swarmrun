@@ -41,6 +41,9 @@ type HeaderProps = {
   needsYou: number;
   onNewSpike(): void;
   onNewItem(type: ItemType): void;
+  onConnectedAssistants(): void;
+  /** Connected assistants (access tokens not counted); shown beside the menu entry when above zero. */
+  assistants?: number;
 };
 
 const Field = ({
@@ -53,7 +56,7 @@ const Field = ({
   children: ReactNode;
 }) => (
   // biome-ignore lint/a11y/noLabelWithoutControl: every caller passes the control it labels as children
-  <label className={className}>
+  <label className={`${className} text-[0.8125rem]`}>
     {label}
     {children}
   </label>
@@ -171,7 +174,7 @@ function FiltersPopover(p: HeaderProps) {
         align="end"
         collisionPadding={16}
         aria-label={C.filters}
-        className="flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-3"
+        className="flex max-h-(--radix-popover-content-available-height) w-[min(20rem,calc(100vw-2rem))] flex-col gap-3 overflow-y-auto"
       >
         <TypeStatus url={p.url} setUrl={p.setUrl} fieldClass={stacked} triggerClass={full} />
         {p.url.view === "kanban" && (
@@ -230,8 +233,9 @@ function NewItemMenu(
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button">
-          {C.newItem}
+        <Button type="button" aria-label={C.newItem}>
+          <span className="sm:hidden">{C.newItemShort}</span>
+          <span className="max-sm:hidden">{C.newItem}</span>
           <ChevronDown className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -249,10 +253,12 @@ function NewItemMenu(
   );
 }
 
-// Remote origins only: this Mac signs in with a token, so it has nothing to sign out of.
-function AccountMenu() {
+// Remote sessions sign in with a cookie and get the email and Sign out; this Mac gets only Connected assistants.
+function AccountMenu({
+  onConnectedAssistants,
+  assistants,
+}: Pick<HeaderProps, "onConnectedAssistants" | "assistants">) {
   const { remote, email, signOut } = useSession();
-  if (!remote) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -267,7 +273,7 @@ function AccountMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label={C.account}>
-        {email && (
+        {remote && email && (
           <>
             <DropdownMenuLabel className="font-normal text-muted-foreground">
               {email}
@@ -275,7 +281,16 @@ function AccountMenu() {
             <DropdownMenuSeparator />
           </>
         )}
-        <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={onConnectedAssistants}>
+          {C.connectedAssistants}
+          {assistants ? (
+            <span className="ml-auto pl-4 text-muted-foreground">
+              <span className="sr-only">, </span>
+              {assistants}
+            </span>
+          ) : null}
+        </DropdownMenuItem>
+        {remote && <DropdownMenuItem onSelect={signOut}>{C.signOut}</DropdownMenuItem>}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -288,7 +303,7 @@ function ViewTabs({
 }: Pick<HeaderProps, "url" | "setUrl"> & { className?: string }) {
   return (
     <Tabs value={url.view} onValueChange={(v) => setUrl({ view: v as View })} className={className}>
-      <TabsList aria-label={C.view} className={className && "w-full"}>
+      <TabsList aria-label={C.view} className={className && "w-full flex-wrap"}>
         {VIEWS.map((v) => (
           <TabsTrigger key={v.value} value={v.value} className={className && "px-1"}>
             {v.label}
@@ -306,12 +321,12 @@ function NarrowHeader(p: HeaderProps) {
   return (
     <header className={cn("space-y-2 border-b border-border bg-card px-4 py-2", SAFE_AREA)}>
       <h1 className="sr-only">{C.appTitle}</h1>
-      <div className="flex items-center gap-2">
-        <ViewTabs url={url} setUrl={setUrl} className="min-w-0 flex-1" />
+      <div className="flex flex-wrap items-center gap-2">
+        <ViewTabs url={url} setUrl={setUrl} className="min-w-0 flex-auto" />
         <NeedsYouButton compact count={p.needsYou} onClick={() => setUrl({ view: "inbox" })} />
       </div>
-      <div className="flex items-center gap-2">
-        <div className="relative min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-auto basis-36">
           <Search className="pointer-events-none absolute left-2 top-3.5 size-4 text-muted-foreground" />
           <Input
             type="search"
@@ -324,7 +339,7 @@ function NarrowHeader(p: HeaderProps) {
         </div>
         <FiltersPopover {...p} />
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} orchestratorItem />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} assistants={p.assistants} />
       </div>
     </header>
   );
@@ -337,8 +352,8 @@ export function Header(p: HeaderProps) {
   const inline = "flex items-center gap-1.5";
   return (
     <header className={cn("space-y-2 border-b border-border bg-card px-4 py-2", SAFE_AREA)}>
-      <div className="flex min-h-12 flex-wrap items-center gap-2 py-2 sm:h-12 sm:flex-nowrap sm:py-0">
-        <h1 className="text-[14px] font-semibold">{C.appTitle}</h1>
+      <div className="flex min-h-12 flex-wrap items-center gap-2 py-2">
+        <h1 className="text-[0.875rem] font-semibold">{C.appTitle}</h1>
         <NeedsYouButton
           count={p.needsYou}
           onClick={() => setUrl({ view: "inbox" })}
@@ -348,7 +363,7 @@ export function Header(p: HeaderProps) {
           {C.newOrchestrator}
         </Button>
         <NewItemMenu onNewSpike={p.onNewSpike} onNewItem={p.onNewItem} />
-        <AccountMenu />
+        <AccountMenu onConnectedAssistants={p.onConnectedAssistants} assistants={p.assistants} />
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative">
