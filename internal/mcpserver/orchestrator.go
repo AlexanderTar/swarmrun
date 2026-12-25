@@ -542,7 +542,8 @@ func worktreeTool(s *Server) ToolDef {
 		Description: "Create or review a Git worktree using a catalog repository id, unique name or local Git repository path; also share, release or remove it (remove is owner-only; a retained tree of a finished root is dropped by the user with `swarm cleanup --discard <path>`; list trees with swarm_read filter kind worktree).",
 		Roles:       orchestratorRole,
 		Schema: objSchemaRequired(`"op":{"type":"string","enum":["create","share","review","release","remove"]},
-			"repo":{"type":"string"},"branch":{"type":"string"},"base":{"type":"string"},
+			"repo":{"type":"string"},"branch":{"type":"string"},
+			"base":{"type":"string","description":"create only: the commit or ref to start branch from; default the repo's default branch. An existing branch is reused as it is, and refused if it doesn't contain this base."},
 			"sha":{"type":"string"},"worktree":{"type":"string"},"agent":{"type":"string"},"mode":{"type":"string"},
 			"request_id":{"type":"string"}`,
 			[]string{"op"}),
@@ -1129,7 +1130,10 @@ func materializeTool(s *Server) ToolDef {
 		// 2, item 4). RT.Materialize still independently checks the caller is
 		// that spike's orchestrator (a.ItemID != spike.ID), so passing it
 		// explicitly adds no privilege the caller didn't already have.
-		Schema: objSchemaRequired(`"spike":{"type":"string"},"spec":{"type":"string"},"plan":{"type":"string"},"report":{"type":"string"},
+		Schema: objSchemaRequired(`"spike":{"type":"string"},
+			"spec":{"type":"string","description":"Artifact id (art_...) of the approved spec, as returned by swarm_artifact register; not a file path"},
+			"plan":{"type":"string","description":"Artifact id (art_...) of the approved plan, as returned by swarm_artifact register; not a file path"},
+			"report":{"type":"string","description":"Artifact id (art_...) of the approved debug report, as returned by swarm_artifact register; not a file path"},
 			"request_id":{"type":"string"}`,
 			[]string{"spike"}),
 		Handler: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {

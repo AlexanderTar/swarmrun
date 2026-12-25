@@ -708,6 +708,51 @@ func TestFeatureSpikeNeedsBothArtifacts(t *testing.T) {
 	}
 }
 
+// BUG-230: spec, plan and report take artifact ids. Anything else, a file path above all, is refused
+// naming the argument and what it takes, and nothing is created.
+func TestMaterializeNamesAnArgumentThatIsNotAnArtifactID(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, arg string
+		debug     bool
+		args      func(specID, planID, reportID, path string) (spec, plan, report string)
+	}{
+		{name: "spec path", arg: "spec", args: func(_, plan, _, path string) (string, string, string) { return path, plan, "" }},
+		{name: "plan path", arg: "plan", args: func(spec, _, _, path string) (string, string, string) { return spec, path, "" }},
+		{name: "report path", arg: "report", debug: true, args: func(_, _, _, path string) (string, string, string) { return "", "", path }},
+		// Not what the tree is built from, but copied onto the new root all the same.
+		{name: "report path on a feature spike", arg: "report", args: func(spec, plan, _, path string) (string, string, string) { return spec, plan, path }},
+		{name: "plan path on a debug spike", arg: "plan", debug: true, args: func(_, _, report, path string) (string, string, string) { return "", path, report }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			var ses Session
+			var specID, planID, reportID string
+			if tc.debug {
+				ses, reportID = approvedDebugSpike(t, s)
+			} else {
+				ses, specID, planID, _ = approvedFeatureSpike(t, s)
+			}
+			before := countItems(t, s)
+			path := writeFile(t, planBody)
+			spec, plan, report := tc.args(specID, planID, reportID, path)
+			_, err := s.Materialize(t.Context(), ses.ID, "SPIKE-1", spec, plan, report, "")
+			if err == nil {
+				t.Fatal("a file path was accepted as an artifact id")
+			}
+			for _, want := range []string{tc.arg + " ", path, "art_", "swarm_artifact register"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %q, want it to contain %q", err, want)
+				}
+			}
+			if n := countItems(t, s); n != before {
+				t.Errorf("a refused materialize left %d items, want %d", n, before)
+			}
+		})
+	}
+}
+
 func TestMaterializeCopiesWorkflowUnitsVerify(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)

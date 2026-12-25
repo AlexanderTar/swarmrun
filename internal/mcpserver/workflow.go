@@ -64,6 +64,7 @@ func workflowTool(s *Server) ToolDef {
 				},
 				"worktrees": {
 					"type": "array",
+					"description": "Worktrees you own. A task needs one with mode rw; a story takes ro; a research-only workflow takes none, or ro ones for its researcher to read.",
 					"items": {
 						"type": "object",
 						"required": ["worktree", "mode"],
