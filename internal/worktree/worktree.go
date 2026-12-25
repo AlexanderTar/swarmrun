@@ -499,6 +499,33 @@ func (s *Service) Release(ctx context.Context, wtID, agentID string) error {
 	return err
 }
 
+// checkBaseInBranch refuses an explicit base the existing in.Branch doesn't contain: Create reuses
+// the branch as it is, so the caller would silently get other code than it asked for (BUG-226).
+func (s *Service) checkBaseInBranch(ctx context.Context, in CreateInput) error {
+	const ways = "Pass another branch name to start from the base, or leave base out to reuse the branch as it is"
+	ref := "refs/heads/" + in.Branch
+	tip, err := s.git(ctx, in.RepoPath, "rev-parse", "--short", ref)
+	if err != nil {
+		return fmt.Errorf("worktree: read branch %s: %w", in.Branch, err)
+	}
+	out, err := s.git(ctx, in.RepoPath, "rev-parse", "--verify", "--quiet", in.Base+"^{commit}")
+	if err != nil {
+		return fmt.Errorf("worktree: branch %s already exists at %s, and there is no commit %q in %s to compare it with. %s",
+			in.Branch, strings.TrimSpace(string(tip)), in.Base, in.RepoPath, ways)
+	}
+	base := strings.TrimSpace(string(out))
+	// Prints a commit only when base has one the branch lacks.
+	missing, err := s.git(ctx, in.RepoPath, "rev-list", "--max-count=1", base, "--not", ref)
+	if err != nil {
+		return fmt.Errorf("worktree: compare branch %s with base %s: %w", in.Branch, in.Base, err)
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("worktree: branch %s already exists at %s and does not contain the requested base %s (commit %s). %s",
+		in.Branch, strings.TrimSpace(string(tip)), in.Base, base, ways)
+}
+
 func (s *Service) Create(ctx context.Context, in CreateInput) (Worktree, error) {
 	if in.Branch == "" {
 		return Worktree{}, errors.New("worktree: a branch is required")
@@ -530,6 +557,11 @@ func (s *Service) Create(ctx context.Context, in CreateInput) (Worktree, error) 
 				return Worktree{}, fmt.Errorf("worktree: %s has no commits, so there is nothing to branch a worktree from. "+
 					"Make the first commit there (for example `git -C %s commit --allow-empty -m \"Initial commit\"`) and try again", in.RepoPath, in.RepoPath)
 			}
+		}
+	}
+	if !newBranch && in.Base != "" {
+		if err := s.checkBaseInBranch(ctx, in); err != nil {
+			return Worktree{}, err
 		}
 	}
 	path := PathFor(s.worktreesDir(), in.RepoPath, in.Branch, s.pathTaken(ctx))

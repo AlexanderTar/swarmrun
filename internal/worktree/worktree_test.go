@@ -206,6 +206,80 @@ func TestCreateReusesAnExistingBranchWithoutDashB(t *testing.T) {
 	}
 }
 
+// BUG-226: an existing branch keeps its own commit, so an explicit base it doesn't contain can't be
+// honoured. Create refuses that instead of checking out other code than the caller asked for, and
+// leaves the branch where it was. Every other reuse (a retry re-creating a removed tree) still works.
+func TestCreateChecksAnExplicitBaseAgainstAnExistingBranch(t *testing.T) {
+	const branch = "task/existing"
+	for _, tc := range []struct {
+		name string
+		base func(t *testing.T, repo string) string // run after the branch exists at main's first commit
+		want []string                               // parts of the refusal; none means the branch is reused
+	}{
+		{name: "no base", base: func(t *testing.T, repo string) string {
+			commitFile(t, repo, "later.txt")
+			return ""
+		}},
+		{name: "base is the branch's commit", base: func(t *testing.T, repo string) string { return "main" }},
+		{name: "base is behind the branch", base: func(t *testing.T, repo string) string {
+			run(t, repo, "checkout", "-q", branch)
+			commitFile(t, repo, "work.txt")
+			run(t, repo, "checkout", "-q", "main")
+			return "main"
+		}},
+		{name: "base is ahead of the branch", base: func(t *testing.T, repo string) string {
+			commitFile(t, repo, "later.txt")
+			return strings.TrimSpace(run(t, repo, "rev-parse", "main"))
+		}, want: []string{"does not contain", "another branch name", "leave base out"}},
+		// The remote moved since the last fetch: base means where it is now.
+		{name: "base moved on the remote", base: func(t *testing.T, repo string) string {
+			bare := withOrigin(t, repo)
+			clone := filepath.Join(t.TempDir(), "clone")
+			run(t, filepath.Dir(clone), "clone", "-q", bare, clone)
+			run(t, clone, "config", "user.email", "test@example.com")
+			run(t, clone, "config", "user.name", "Test")
+			commitFile(t, clone, "remote.txt")
+			run(t, clone, "push", "-q", "origin", "main")
+			return "origin/main"
+		}, want: []string{"does not contain", "another branch name", "leave base out"}},
+		{name: "base does not exist", base: func(t *testing.T, repo string) string { return "no-such-ref" },
+			want: []string{"no commit", "leave base out"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := gitRepo(t)
+			run(t, repo, "branch", branch)
+			s, repoID := newService(t, repo)
+			base := tc.base(t, repo)
+			tip := strings.TrimSpace(run(t, repo, "rev-parse", branch))
+			wt, err := s.Create(t.Context(), CreateInput{RepoID: repoID, RepoPath: repo, Branch: branch, Base: base,
+				OwnerAgentID: "agt_1", RootItemID: "itm_1"})
+			if got := strings.TrimSpace(run(t, repo, "rev-parse", branch)); got != tip {
+				t.Errorf("branch moved from %s to %s", tip, got)
+			}
+			if len(tc.want) == 0 {
+				if err != nil {
+					t.Fatalf("the branch must be reused: %v", err)
+				}
+				if got := strings.TrimSpace(run(t, wt.Path, "rev-parse", "HEAD")); got != tip {
+					t.Errorf("worktree HEAD = %s, want the branch's %s", got, tip)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("Create checked out %s at %s though base %s was asked for", branch, wt.BaseSHA, base)
+			}
+			for _, want := range append(tc.want, branch, tip[:7], base) {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("err = %q, want it to contain %q", err, want)
+				}
+			}
+			if out := run(t, repo, "worktree", "list", "--porcelain"); strings.Contains(out, s.Home) {
+				t.Errorf("a refused create left a worktree: %s", out)
+			}
+		})
+	}
+}
+
 func TestRemoveKeepsADirtyWorktree(t *testing.T) {
 	repo := gitRepo(t)
 	s, repoID := newService(t, repo)
