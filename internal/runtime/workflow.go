@@ -1367,7 +1367,7 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 	// BUG-23: the brief cap collapsed Context (resume notes, previous
 	// round's findings) to a pointer; deliver the full lines instead.
 	if strings.Contains(a.Brief, contextTruncated) {
-		if err := s.deliverNote(ctx, a.ID, "Context:\n- "+strings.Join(brief.Context, "\n- ")); err != nil {
+		if err := s.deliverNote(ctx, a.ID, contextNote(brief.Context)); err != nil {
 			return true, err
 		}
 	}
@@ -2263,6 +2263,33 @@ func (s *Store) deliverNote(ctx context.Context, agentID, note string) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
 		_, err := s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
 			ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: payload})
+		return err
+	})
+}
+
+// redeliverContext sends a the full context its brief points to once more,
+// when the last copy is used up (acknowledged, or delivered as often as a
+// message is): a new session never saw it (BUG-270). A copy still on its way
+// is left alone, and the first session has none yet (spawnRunAgent sends it).
+func (s *Store) redeliverContext(ctx context.Context, a Agent) error {
+	if !strings.Contains(a.Brief, contextTruncated) {
+		return nil
+	}
+	return s.tx(ctx, func(tx *sql.Tx) error {
+		var payload string
+		var used bool
+		err := tx.QueryRowContext(ctx, `SELECT payload_json, state = 'acked' OR (state = 'delivered' AND delivery_count >= ?)
+			FROM messages WHERE to_agent_id = ? AND kind = 'assignment_update'
+			AND json_extract(payload_json, '$.note') LIKE ? || '%' ORDER BY seq DESC LIMIT 1`,
+			maxFullDeliveries, a.ID, contextNotePrefix).Scan(&payload, &used)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !used {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
+			ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: json.RawMessage(payload)})
 		return err
 	})
 }

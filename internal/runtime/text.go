@@ -412,8 +412,14 @@ const ReviewerRecoveryAddition = "Re-read the review target and the recorded ver
 	"setting a verdict; a recovered review never passes on memory alone."
 
 // contextTruncated replaces a workflow brief's Context when the cap collapses
-// it; spawnRunAgent then delivers the full lines as an assignment update.
+// it; spawnRunAgent then delivers the full lines as an assignment update
+// (contextNote), and redeliverContext sends it again to a later session.
 const contextTruncated = "(context truncated to fit the brief; the full text arrives as an assignment update: call swarm_sync)"
+
+// contextNotePrefix opens the assignment update contextTruncated points at.
+const contextNotePrefix = "Context:\n- "
+
+func contextNote(lines []string) string { return contextNotePrefix + strings.Join(lines, "\n- ") }
 
 // userAddedLine opens the delivered successor note when a restart or
 // handoff carries a request or files. It lives only in the note, never in

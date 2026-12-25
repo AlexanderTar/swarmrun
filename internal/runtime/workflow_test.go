@@ -2709,6 +2709,88 @@ func TestResumeRetryDeliversFindingsAndNoteWhenBriefContextTruncated(t *testing.
 	}
 }
 
+// BUG-270: a brief whose Context was cut points at an update holding the full
+// text. Once a session acknowledged that update, every later session of the
+// agent opened on the same pointer with nothing behind it.
+func TestNewSessionGetsTheContextItsBriefPointsTo(t *testing.T) {
+	t.Parallel()
+	const tail = "END-OF-CONTEXT"
+	contexts := func(t *testing.T, s *Store, ses Session) (n int, ids []string) {
+		t.Helper()
+		res, err := s.Sync(t.Context(), ses.ID, nil, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range res.Messages {
+			ids = append(ids, m.MsgID)
+			n += strings.Count(string(m.Payload), tail)
+		}
+		return n, ids
+	}
+	for _, c := range []struct {
+		name string
+		// next ends the builder's first session and starts its second.
+		next func(t *testing.T, s *Store, workflowID, head string)
+	}{
+		{name: "fix round", next: func(t *testing.T, s *Store, workflowID, head string) {
+			if _, err := s.WriteCheckpoint(t.Context(), agentSessionForStep(t, s, workflowID, "build").ID, CheckpointInput{Kind: CompletedCkp,
+				Summary: "done", Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head, Dirty: false}}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.WriteCheckpoint(t.Context(), agentSessionForStep(t, s, workflowID, "review").ID, CheckpointInput{Kind: CompletedCkp,
+				Summary: "needs work", Verdict: "changes_requested",
+				Findings: []workflow.Finding{{Severity: "major", File: "a.go", Summary: "off by one"}}}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "automatic retry after a failure", next: func(t *testing.T, s *Store, workflowID, _ string) {
+			if _, err := s.WriteCheckpoint(t.Context(), agentSessionForStep(t, s, workflowID, "build").ID,
+				CheckpointInput{Kind: FailedCkp, Summary: "gave up"}); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			ctx := t.Context()
+			orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
+			wtID, _, _, head := seedOwnedRepoWorktree(t, s, orch)
+			st, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey,
+				Context:   []string{strings.Repeat("Keep the token refresh path covered by a test. ", 130) + tail},
+				Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			first := agentSessionForStep(t, s, st.ID, "build")
+			n, got := contexts(t, s, first)
+			if n != 1 {
+				t.Fatalf("setup: first session got the context %d times, want 1", n)
+			}
+			if _, err := s.Sync(ctx, first.ID, got, 50); err != nil { // acknowledge all of it
+				t.Fatal(err)
+			}
+
+			c.next(t, s, st.ID, head)
+
+			second := agentSessionForStep(t, s, st.ID, "build")
+			if second.ID == first.ID {
+				t.Fatal("setup: the builder has no new session")
+			}
+			builder, err := s.agentByID(ctx, second.AgentID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(builder.Brief, contextTruncated) {
+				t.Fatalf("setup: the brief doesn't point at an update:\n%s", builder.Brief)
+			}
+			if n, _ := contexts(t, s, second); n != 1 {
+				t.Fatalf("new session got the full context %d times, want 1", n)
+			}
+		})
+	}
+}
+
 // A replay returns Wait when every review role row exists; the waiting-run path must attach the SHA worktree.
 func TestReplayAdvanceAttachesReviewWorktree(t *testing.T) {
 	t.Parallel()
