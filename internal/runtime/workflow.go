@@ -772,23 +772,36 @@ func (s *Store) advance(ctx context.Context, workflowID string) error {
 	return nil
 }
 
-// advanceAfterReply advances workflowID in the background, for a caller that
-// must answer its request first. advance's per-workflow lock and guarded
-// claims keep it exactly-once against every other trigger, and if the daemon
-// dies before it ran, recoverWorkflows picks the workflow up from its rows.
-func (s *Store) advanceAfterReply(ctx context.Context, workflowID string) {
+// advanceInBackground advances the workflows in order, for a caller that must
+// not wait: advance starts agents, and a launch can wait minutes on
+// plugins.lock. A request answers first; the reconcile tick has every other
+// agent to look after. advance's per-workflow lock and guarded claims keep it
+// exactly-once against every other trigger, and if the daemon dies before it
+// ran, recoverWorkflows picks the workflow up from its rows.
+func (s *Store) advanceInBackground(ctx context.Context, workflowIDs ...string) {
+	if len(workflowIDs) == 0 {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
 	s.advances.Add(1)
 	s.go_(func() {
-		defer s.advances.Done()
-		if err := s.advance(ctx, workflowID); err != nil {
-			s.logf("advance %s: %v", workflowID, err)
+		defer s.advances.Add(-1)
+		for _, id := range workflowIDs {
+			if err := s.advance(ctx, id); err != nil {
+				s.logf("advance %s: %v", id, err)
+			}
 		}
 	})
 }
 
 // WaitAdvances blocks until no background advance is running. The daemon calls
-// it on shutdown, within its grace period, before the database closes.
-func (s *Store) WaitAdvances() { s.advances.Wait() }
+// it on shutdown, within its grace period, before the database closes. It polls
+// because an advance may start another while it waits, which a WaitGroup forbids.
+func (s *Store) WaitAdvances() {
+	for s.advances.Load() > 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+}
 
 // advanceRunning reports that some goroutine is inside advance for workflowID.
 func advanceRunning(workflowID string) bool {
@@ -1859,11 +1872,16 @@ func (s *Store) advanceWaitingForOwner(ctx context.Context, ownerAgentID string)
 	if err != nil {
 		return err
 	}
+	var free []string
 	for _, id := range ids {
-		if err := s.advance(ctx, id); err != nil {
-			return err
+		if advanceRunning(id) {
+			// Its own turn, or the workflows after it would wait for its launch.
+			s.advanceInBackground(ctx, id)
+			continue
 		}
+		free = append(free, id)
 	}
+	s.advanceInBackground(ctx, free...)
 	return nil
 }
 
@@ -1906,16 +1924,9 @@ func (s *Store) recoverWorkflows(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range ids {
-		if advanceRunning(id) {
-			// Not stalled: its advance may be waiting minutes to launch the next
-			// agent, and the whole reconcile tick would wait with it.
-			continue
-		}
-		if err := s.advance(ctx, id); err != nil {
-			s.logf("reconcile: recover workflow %s: %v", id, err)
-		}
-	}
+	// A workflow whose advance is running is not stalled: it may be waiting
+	// minutes to launch the next agent.
+	s.advanceInBackground(ctx, slices.DeleteFunc(ids, advanceRunning)...)
 	return nil
 }
 

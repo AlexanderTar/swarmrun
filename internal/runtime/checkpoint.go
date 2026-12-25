@@ -2758,7 +2758,7 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 	// after the reply: advance starts the next step's agent, which can wait
 	// minutes on plugins.lock, and the MCP client gives up at 60 s (BUG-237).
 	if wfHasRun && (in.Kind == CompletedCkp || in.Kind == FailedCkp) {
-		s.advanceAfterReply(postCommitCtx, wfRun.WorkflowID)
+		s.advanceInBackground(postCommitCtx, wfRun.WorkflowID)
 	}
 	// Batch 2 checkpoint binding: a handoff checkpoint written while
 	// pausing claims preservation is saved. With a pending handoff/recover

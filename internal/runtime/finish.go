@@ -146,26 +146,29 @@ func (s *Store) OnRootDone(ctx context.Context, tx *sql.Tx, rootID string) error
 // cancelled in that same transaction. One failure is
 // logged, never returned, so it cannot stall the rest of Reconcile.
 func (s *Store) cancelWorkOnCancelledItems(ctx context.Context) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT i.key, i.root_id FROM workflows w JOIN items i ON i.id = w.item_id
+	rows, err := s.DB.QueryContext(ctx, `SELECT i.key, i.root_id, w.id FROM workflows w JOIN items i ON i.id = w.item_id
 		WHERE i.status = 'cancelled' AND w.state IN ('running', 'escalated')
 		AND w.created_at = (SELECT MAX(created_at) FROM workflows WHERE item_id = w.item_id)`)
 	if err != nil {
 		return err
 	}
-	var wfs [][2]string
+	var wfs [][3]string
 	for rows.Next() {
-		var key, rootID string
-		if err := rows.Scan(&key, &rootID); err != nil {
+		var key, rootID, id string
+		if err := rows.Scan(&key, &rootID, &id); err != nil {
 			rows.Close()
 			return err
 		}
-		wfs = append(wfs, [2]string{key, rootID})
+		wfs = append(wfs, [3]string{key, rootID, id})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	for _, wf := range wfs {
+		if advanceRunning(wf[2]) {
+			continue // CancelWorkflow would wait for its launch; the next tick cancels it
+		}
 		// CancelWorkflow only reads the caller's root for its scope check.
 		if _, err := s.CancelWorkflow(ctx, Agent{RootItemID: wf[1]}, wf[0], "", ""); err != nil {
 			s.logf("reconcile: cancel workflow on cancelled %s: %v", wf[0], err)
