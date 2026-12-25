@@ -1094,7 +1094,15 @@ func (s *Store) Resume(ctx context.Context, name, sessionID, requestID string) (
 	// reaches it and no child comes back to an orchestrator that did not, and
 	// never on the PeekIdempotent replay path above.
 	if ses.PauseRoot && ses.PauseScope == "subtree" {
-		l.then = func() { s.resumeSubtree(context.WithoutCancel(ctx), a.ID) }
+		l.then = func() {
+			ctx := context.WithoutCancel(ctx)
+			// Paused again while the launch waited: the children stay paused too.
+			now, err := s.LatestSession(ctx, a.ID)
+			if err != nil || subtreeRoleOf(now.State, now.PauseScope, now.PauseRoot) != roleIdle {
+				return
+			}
+			s.resumeSubtree(ctx, a.ID)
+		}
 	}
 	s.launchInBackground(ctx, l)
 	return out, nil

@@ -147,8 +147,9 @@ func TestPauseAndResumePublishAgentChanged(t *testing.T) {
 	if _, err := s.Resume(ctx, w.Name, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if countAgentChanged() != afterPause+1 {
-		t.Fatalf("agent.changed count after Resume = %d, want %d", countAgentChanged(), afterPause+1)
+	// A start raises it twice: with the reply, and once there is a terminal to open.
+	if countAgentChanged() != afterPause+2 {
+		t.Fatalf("agent.changed count after Resume = %d, want %d", countAgentChanged(), afterPause+2)
 	}
 }
 

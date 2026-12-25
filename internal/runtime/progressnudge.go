@@ -18,7 +18,7 @@ const progressNudgeNote = "You have been working for a while without a checkpoin
 	"Write one at least every ~15 minutes of work and at each milestone."
 
 // nudgeProgress asks a busy worker for a progress checkpoint once it has gone
-// progressNudgeAfter without one (or since its start), at most once per window
+// progressNudgeAfter without one (or since its launch), at most once per window
 // and never while an earlier reminder is still pending: a worker inside one long
 // tool call cannot read it, so a second would only stack behind the first.
 // The reminder is an ordinary assignment_update, so it rides the usual wake and
@@ -31,7 +31,7 @@ func (s *Store) nudgeProgress(ctx context.Context, r liveRow) error {
 	if r.State != Running || r.CompletedCheckpointAt != nil {
 		return nil
 	}
-	last := r.StartedAt
+	last := r.LaunchedAt
 	if r.LastCheckpointAt != nil && r.LastCheckpointAt.After(last) {
 		last = *r.LastCheckpointAt
 	}

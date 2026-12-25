@@ -1901,7 +1901,11 @@ func (s *Store) startLaunch(ctx context.Context, p *launch) (retErr error) {
 	if err := s.Tmux.Start(ctx, a.Name, cwd, env, l.Argv); err != nil {
 		return err
 	}
-
+	// The reply went out before there was a terminal to open, so clients refetch
+	// now. The agent runs either way: a lost event must not fail its session.
+	if err := s.tx(ctx, func(tx *sql.Tx) error { return s.publishAgentChanged(ctx, tx, a.Name, a.RootItemID) }); err != nil {
+		s.logf("launch %s: publish: %v", a.Name, err)
+	}
 	return nil
 }
 

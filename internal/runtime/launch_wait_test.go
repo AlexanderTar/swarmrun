@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 )
 
@@ -309,7 +310,13 @@ func TestRequestsReplyWhileTheirLaunchWaits(t *testing.T) {
 				replies(t, r.call)
 			}
 
+			// The board and the menu bar refetch the agent on this event: only now
+			// has it a terminal to open.
+			changed := agentChanges(t, s, r.agent().Name)
 			b.release()
+			if n := agentChanges(t, s, r.agent().Name); n <= changed {
+				t.Error("no agent.changed event once the pane was started")
+			}
 			b.tick(t, 5*time.Second)
 			after, err := s.LatestSession(t.Context(), r.agent().ID)
 			if err != nil || after.ID != ses.ID || !after.State.Live() {
@@ -396,5 +403,39 @@ func TestCancelWhileTheLaunchWaitsStartsNoPane(t *testing.T) {
 	b.tick(t, 5*time.Second)
 	if ses, err := s.LatestSession(ctx, reviewer.ID); err != nil || ses.State != Cancelled || len(b.tm.started) != started {
 		t.Fatalf("session = %s, %v with %d new panes; want cancelled and none", ses.State, err, len(b.tm.started)-started)
+	}
+}
+
+func agentChanges(t *testing.T, s *Store, name string) int {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM events WHERE type = ?
+		AND payload_json LIKE ?`, events.AgentChanged, `%"name":"`+name+`"%`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// A subtree paused again while its orchestrator's resume still waits to launch
+// stays paused: the children must not come back under a pausing orchestrator.
+func TestPausingAgainWhileTheResumeWaitsKeepsTheChildrenPaused(t *testing.T) {
+	t.Parallel()
+	for _, again := range []bool{false, true} {
+		s, b, orch, w := launchWaitStore(t)
+		markPaused(t, s, orch.ID, "subtree", true)
+		old := markPaused(t, s, w.ID, "subtree", false)
+		waiting := startPluginUpdate(t, &b)
+		replies(t, func() error { _, err := s.Resume(t.Context(), orch.Name, "", ""); return err })
+		waitFor(t, waiting, "no launch waited for the plugin update")
+		if again {
+			if _, err := s.Pause(t.Context(), orch.Name, "subtree"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		b.release()
+		ses, err := s.LatestSession(t.Context(), w.ID)
+		if err != nil || (ses.ID != old.ID) == again {
+			t.Fatalf("paused again = %v: the child's session is %s %s, %v (was %s)", again, ses.ID, ses.State, err, old.ID)
+		}
 	}
 }

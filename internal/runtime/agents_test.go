@@ -911,15 +911,16 @@ func TestSpawnAndStartOrchestratorPublishAgentChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterSpawn := countAgentChanged()
-	if afterSpawn != before+1 {
-		t.Fatalf("agent.changed count after Spawn = %d, want %d", afterSpawn, before+1)
+	// A start raises it twice: with the reply, and once there is a terminal to open.
+	if afterSpawn != before+2 {
+		t.Fatalf("agent.changed count after Spawn = %d, want %d", afterSpawn, before+2)
 	}
 	if _, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: "EPIC-1", Kind: Fake, Model: "fake-1"}); err != nil {
 		t.Fatal(err)
 	}
 	afterOrch := countAgentChanged()
-	if afterOrch != afterSpawn+1 {
-		t.Fatalf("agent.changed count after StartOrchestrator = %d, want %d", afterOrch, afterSpawn+1)
+	if afterOrch != afterSpawn+2 {
+		t.Fatalf("agent.changed count after StartOrchestrator = %d, want %d", afterOrch, afterSpawn+2)
 	}
 }
 
@@ -1355,8 +1356,9 @@ func TestCancelRetryAndAckPublishAgentChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterSpawn := countAgentChanged()
-	if afterSpawn != before+1 {
-		t.Fatalf("agent.changed count after StartSpike = %d, want %d", afterSpawn, before+1)
+	// A start raises it twice: with the reply, and once there is a terminal to open.
+	if afterSpawn != before+2 {
+		t.Fatalf("agent.changed count after StartSpike = %d, want %d", afterSpawn, before+2)
 	}
 	ses, _ := s.LatestSession(ctx, a.ID)
 	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET state = 'crashed' WHERE id = ?`, ses.ID); err != nil {
@@ -1366,8 +1368,8 @@ func TestCancelRetryAndAckPublishAgentChanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterRetry := countAgentChanged()
-	if afterRetry != afterSpawn+1 {
-		t.Fatalf("agent.changed count after Retry = %d, want %d", afterRetry, afterSpawn+1)
+	if afterRetry != afterSpawn+2 {
+		t.Fatalf("agent.changed count after Retry = %d, want %d", afterRetry, afterSpawn+2)
 	}
 	if err := s.Ack(ctx, a.Name); err != nil {
 		t.Fatal(err)
