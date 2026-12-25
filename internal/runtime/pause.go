@@ -1096,12 +1096,26 @@ func (s *Store) Resume(ctx context.Context, name, sessionID, requestID string) (
 	if ses.PauseRoot && ses.PauseScope == "subtree" {
 		l.then = func() {
 			ctx := context.WithoutCancel(ctx)
-			// Paused again while the launch waited: the children stay paused too.
 			now, err := s.LatestSession(ctx, a.ID)
-			if err != nil || subtreeRoleOf(now.State, now.PauseScope, now.PauseRoot) != roleIdle {
+			if err != nil {
+				s.logf("resume: latest session of %s: %v", a.Name, err)
 				return
 			}
-			s.resumeSubtree(ctx, a.ID)
+			_, replacing, err := s.PendingOperation(ctx, a.ID)
+			if err != nil {
+				s.logf("resume: replacement of %s: %v", a.Name, err)
+			}
+			switch role := subtreeRoleOf(now.State, now.PauseScope, now.PauseRoot); {
+			case role == roleIdle || role == roleSessionPausing && replacing: // a handoff's successor goes on
+				s.resumeSubtree(ctx, a.ID)
+			case role == roleSessionPausing:
+				// Paused again while the launch waited, so the children stay paused.
+				// This pause must own them now, or its resume would not bring them back.
+				deadline := s.Now().Add(time.Duration(s.pauseDeadlineSec(ctx)) * time.Second)
+				if _, _, err := s.pauseSubtree(ctx, a, now, deadline, nil); err != nil {
+					s.logf("resume: keep the children of %s with its new pause: %v", a.Name, err)
+				}
+			}
 		}
 	}
 	s.launchInBackground(ctx, l)

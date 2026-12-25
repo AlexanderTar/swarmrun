@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/attribution"
 	"github.com/AlexanderTar/swarmrun/internal/events"
 	"github.com/AlexanderTar/swarmrun/internal/install"
 )
@@ -416,26 +417,88 @@ func agentChanges(t *testing.T, s *Store, name string) int {
 	return n
 }
 
-// A subtree paused again while its orchestrator's resume still waits to launch
-// stays paused: the children must not come back under a pausing orchestrator.
+// What a hosted assistant starts shows once in the item's activity: the event
+// for the started pane is the daemon's own.
+func TestAnAssistantsStartShowsOnceInTheActivity(t *testing.T) {
+	t.Parallel()
+	s, _, orch, _ := launchWaitStore(t)
+	ctx := attribution.With(t.Context(), attribution.Who{GrantID: "g1", ClientName: "assistant"})
+	if _, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake, Model: "fake-1",
+		ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review it"}}); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := s.Events.ForItem(t.Context(), "EPIC-1", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range evs {
+		if e.Type == events.AgentChanged {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the activity shows the start %d times, want once", n)
+	}
+}
+
+// A tree paused again while its orchestrator's resume still waits to launch
+// stays paused as a whole, and the next resume brings all of it back. A handoff
+// is no such pause: a successor goes on, and its children with it.
 func TestPausingAgainWhileTheResumeWaitsKeepsTheChildrenPaused(t *testing.T) {
 	t.Parallel()
-	for _, again := range []bool{false, true} {
-		s, b, orch, w := launchWaitStore(t)
-		markPaused(t, s, orch.ID, "subtree", true)
-		old := markPaused(t, s, w.ID, "subtree", false)
-		waiting := startPluginUpdate(t, &b)
-		replies(t, func() error { _, err := s.Resume(t.Context(), orch.Name, "", ""); return err })
-		waitFor(t, waiting, "no launch waited for the plugin update")
-		if again {
-			if _, err := s.Pause(t.Context(), orch.Name, "subtree"); err != nil {
+	for name, tc := range map[string]struct {
+		meanwhile func(s *Store, orch Agent) error
+		back      bool // the children come back with this resume
+	}{
+		"nothing": {func(*Store, Agent) error { return nil }, true},
+		"handoff": {func(s *Store, orch Agent) error {
+			_, err := s.RequestReplacement(context.Background(), orch.ID, ModeHandoff, "replace", "")
+			return err
+		}, true},
+		"subtree pause": {func(s *Store, orch Agent) error {
+			_, err := s.Pause(context.Background(), orch.Name, "subtree")
+			return err
+		}, false},
+		"session pause": {func(s *Store, orch Agent) error {
+			_, err := s.Pause(context.Background(), orch.Name, "session")
+			return err
+		}, false},
+		"pause all": {func(s *Store, _ Agent) error { _, err := s.PauseAll(context.Background()); return err }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, b, orch, w := launchWaitStore(t)
+			markPaused(t, s, orch.ID, "subtree", true)
+			old := markPaused(t, s, w.ID, "subtree", false)
+			resumed := func() bool {
+				ses, err := s.LatestSession(t.Context(), w.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return ses.ID != old.ID && ses.State.Live()
+			}
+			waiting := startPluginUpdate(t, &b)
+			replies(t, func() error { _, err := s.Resume(t.Context(), orch.Name, "", ""); return err })
+			waitFor(t, waiting, "no launch waited for the plugin update")
+			if err := tc.meanwhile(s, orch); err != nil {
 				t.Fatal(err)
 			}
-		}
-		b.release()
-		ses, err := s.LatestSession(t.Context(), w.ID)
-		if err != nil || (ses.ID != old.ID) == again {
-			t.Fatalf("paused again = %v: the child's session is %s %s, %v (was %s)", again, ses.ID, ses.State, err, old.ID)
-		}
+			b.release()
+			if got := resumed(); got != tc.back {
+				t.Fatalf("the child came back: %v, want %v", got, tc.back)
+			}
+			if tc.back {
+				return
+			}
+			// The orchestrator's own pause ends; its scope and root mark stay as they are.
+			mustExec(t, s.DB, `UPDATE sessions SET state = 'paused' WHERE agent_id = ? AND state IN ('spawning', 'running', 'pause_requested')`, orch.ID)
+			if _, err := s.Resume(t.Context(), orch.Name, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if !resumed() {
+				t.Fatal("the child stays paused after its orchestrator was resumed")
+			}
+		})
 	}
 }

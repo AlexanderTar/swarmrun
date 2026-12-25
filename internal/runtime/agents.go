@@ -1902,8 +1902,10 @@ func (s *Store) startLaunch(ctx context.Context, p *launch) (retErr error) {
 		return err
 	}
 	// The reply went out before there was a terminal to open, so clients refetch
-	// now. The agent runs either way: a lost event must not fail its session.
-	if err := s.tx(ctx, func(tx *sql.Tx) error { return s.publishAgentChanged(ctx, tx, a.Name, a.RootItemID) }); err != nil {
+	// now. The agent runs either way: a lost event must not fail its session. It is
+	// the daemon's own event, so it leaves out who asked for the start.
+	own := context.Background()
+	if err := s.tx(own, func(tx *sql.Tx) error { return s.publishAgentChanged(own, tx, a.Name, a.RootItemID) }); err != nil {
 		s.logf("launch %s: publish: %v", a.Name, err)
 	}
 	return nil
