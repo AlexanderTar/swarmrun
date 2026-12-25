@@ -895,8 +895,18 @@ func findFixStepsFor(spec *workflow.Spec, buildStepID string) []workflow.Step {
 	return out
 }
 
+// reviewRound is what the latest review before a build run says about it.
+type reviewRound struct {
+	Findings []workflow.Finding // every reviewer's, merged
+	Blocking bool               // a reviewer asks for changes or is blocked
+	// Withdrawn: a reviewer asked for changes or was blocked when the run
+	// began and has changed its verdict since (BUG-294). The run is still a
+	// fix round, for whatever the findings now say.
+	Withdrawn bool
+}
+
 // fixRoundFindings collects reviewStepID's reviewer/ui_reviewer findings
-// from the latest review round strictly before round (the current build
+// from the latest review round strictly before run's (the current build
 // run), and reports whether any of those rows actually requested changes
 // or blocked (R3, ruling-tdd-followups.md): a cancelled build between the
 // review and this run leaves round-1 empty, so the lookup is MAX(round),
@@ -904,35 +914,49 @@ func findFixStepsFor(spec *workflow.Spec, buildStepID string) []workflow.Step {
 // only a passing verdict (nothing to retry), which is NOT a fix round at
 // all -- distinct from a genuine fix round whose rows simply carry zero
 // findings (e.g. a bare `blocked` verdict, no structured findings).
-// hasBlocking is that distinction; findings is every row's findings,
+// Blocking is that distinction; Findings is every row's findings,
 // merged (a reviewer who passed but still left findings counts too, same
-// as B4's mergeFindings).
-func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, workflowID, reviewStepID string, round int) (findings []workflow.Finding, hasBlocking bool, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(verdict, ''), COALESCE(findings_json, '[]') FROM workflow_runs
-		WHERE workflow_id = ? AND step_id = ? AND role IN ('reviewer', 'ui_reviewer')
-		AND round = (
+// as B4's mergeFindings). A run row keeps only the reviewer's latest
+// verdict; the one that stood when run began is in its checkpoints.
+func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, run workflowRun, reviewStepID string) (reviewRound, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.verdict, ''), COALESCE(r.findings_json, '[]'), COALESCE((
+			SELECT c.verdict FROM checkpoints c
+			WHERE c.item_id = (SELECT item_id FROM workflows WHERE id = r.workflow_id) AND c.agent_id = r.agent_id
+				AND c.verdict IS NOT NULL AND c.created_at BETWEEN r.created_at AND ?
+			ORDER BY c.created_at DESC, c.rowid DESC LIMIT 1), '')
+		FROM workflow_runs r
+		WHERE r.workflow_id = ? AND r.step_id = ? AND r.role IN ('reviewer', 'ui_reviewer')
+		AND r.round = (
 			SELECT MAX(round) FROM workflow_runs
 			WHERE workflow_id = ? AND step_id = ? AND role IN ('reviewer', 'ui_reviewer') AND round < ?)`,
-		workflowID, reviewStepID, workflowID, reviewStepID, round)
+		db.Millis(run.CreatedAt), run.WorkflowID, reviewStepID, run.WorkflowID, reviewStepID, run.Round)
 	if err != nil {
-		return nil, false, err
+		return reviewRound{}, err
 	}
 	defer rows.Close()
+	blocks := func(v workflow.Verdict) bool {
+		return v == workflow.VerdictChangesRequested || v == workflow.VerdictBlocked
+	}
+	var out reviewRound
 	for rows.Next() {
-		var verdict, raw string
-		if err := rows.Scan(&verdict, &raw); err != nil {
-			return nil, false, err
+		var verdict, atStart workflow.Verdict
+		var raw string
+		if err := rows.Scan(&verdict, &raw, &atStart); err != nil {
+			return reviewRound{}, err
 		}
-		if verdict == string(workflow.VerdictChangesRequested) || verdict == string(workflow.VerdictBlocked) {
-			hasBlocking = true
+		switch {
+		case blocks(verdict):
+			out.Blocking = true
+		case blocks(atStart):
+			out.Withdrawn = true
 		}
 		var fs []workflow.Finding
 		if err := json.Unmarshal([]byte(raw), &fs); err != nil {
-			return nil, false, fmt.Errorf("workflow_runs %s findings_json: %w", reviewStepID, err)
+			return reviewRound{}, fmt.Errorf("workflow_runs %s findings_json: %w", reviewStepID, err)
 		}
-		findings = append(findings, fs...)
+		out.Findings = append(out.Findings, fs...)
 	}
-	return findings, hasBlocking, rows.Err()
+	return out, rows.Err()
 }
 
 // evState classifies one unit's test evidence.
@@ -1149,8 +1173,10 @@ type tddRepo interface {
 	CarriedEvidence(ctx context.Context, itemID, currentWorkflowID string) ([]Verify, error)
 	// RunSpec is the workflow spec the run belongs to.
 	RunSpec(ctx context.Context, it items.Item, run workflowRun) (workflow.Spec, error)
-	// FixRoundFindings is the findings of the latest review round before round, and whether any reviewer asked for changes or blocked.
-	FixRoundFindings(ctx context.Context, workflowID, reviewStepID string, round int) (findings []workflow.Finding, hasBlocking bool, err error)
+	// StepStart is when the agent's first run of run's step in its workflow began: run's own start, or an earlier round's.
+	StepStart(ctx context.Context, run workflowRun, agentID string) (time.Time, error)
+	// FixRoundFindings is the latest review round of reviewStepID before run.
+	FixRoundFindings(ctx context.Context, run workflowRun, reviewStepID string) (reviewRound, error)
 	// CarryFromEarlier drops from left the units an earlier agent's committed work already proves.
 	CarryFromEarlier(ctx context.Context, run workflowRun, a Agent, in CheckpointInput, entries []Verify, left []int, proofOf func(int) string) ([]int, error)
 }
@@ -1209,9 +1235,21 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 
 	// firstRunUnits is a first run's required set: every unit, minus those
 	// already proven in an earlier succeeded workflow on this item (a
-	// reopened task appends units; see ruling-tdd-followups.md). Fix-round
-	// requirements never go through it.
+	// reopened task appends units; see ruling-tdd-followups.md). What this
+	// agent recorded in its earlier rounds of the step counts too (BUG-294).
+	// Fix-round requirements never go through it.
 	firstRunUnits := func() ([]int, error) {
+		start, err := r.StepStart(ctx, run, a.ID)
+		if err != nil {
+			return nil, err
+		}
+		if start.Before(run.CreatedAt) {
+			earlier, err := r.PriorVerify(ctx, a.ID, start)
+			if err != nil {
+				return nil, err
+			}
+			entries = slices.Concat(earlier, in.Verification)
+		}
 		req := everyUnit()
 		if len(req) == 0 {
 			return nil, nil
@@ -1243,17 +1281,18 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 		// mergeFindings, which does the same across a single step's
 		// several reviewer roles).
 		var findings []workflow.Finding
-		var hasBlocking bool
+		var hasBlocking, withdrawn bool
 		for _, fixStep := range fixSteps {
-			fnd, blocking, err := r.FixRoundFindings(ctx, run.WorkflowID, fixStep.ID, run.Round)
+			review, err := r.FixRoundFindings(ctx, run, fixStep.ID)
 			if err != nil {
 				return err
 			}
-			findings = append(findings, fnd...)
-			hasBlocking = hasBlocking || blocking
+			findings = append(findings, review.Findings...)
+			hasBlocking = hasBlocking || review.Blocking
+			withdrawn = withdrawn || review.Withdrawn
 		}
 		switch {
-		case !hasBlocking:
+		case !hasBlocking && !withdrawn:
 			// This step's own first run: no changes_requested/blocked row
 			// in the latest review round before this run explains a retry
 			// of it, however high the workflow's round counter climbed for
@@ -1265,14 +1304,15 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 			if batched && len(required) == 0 {
 				return nil // every unit carried, or a check
 			}
-		case len(findings) == 0:
+		case hasBlocking && len(findings) == 0:
 			// A genuine fix round (blocked/changes_requested), but no
 			// structured findings at all (e.g. a bare blocked verdict,
 			// resumed): still needs its one pair, never "nothing required".
 			fixRound, packageWide = true, true
 		default:
 			// BUG-43: only major/critical findings demand a red-before-green
-			// pair; a round of only minor/nit findings needs none.
+			// pair; a round of only minor/nit findings needs none, nor does
+			// one whose reviewers took every finding back.
 			var heavy []workflow.Finding
 			for _, f := range findings {
 				if f.Severity == "major" || f.Severity == "critical" {

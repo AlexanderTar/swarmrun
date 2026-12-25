@@ -277,6 +277,65 @@ func TestWorkflowFixRound(t *testing.T) {
 	}
 }
 
+// BUG-294: a reviewer that revises its verdict to pass after the fix round
+// started doesn't turn that round into a first run of every unit.
+func TestFixRoundStaysAFixRoundWhenTheVerdictChanges(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name    string
+		revised CheckpointInput
+		want    string // "" = accepted with no new evidence
+	}{
+		{name: "to pass, with the finding lowered to minor",
+			revised: CheckpointInput{Verdict: "pass", Findings: []workflow.Finding{{Severity: "minor", File: "a.go", Summary: "off by one", Unit: 2}}}},
+		{name: "to pass, with no findings", revised: CheckpointInput{Verdict: "pass"}},
+		{name: "to other findings, still asking for changes",
+			revised: CheckpointInput{Verdict: "changes_requested", Findings: []workflow.Finding{{Severity: "major", File: "b.go", Summary: "leak", Unit: 1}}},
+			want:    `TDD evidence missing for unit(s) 1: record red then green with "unit": <n>.` + hintCopy},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			ctx := t.Context()
+			spec := gatedBuildReviewSpec(t, 3)
+			spec.Steps[0].Gates = append(spec.Steps[0].Gates, workflow.GateTDD)
+			orch, taskKey := seedWorkflowTask(t, s, spec)
+			setItemUnits(t, s, taskKey, "one", "two", "three")
+			wtID, _, _, head := seedOwnedRepoWorktree(t, s, orch)
+			st, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey,
+				Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := CheckpointInput{Kind: CompletedCkp, Summary: "done",
+				Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head, Dirty: false}}}
+			first := done
+			first.Verification = slices.Concat(unitPair(1), unitPair(2), unitPair(3))
+			if _, err := s.WriteCheckpoint(ctx, agentSessionForStep(t, s, st.ID, "build").ID, first); err != nil {
+				t.Fatal(err)
+			}
+			reviewer := agentSessionForStep(t, s, st.ID, "review")
+			if _, err := s.WriteCheckpoint(ctx, reviewer.ID, CheckpointInput{Kind: CompletedCkp, Summary: "needs work",
+				Verdict: "changes_requested", Findings: []workflow.Finding{{Severity: "major", File: "a.go", Summary: "off by one", Unit: 2}}}); err != nil {
+				t.Fatal(err)
+			}
+			c.revised.Kind, c.revised.Summary = CompletedCkp, "revised"
+			if _, err := s.WriteCheckpoint(ctx, reviewer.ID, c.revised); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = s.WriteCheckpoint(ctx, agentSessionForStep(t, s, st.ID, "build").ID, done)
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("no finding asks for evidence any more, but completed was refused: %v", err)
+				}
+				return
+			}
+			wantRefusal(t, err, c.want)
+		})
+	}
+}
+
 func TestWorkflowEscalatesWhenRoundsExhausted(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)

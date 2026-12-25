@@ -1158,8 +1158,8 @@ func (s *Store) roundFindingLines(ctx context.Context, workflowID string, spec *
 	var findings []workflow.Finding
 	for _, fixStep := range findFixStepsFor(spec, buildStepID) {
 		if err := s.tx(ctx, func(tx *sql.Tx) error {
-			fnd, _, ferr := s.fixRoundFindings(ctx, tx, workflowID, fixStep.ID, round)
-			findings = append(findings, fnd...)
+			review, ferr := s.fixRoundFindings(ctx, tx, workflowRun{WorkflowID: workflowID, Round: round}, fixStep.ID)
+			findings = append(findings, review.Findings...)
 			return ferr
 		}); err != nil {
 			return nil, err

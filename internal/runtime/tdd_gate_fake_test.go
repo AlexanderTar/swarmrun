@@ -7,6 +7,7 @@ package runtime
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,10 @@ type fakeTDDRepo struct {
 	carried  []Verify       // evidence of earlier succeeded workflows
 	spec     workflow.Spec
 	reviews  []fakeReview
+	// withdrawn is the reviews that stood when the run began and were
+	// changed since; reviews holds what they say now.
+	withdrawn []fakeReview
+	stepStart time.Time // the agent's first run of the step; zero: the current run
 }
 
 type fakeRecorded struct {
@@ -59,25 +64,34 @@ func (f *fakeTDDRepo) RunSpec(context.Context, items.Item, workflowRun) (workflo
 	return f.spec, nil
 }
 
-func (f *fakeTDDRepo) FixRoundFindings(_ context.Context, _, reviewStepID string, round int) ([]workflow.Finding, bool, error) {
+func (f *fakeTDDRepo) StepStart(_ context.Context, run workflowRun, _ string) (time.Time, error) {
+	if f.stepStart.IsZero() {
+		return run.CreatedAt, nil
+	}
+	return f.stepStart, nil
+}
+
+func (f *fakeTDDRepo) FixRoundFindings(_ context.Context, run workflowRun, reviewStepID string) (reviewRound, error) {
 	latest := 0
 	for _, r := range f.reviews {
-		if r.step == reviewStepID && r.round < round && r.round > latest {
-			latest = r.round
+		if r.step == reviewStepID && r.round < run.Round {
+			latest = max(latest, r.round)
 		}
 	}
-	var out []workflow.Finding
-	blocking := false
+	inRound := func(r fakeReview) bool { return r.step == reviewStepID && r.round == latest && latest > 0 }
+	blocks := func(r fakeReview) bool {
+		return inRound(r) && (r.verdict == workflow.VerdictChangesRequested || r.verdict == workflow.VerdictBlocked)
+	}
+	out := reviewRound{
+		Blocking:  slices.ContainsFunc(f.reviews, blocks),
+		Withdrawn: slices.ContainsFunc(f.withdrawn, blocks),
+	}
 	for _, r := range f.reviews {
-		if r.step != reviewStepID || r.round != latest || latest == 0 {
-			continue
+		if inRound(r) {
+			out.Findings = append(out.Findings, r.findings...)
 		}
-		if r.verdict == workflow.VerdictChangesRequested || r.verdict == workflow.VerdictBlocked {
-			blocking = true
-		}
-		out = append(out, r.findings...)
 	}
-	return out, blocking, nil
+	return out, nil
 }
 
 // CarryFromEarlier: no earlier agent's commits to inspect, so nothing is carried.
@@ -130,8 +144,11 @@ func TestTDDGateRules(t *testing.T) {
 		stale   []Verify       // recorded before this round began
 		carried []Verify
 		reviews []fakeReview
-		ev      []Verify // this checkpoint
-		want    string   // "" = accepted
+		// withdrawn is what reviews said when this round began, if it changed.
+		withdrawn []fakeReview
+		laterRun  bool     // stale was recorded in this agent's earlier round of the step
+		ev        []Verify // this checkpoint
+		want      string   // "" = accepted
 	}{
 		{name: "green only", ev: []Verify{gGreen(0)}, want: tddMissingCopy},
 		{name: "red then green in one checkpoint", ev: []Verify{gRed(0), gGreen(0)}},
@@ -191,6 +208,23 @@ func TestTDDGateRules(t *testing.T) {
 		{name: "a pass-only review round is not a fix round", item: items.Item{Units: gUnits(2)}, round: 2,
 			reviews: []fakeReview{{"review", 1, "reviewer", workflow.VerdictPass, []workflow.Finding{{Severity: "minor", Summary: "nit", Unit: 1}}}},
 			prior:   []Verify{gRed(1), gGreen(1)}, want: missingUnits("2")},
+		{name: "a verdict lowered to pass after the round began asks for nothing", item: items.Item{Units: gUnits(3)}, round: 2,
+			withdrawn: []fakeReview{{"review", 1, "reviewer", workflow.VerdictChangesRequested, []workflow.Finding{major(2)}}},
+			reviews:   []fakeReview{{"review", 1, "reviewer", workflow.VerdictPass, []workflow.Finding{{Severity: "minor", Summary: "m", Unit: 2}}}}},
+		{name: "a verdict withdrawn with no findings left asks for nothing", item: items.Item{Units: gUnits(3)}, round: 2,
+			withdrawn: []fakeReview{{"review", 1, "reviewer", workflow.VerdictBlocked, nil}},
+			reviews:   []fakeReview{{"review", 1, "reviewer", workflow.VerdictPass, nil}}},
+		{name: "one reviewer's withdrawal keeps the other's finding", item: items.Item{Units: gUnits(3)}, round: 2,
+			withdrawn: []fakeReview{{"review", 1, "ui_reviewer", workflow.VerdictChangesRequested, []workflow.Finding{major(2)}}},
+			reviews: []fakeReview{
+				{"review", 1, "reviewer", workflow.VerdictChangesRequested, []workflow.Finding{major(3)}},
+				{"review", 1, "ui_reviewer", workflow.VerdictPass, nil}},
+			want: missingUnits("3")},
+		{name: "a later round that needs every unit keeps this agent's earlier evidence", item: items.Item{Units: gUnits(3)}, round: 2, laterRun: true,
+			stale: []Verify{gRed(1), gGreen(1)}, ev: []Verify{gRed(2), gGreen(2)}, want: missingUnits("3")},
+		{name: "a fix round needs a new pair for a unit proven in an earlier round", item: items.Item{Units: gUnits(2)}, round: 2, laterRun: true,
+			stale:   []Verify{gRed(1), gGreen(1), gRed(2), gGreen(2)},
+			reviews: []fakeReview{{"review", 1, "reviewer", workflow.VerdictChangesRequested, []workflow.Finding{major(2)}}}, want: missingUnits("2")},
 		{name: "findings of both reviewer roles merge", item: items.Item{Units: gUnits(2)}, round: 2,
 			reviews: []fakeReview{
 				{"review", 1, "reviewer", workflow.VerdictChangesRequested, []workflow.Finding{major(1)}},
@@ -221,7 +255,10 @@ func TestTDDGateRules(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			f := &fakeTDDRepo{spec: buildThenReview, carried: c.carried, reviews: c.reviews}
+			f := &fakeTDDRepo{spec: buildThenReview, carried: c.carried, reviews: c.reviews, withdrawn: c.withdrawn}
+			if c.laterRun {
+				f.stepStart = gateT0.Add(-time.Minute)
+			}
 			if c.spec != nil {
 				f.spec = *c.spec
 			}

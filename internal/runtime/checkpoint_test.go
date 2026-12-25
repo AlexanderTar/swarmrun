@@ -2122,6 +2122,39 @@ func TestTDDGateReviewStepPassedOnlyNeedsEveryUnit(t *testing.T) {
 	}
 }
 
+// BUG-294: a round that needs every unit counts what the same agent already
+// recorded in its earlier rounds of the step, and still names what is missing.
+func TestTDDGateLaterFirstRunKeepsTheAgentsEarlierEvidence(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	ctx := t.Context()
+	orch, coder, coderSes := worker(t, s)
+	setItemWorkflow(t, s, "TASK-1", tddBuildSpec())
+	setItemUnits(t, s, "TASK-1", "one", "two", "three")
+	it, err := s.Items.Get(ctx, "TASK-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflowID, _ := seedWorkflowRun(t, s, it.ID, orch.RootItemID, orch.ID, coder.ID, "build", "coder", 1)
+	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
+		Verification: unitPair(1)}); err != nil {
+		t.Fatal(err)
+	}
+	seedReviewFindingsAs(t, s, workflowID, "review", 1, "reviewer", "pass", nil)
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO workflow_runs
+		(id, workflow_id, step_id, round, role, agent_id, state, created_at)
+		VALUES (?, ?, 'build', 2, 'coder', ?, 'active', ?)`,
+		ids.New("wfr"), workflowID, coder.ID, db.Millis(s.Now())); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRefusal(t, complete(s, coderSes, unitPair(2)...),
+		`TDD evidence missing for unit(s) 3: record red then green with "unit": <n>.`+hintCopy)
+	if err := complete(s, coderSes, slices.Concat(unitPair(2), unitPair(3))...); err != nil {
+		t.Fatalf("units 1 to 3 are all proven by this agent: %v", err)
+	}
+}
+
 // R3, fix round 1 finding 1: findings from BOTH reviewer roles of the same
 // review step, same round, merge -- a passing ui_reviewer who still left a
 // finding counts too (same inclusive rule as B4's mergeFindings).
