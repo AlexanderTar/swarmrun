@@ -71,7 +71,7 @@
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">Supported coding agents</h1>
         <p class="lead">Swarm works with six coding agents: Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build. Install at least one and sign in to it, then choose which agent takes each role.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
@@ -128,7 +128,7 @@
       <p>The guide on <a href="/guides/claude-code-and-codex-together.html">using Claude Code and Codex together</a> shows how to give each role its own agent.</p>
 
       <h2 id="advisor">The advisor</h2>
-      <p>Claude agents use Claude Code's built-in advisor. Codex, Antigravity, Cursor and Grok agents call <code>swarm_advise</code>, and Swarm runs the advisor model you chose on a condensed copy of the agent's session. Muse can be the advisor too, running with writes, shell, web tools and MCP servers switched off.</p>
+      <p>Only orchestrators, the agents that run a piece of work and direct the others, have an advisor: a second model they consult before big decisions. A Claude orchestrator with a Claude advisor uses Claude Code's built-in advisor. Other orchestrators call <code>swarm_advise</code>, and Swarm runs the advisor model you chose on a condensed copy of the session. Muse can be the advisor too, running with writes, shell, web tools and MCP servers switched off.</p>
 
       <p class="fine">Agent names and logos belong to their owners and are shown only to identify the tools Swarm works with.</p>
 

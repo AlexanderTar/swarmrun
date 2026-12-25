@@ -4,17 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The Swarm board: kanban, hierarchy and dependency views · Swarm</title>
-<meta name="description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<meta name="description" content="The Swarm board shows every epic, story, task, bug, chore and spike in hierarchy, kanban and dependency views, and is where you approve plans.">
 <link rel="canonical" href="https://swarmrun.dev/board.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swarm">
 <meta property="og:title" content="The Swarm board: kanban, hierarchy and dependency views · Swarm">
-<meta property="og:description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<meta property="og:description" content="The Swarm board shows every epic, story, task, bug, chore and spike in hierarchy, kanban and dependency views, and is where you approve plans.">
 <meta property="og:image" content="https://swarmrun.dev/social-preview.png">
 <meta property="og:url" content="https://swarmrun.dev/board.html">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="The Swarm board: kanban, hierarchy and dependency views · Swarm">
-<meta name="twitter:description" content="The Swarm board shows every epic, story, task, bug and spike in hierarchy, kanban and dependency views, and where you approve plans.">
+<meta name="twitter:description" content="The Swarm board shows every epic, story, task, bug, chore and spike in hierarchy, kanban and dependency views, and is where you approve plans.">
 <meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
 <script type="application/ld+json">
 {
@@ -70,8 +70,8 @@
         </nav>
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">The Swarm board</h1>
-        <p class="lead">The Swarm board is a web page on your own machine. It lists every epic, story, task, bug and spike, which agent has each one and what is waiting on you, in hierarchy, kanban and dependency views. You approve plans and finished work there.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <p class="lead">The Swarm board is a web page on your own machine. It lists every epic, story, task, bug, chore and spike, which agent has each one and what is waiting on you, in hierarchy, kanban and dependency views. You approve plans and finished work there.</p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
@@ -87,18 +87,18 @@
 
       <h2 id="views">The three views</h2>
       <ul>
-        <li><strong>Hierarchy</strong> shows epics, bugs and spikes with their children.</li>
+        <li><strong>Hierarchy</strong> shows epics, bugs, chores and spikes with their children.</li>
         <li><strong>Kanban</strong> shows tasks (or stories, or top-level items) by status, in swimlanes per top-level item. Drag a card to change its status. Swarm refuses moves that break the rules and says why.</li>
         <li><strong>Dependencies</strong> shows the dependency graph for an item's tree or its neighbourhood.</li>
       </ul>
 
       <h2 id="needs-you">Needs you</h2>
-      <p>Needs you lists the same requests as the menu bar: an agent's question, a plan to approve, repositories to confirm. Spec sections open in full for review, and you approve them one section at a time. Nothing is built before you approve the plan.</p>
+      <p>Needs you lists the same requests as the menu bar: an agent's question, a spec section or plan to approve, finished work to accept. Spec sections open in full for review, and you approve them one section at a time. For a feature or a bug fix, nothing is built before you approve the plan.</p>
 
       <h2 id="start">Start work from the board</h2>
       <ul>
-        <li><strong>New spike</strong> starts the research and planning for a feature or a bug fix. The command-line way is <code>swarm new</code>.</li>
-        <li><strong>Start orchestrator</strong> is on any epic, bug or spike, with agent and model defaults you can override.</li>
+        <li><strong>New orchestrator</strong> starts a chore, a feature spike or a debug spike. A spike researches and plans first; a chore goes straight to work. The command-line way is <code>swarm new</code>.</li>
+        <li><strong>Start orchestrator</strong> is on any open epic, bug, chore or spike that has none running, with agent and model defaults you can override.</li>
       </ul>
       <p>See <a href="/workflow.html">how work flows in Swarm</a> for what happens after that.</p>
 

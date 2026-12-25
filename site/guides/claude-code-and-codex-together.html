@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Use Claude Code and Codex together: one writes, one reviews · Swarm</title>
+<title>How to use Claude Code and Codex together: one writes, one reviews · Swarm</title>
 <meta name="description" content="Run Claude Code and Codex on the same task with Swarm: set an agent for each role, such as Claude Code coding and Codex reviewing.">
 <link rel="canonical" href="https://swarmrun.dev/guides/claude-code-and-codex-together.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swarm">
-<meta property="og:title" content="Use Claude Code and Codex together: one writes, one reviews · Swarm">
+<meta property="og:title" content="How to use Claude Code and Codex together: one writes, one reviews · Swarm">
 <meta property="og:description" content="Run Claude Code and Codex on the same task with Swarm: set an agent for each role, such as Claude Code coding and Codex reviewing.">
 <meta property="og:image" content="https://swarmrun.dev/social-preview.png">
 <meta property="og:url" content="https://swarmrun.dev/guides/claude-code-and-codex-together.html">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Use Claude Code and Codex together: one writes, one reviews · Swarm">
+<meta name="twitter:title" content="How to use Claude Code and Codex together: one writes, one reviews · Swarm">
 <meta name="twitter:description" content="Run Claude Code and Codex on the same task with Swarm: set an agent for each role, such as Claude Code coding and Codex reviewing.">
 <meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
 <script type="application/ld+json">
@@ -30,7 +30,7 @@
     {
       "@type": "ListItem",
       "position": 2,
-      "name": "Use Claude Code and Codex together: one writes, one reviews",
+      "name": "How to use Claude Code and Codex together: one writes, one reviews",
       "item": "https://swarmrun.dev/guides/claude-code-and-codex-together.html"
     }
   ]
@@ -65,13 +65,13 @@
         <nav class="crumbs" aria-label="Breadcrumb">
           <ol>
             <li><a href="/">Home</a></li>
-            <li><span aria-current="page">Use Claude Code and Codex together: one writes, one reviews</span></li>
+            <li><span aria-current="page">How to use Claude Code and Codex together: one writes, one reviews</span></li>
           </ol>
         </nav>
         <p class="eyebrow">Guide</p>
-        <h1 id="doc-h">Use Claude Code and Codex together: one writes, one reviews</h1>
-        <p class="lead">Swarm lets Claude Code and Codex work on the same task. Set a default agent for each role, such as Claude Code for the coder and Codex for the reviewer: Claude Code writes the code, and when a package's units are committed, Codex reviews it.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <h1 id="doc-h">How to use Claude Code and Codex together: one writes, one reviews</h1>
+        <p class="lead">To use Claude Code and Codex together, give each one a role: Claude Code writes the code and Codex reviews it. In Swarm you set Claude Code as the coder and Codex as the reviewer, and each committed package goes to Codex for review.</p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
@@ -104,14 +104,14 @@
       <p>Replace each <code>MODEL</code> with a model that agent offers. Run <code>swarm settings</code> to print the current settings.</p>
 
       <h2 id="one-task">Choose agents for a single piece of work</h2>
-      <p>The defaults are only a starting point. Start orchestrator on the board takes agent and model defaults you can override, and the command line takes the same choice with <code>--agent</code>, <code>--model</code> and <code>--effort</code>:</p>
+      <p>The defaults are only a starting point. Start orchestrator on the board takes agent and model defaults you can override. On the command line, <code>--agent</code>, <code>--model</code> and <code>--effort</code> choose the orchestrator's agent; the coders and reviewers it starts still follow the role defaults:</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
         <pre><code><span class="p">$ </span>swarm start KEY --agent codex</code></pre>
       </div>
 
       <h2 id="advisor">Advice for the agents</h2>
-      <p>Every agent can consult a stronger model before big decisions, when stuck, and before finishing. Claude agents use Claude Code's built-in advisor. Codex agents call <code>swarm_advise</code>, and Swarm runs the advisor model you chose on a condensed copy of the session. Advice shows up in each item's Checkpoints tab.</p>
+      <p>The orchestrator, which directs the coder and the reviewer, can consult an advisor model before big decisions, when stuck and before finishing. A Claude orchestrator with a Claude advisor uses Claude Code's built-in advisor. A Codex orchestrator calls <code>swarm_advise</code>, and Swarm runs the advisor model you chose on a condensed copy of the session. Advice shows up in each item's Checkpoints tab.</p>
 
       <h2 id="you">What you still do</h2>
       <p>You approve each section of the spec before anything is built, answer the questions agents ask from the menu bar or the board, and accept the finished work as a pull request or a merge. The menu bar shows each enabled agent's usage, so you can see how much of each agent's limits you have used.</p>
@@ -119,7 +119,7 @@
       <nav class="pager" aria-label="Previous and next pages">
         <a class="prev" href="/guides/run-multiple-claude-code-agents.html" rel="prev">
           <span class="dir"><svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3 5 8l5 5"/></svg>Previous</span>
-          <b>Run multiple Claude Code agents in parallel</b>
+          <b>How to run several Claude Code sessions at once</b>
         </a>
       </nav>
     </article>

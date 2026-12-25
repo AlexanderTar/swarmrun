@@ -70,18 +70,17 @@
         </nav>
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">How work flows in Swarm</h1>
-        <p class="lead">In Swarm you approve the spec before any code is written. A spike researches the work and writes the spec, the plan batches related TDD units into packages that coders build, and a second agent reviews each package before you accept one result.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <p class="lead">In Swarm you approve the spec for a feature before any code is written. A spike researches the work and writes the spec, the plan batches related TDD units into packages that coders build, and a second agent reviews each coding package before you accept one result.</p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
 
   <div class="wrap">
     <article class="doc prose" aria-labelledby="doc-h">
-      <h2 id="steps">The six steps</h2>
+      <h2 id="steps">The five steps</h2>
       <ol>
-        <li><strong>Start a spike.</strong> Use New orchestrator in the menu bar, New spike on the board, or <code>swarm new</code>. Give it a name, pick feature or debug, and optionally suggest repositories.</li>
-        <li><strong>Confirm repositories.</strong> The spike works out which repositories the work needs, suggests any you missed, and asks you to confirm. Agents only create worktrees in confirmed repositories.</li>
+        <li><strong>Start a spike.</strong> Use New orchestrator in the menu bar or on the board, or <code>swarm new</code>. Describe the request, pick a feature or a debug spike, and optionally suggest repositories. A chore, for maintenance work, is the third choice: it has no spec or plan to approve and goes straight to work.</li>
         <li><strong>Research, design and approve.</strong> The spike delegates research questions, uses a designer and UI reviewer for new screens, and asks you to approve each spec section.</li>
         <li><strong>Get an epic (or a bug).</strong> The plan assigns a workflow to every task and batches related TDD units into packages. Materialization creates the approved tree, including its roles, verify commands and dependencies.</li>
         <li><strong>Start delivery.</strong> Press Start orchestrator on the epic. The orchestrator creates worktrees and calls <code>swarm_workflow start</code> for each Ready package. One coder executes the package's units in order, and the daemon starts one package review after the units are committed. Story review and root integration follow, then you accept the result.</li>
@@ -89,7 +88,7 @@
       </ol>
 
       <h2 id="approval">Where you approve</h2>
-      <p>Nothing is built before you approve the spec. Approvals happen in the menu bar or on the board, where the Needs you view shows the same requests with the full spec sections for review. You see plan lint and batching warnings before you approve the plan.</p>
+      <p>For a feature or a bug fix, nothing is built before you approve the spec or the debug report. Approvals happen in the menu bar or on the board, where the Needs you view shows the same requests with the full spec sections for review. You see plan lint and batching warnings before you approve the plan.</p>
       <p>The command line has the same controls:</p>
       <div class="table" role="region" aria-labelledby="approval" tabindex="0">
         <table>
@@ -100,7 +99,6 @@
             <tr><td><code>swarm requests</code></td><td>Lists the open requests.</td></tr>
             <tr><td><code>swarm approve REQ</code></td><td>Approves a request.</td></tr>
             <tr><td><code>swarm <span class="nw">request-changes</span> REQ COMMENT</code></td><td>Sends a request back with your comment.</td></tr>
-            <tr><td><code>swarm <span class="nw">confirm-repos</span> REQ PATH...</code></td><td>Confirms the repositories for a spike.</td></tr>
             <tr><td><code>swarm answer REQ TEXT</code></td><td>Answers a question an agent asked.</td></tr>
           </tbody>
         </table>

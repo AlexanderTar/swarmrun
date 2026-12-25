@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Run multiple Claude Code agents in parallel · Swarm</title>
-<meta name="description" content="Run several Claude Code agents at once with Swarm: each in its own tmux session, tracked on one board, with every package reviewed.">
+<title>How to run several Claude Code sessions at once · Swarm</title>
+<meta name="description" content="Run several Claude Code sessions at once with Swarm: each in its own tmux session and git worktree, on one board, with code reviewed.">
 <link rel="canonical" href="https://swarmrun.dev/guides/run-multiple-claude-code-agents.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Swarm">
-<meta property="og:title" content="Run multiple Claude Code agents in parallel · Swarm">
-<meta property="og:description" content="Run several Claude Code agents at once with Swarm: each in its own tmux session, tracked on one board, with every package reviewed.">
+<meta property="og:title" content="How to run several Claude Code sessions at once · Swarm">
+<meta property="og:description" content="Run several Claude Code sessions at once with Swarm: each in its own tmux session and git worktree, on one board, with code reviewed.">
 <meta property="og:image" content="https://swarmrun.dev/social-preview.png">
 <meta property="og:url" content="https://swarmrun.dev/guides/run-multiple-claude-code-agents.html">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Run multiple Claude Code agents in parallel · Swarm">
-<meta name="twitter:description" content="Run several Claude Code agents at once with Swarm: each in its own tmux session, tracked on one board, with every package reviewed.">
+<meta name="twitter:title" content="How to run several Claude Code sessions at once · Swarm">
+<meta name="twitter:description" content="Run several Claude Code sessions at once with Swarm: each in its own tmux session and git worktree, on one board, with code reviewed.">
 <meta name="twitter:image" content="https://swarmrun.dev/social-preview.png">
 <script type="application/ld+json">
 {
@@ -30,7 +30,7 @@
     {
       "@type": "ListItem",
       "position": 2,
-      "name": "Run multiple Claude Code agents in parallel",
+      "name": "How to run several Claude Code sessions at once",
       "item": "https://swarmrun.dev/guides/run-multiple-claude-code-agents.html"
     }
   ]
@@ -65,13 +65,13 @@
         <nav class="crumbs" aria-label="Breadcrumb">
           <ol>
             <li><a href="/">Home</a></li>
-            <li><span aria-current="page">Run multiple Claude Code agents in parallel</span></li>
+            <li><span aria-current="page">How to run several Claude Code sessions at once</span></li>
           </ol>
         </nav>
         <p class="eyebrow">Guide</p>
-        <h1 id="doc-h">Run multiple Claude Code agents in parallel</h1>
-        <p class="lead">Swarm runs several Claude Code agents at once. It starts each agent in its own detached tmux session, keeps track of all of them on one board, and has each package of work reviewed before the change reaches you.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <h1 id="doc-h">How to run several Claude Code sessions at once</h1>
+        <p class="lead">To run several Claude Code sessions at once, give each one its own tmux session and git worktree. Swarm does that for you: it starts the agents, tracks them on one board and has a second agent review each coding package.</p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
@@ -79,14 +79,13 @@
   <div class="wrap">
     <article class="doc prose" aria-labelledby="doc-h">
       <h2 id="how-it-runs">How Swarm runs several agents at once</h2>
-      <p>Swarm is a local tool with a daemon, a web board and a menu bar app. The daemon (<code>swarm</code>) keeps a board of epics, stories, tasks, bugs and spikes, starts coding agents in detached tmux sessions, and relays messages and checkpoints between the agents.</p>
+      <p>Swarm is a local tool with a daemon, a web board and a menu bar app. The daemon (<code>swarm</code>) keeps a board of epics, stories, tasks, bugs, chores and spikes, starts coding agents in detached tmux sessions, and relays messages and checkpoints between the agents.</p>
       <p>The sessions run on a private tmux socket, <code>tmux -L swarm</code>, set up by <code>~/.swarm/tmux.conf</code>. Claude Code (the default) is one of <a href="/agents.html">six agents Swarm supports</a>; the others are Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build.</p>
 
       <h2 id="start">Start the work</h2>
       <p><a href="/install.html">Install Swarm</a>, then run <code>claude</code> once in a terminal and sign in. Swarm uses the login you already have. The steps below are the start of the <a href="/workflow.html">full flow from request to review</a>.</p>
       <ol>
-        <li><strong>Start a spike.</strong> Use New orchestrator in the menu bar, New spike on the board, or <code>swarm new</code>.</li>
-        <li><strong>Confirm repositories.</strong> The spike works out which repositories the work needs and asks you to confirm them.</li>
+        <li><strong>Start a spike.</strong> Use New orchestrator in the menu bar or on the board, or <code>swarm new</code>.</li>
         <li><strong>Approve the plan.</strong> You approve the spec one section at a time. The plan splits the work into packages.</li>
         <li><strong>Start delivery.</strong> Press Start orchestrator on the epic. The orchestrator creates worktrees and starts a workflow for each Ready package.</li>
       </ol>
@@ -98,7 +97,7 @@
       </div>
 
       <h2 id="worktrees">Worktrees</h2>
-      <p>Agents only create worktrees in confirmed repositories. The orchestrator creates them for you when delivery starts, so you decide which repositories may have worktrees and Swarm does the rest.</p>
+      <p>Each agent that writes code works in its own git worktree, a separate working folder on its own branch, so parallel agents do not write over each other or your checkout. The orchestrator creates the worktrees for you. The repositories you name are a starting point, not a limit.</p>
       <p>One coder executes a package's units in order. When the units are committed, the daemon starts one review of the package.</p>
 
       <h2 id="supervise">Watch and control the agents</h2>
@@ -119,7 +118,7 @@
       </div>
 
       <h2 id="limits">Limit how many run at once</h2>
-      <p>Settings hold the concurrency limits, and orchestrators have their own limit. Change one from the menu bar, or from the command line:</p>
+      <p>Settings hold one limit on how many agents run at once, orchestrators included. It is 4 by default. Change it from the menu bar, or from the command line:</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
         <pre><code><span class="p">$ </span>swarm settings set max_concurrent_agents 6</code></pre>
@@ -132,7 +131,7 @@
       <nav class="pager" aria-label="Previous and next pages">
         <a class="next" href="/guides/claude-code-and-codex-together.html" rel="next">
           <span class="dir">Next<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m6 3 5 5-5 5"/></svg></span>
-          <b>Use Claude Code and Codex together: one writes, one reviews</b>
+          <b>How to use Claude Code and Codex together: one writes, one reviews</b>
         </a>
       </nav>
     </article>

@@ -288,8 +288,8 @@ test("site/definition.txt is the first paragraph of the home page", () => {
 const PAGES = [
   {
     file: "guides/run-multiple-claude-code-agents.html",
-    title: "Run multiple Claude Code agents in parallel · Swarm",
-    h1: "Run multiple Claude Code agents in parallel",
+    title: "How to run several Claude Code sessions at once · Swarm",
+    h1: "How to run several Claude Code sessions at once",
     answer: ["Claude Code", "tmux"],
     facts: [
       "tmux -L swarm", "~/.swarm/tmux.conf",
@@ -298,8 +298,8 @@ const PAGES = [
   },
   {
     file: "guides/claude-code-and-codex-together.html",
-    title: "Use Claude Code and Codex together: one writes, one reviews · Swarm",
-    h1: "Use Claude Code and Codex together: one writes, one reviews",
+    title: "How to use Claude Code and Codex together: one writes, one reviews · Swarm",
+    h1: "How to use Claude Code and Codex together: one writes, one reviews",
     answer: ["Claude Code", "Codex"],
     facts: [
       "coder", "reviewer", "UI reviewer",
