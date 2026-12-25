@@ -336,3 +336,23 @@ Per kind, from the installed CLIs on 2026-10-30 (binary strings and the cursor b
 Never decide reaping or the waiting title from `ad.Idle` alone once the session has hook state. Never edit `busy.go` to store turn open/close. Never strip ANSI before `IdlePrompt`.
 
 Guard: `go test ./internal/runtime/ ./internal/hook/ ./internal/adapter/ -run 'HookEventsOpenAndCloseTheTurn|SessionIdle|CompletedHookClosed|PasteGateFollowsTheHookTurn|MusePlaceholder|MuseTurnEndedFollows|PrintTurnTickFollows|UrgentInterruptFiresWhenTheHook' -count=1`.
+
+## 11. Answers outlive the hook client
+
+Cause (BUG-281): `swarm hook` gives up after 1.5 s (`timeout` in `internal/hook/client.go`), exits 0 with no output and never retries. That cancels the request context, while a database writer waits up to 5 s for the write lock (`busy_timeout` in `internal/db/db.go`). The daemon used to save the user's answer under that context, so on a busy machine an Approve was received and then dropped, and `native_answer` refused it.
+
+What to do:
+
+- Never write state the daemon must not lose under the hook request's context. `Handler.Handle` (`internal/hook/handler.go`) has two contexts: `client` ends when the hook client hangs up, `ctx` outlives it by up to `saveTimeout` for the hooks `recordsAnswer` names (a question tool's PreToolUse and PostToolUse, and a codex question reply).
+- A new question tool goes in `isQuestionTool`, which `recordsAnswer` reads. A kind whose answer arrives on another event needs its own case in `recordsAnswer`.
+- Never add a typed prompt to `recordsAnswer`. It closes whatever question is open when it is saved, so a late save could close a question asked after it, and an unanswered approval would count as answered.
+- Notices (compaction, pending inbox) stay on `client`: nobody reads the output of a hook whose client is gone, so they must stay owed to the next one.
+- A prompt the daemon wrote is never the user's answer. Claude Code submits a channel wake inside `<channel source="swarm" ...>`; `IsDaemonPrompt` (`internal/runtime/text.go`) recognises it. When a kind wraps a wake in a new way, add the wrapper there, or the wake closes the open question as "Answered in terminal" and `native_answer` can approve it.
+
+Not covered: an answer given while the daemon is down. The client drops the connection error, so the agent has to ask again.
+
+How to detect it: `grep 'hook: resolve question for' ~/.swarm/logs/daemon.err.log`. `context canceled` is this bug; `context deadline exceeded` means a save ran past `saveTimeout`. A PostToolUse line with `took` over 1.5 s means the client had already gone, so the agent never saw the "Recorded ..." note; it forwards the answer once more, as the refusal says.
+
+Traps: `took 1.50Xs -> no-op` looks like a hook with nothing to do, but it is a cancelled one. The log line does not name the tool. In a transcript the sign is a question's tool result with no hook output after it.
+
+Guard: `go test ./internal/hook/ -run 'GivesUp|Abandoned|ChannelWake' -count=1`.

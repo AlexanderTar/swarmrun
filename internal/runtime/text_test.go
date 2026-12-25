@@ -322,7 +322,8 @@ func TestIsDaemonPrompt(t *testing.T) {
 			t.Errorf("IsDaemonPrompt(%q) = false, want true", p)
 		}
 	}
-	for _, p := range []string{"Use zod", "yes", "  the second one  ", "swarm: what is inbox?", ""} {
+	for _, p := range []string{"Use zod", "yes", "  the second one  ", "swarm: what is inbox?",
+		`what does <channel source="swarm"> mean?`, ""} {
 		if IsDaemonPrompt(p) {
 			t.Errorf("IsDaemonPrompt(%q) = true, want false", p)
 		}

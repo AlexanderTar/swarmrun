@@ -969,8 +969,9 @@ func NativeAnswerNextStep(req Request) string {
 
 // errNoNativeEvidence and errDecisionMismatch are native_answer's refusals
 // (spec section 2.3 step 5, section 4.1).
-const errNoNativeEvidence = "No answered native prompt for %s in your terminal. Show the native_prompt " +
-	"from swarm_ask verbatim with your native question tool, then forward the user's answer."
+const errNoNativeEvidence = "No answered native prompt for %s in your terminal. If the user already answered it, " +
+	"the answer may still be saving: forward it once more. If that is refused too, or the user hasn't answered, " +
+	"show the native_prompt from swarm_ask verbatim with your native question tool, then forward the user's answer."
 const errDecisionMismatch = "The user's native answer was %q, not %q."
 const errNativeAnswerWrongTarget = "%s is not an approve_section, approve_plan, approve_report, " +
 	"confirm_repos, close_spike, accept_epic or accept_fix request routed to you."
