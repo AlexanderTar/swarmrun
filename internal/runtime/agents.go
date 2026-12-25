@@ -536,16 +536,11 @@ func (s *Store) StartSpike(ctx context.Context, in SpikeInput) (string, Agent, b
 		return it.Key, a, true, nil
 	}
 
-	ses, err := s.startSession(ctx, a, 1, 1, false, "", "")
+	l, err := s.prepareSession(ctx, a, 1, 1, false, "", "")
 	if err != nil {
 		return "", Agent{}, false, err
 	}
-	s.go_(func() {
-		if err := s.watchStartup(context.WithoutCancel(ctx), a, ses, s.Adapters[a.Kind]); err != nil {
-			s.logf("spawn: watchStartup %s: %v", a.Name, err)
-		}
-	})
-
+	s.launchInBackground(ctx, l)
 	return it.Key, a, false, nil
 }
 
@@ -784,16 +779,11 @@ func (s *Store) StartOrchestrator(ctx context.Context, in OrchestratorInput) (Ag
 		return a, true, nil
 	}
 
-	ses, err := s.startSession(ctx, a, 1, 1, false, "", "")
+	l, err := s.prepareSession(ctx, a, 1, 1, false, "", "")
 	if err != nil {
 		return Agent{}, false, err
 	}
-	s.go_(func() {
-		if err := s.watchStartup(context.WithoutCancel(ctx), a, ses, s.Adapters[a.Kind]); err != nil {
-			s.logf("spawn: watchStartup %s: %v", a.Name, err)
-		}
-	})
-
+	s.launchInBackground(ctx, l)
 	return a, false, nil
 }
 
@@ -1123,7 +1113,15 @@ func (s *Store) resolveAgentForModel(ctx context.Context, modelID string) (Agent
 	return "", false
 }
 
+// Spawn starts a new agent and replies once its rows are committed: the launch
+// itself goes on in the background (launchInBackground).
 func (s *Store) Spawn(ctx context.Context, in SpawnInput) (Agent, bool, error) {
+	return s.spawn(ctx, in, func(l *launch) { s.launchInBackground(ctx, l) })
+}
+
+// spawn is Spawn with the launch handed to start, which must see it through. It
+// is not called for a queued agent or a replayed request.
+func (s *Store) spawn(ctx context.Context, in SpawnInput, start func(*launch)) (Agent, bool, error) {
 	it, err := s.Items.Get(ctx, in.ItemKey)
 	if err != nil {
 		return Agent{}, false, err
@@ -1477,16 +1475,11 @@ func (s *Store) Spawn(ctx context.Context, in SpawnInput) (Agent, bool, error) {
 		return result.Agent, false, nil
 	}
 
-	ses, err := s.startSession(ctx, result.Agent, 1, 1, false, "", "")
+	l, err := s.prepareSession(ctx, result.Agent, 1, 1, false, "", "")
 	if err != nil {
 		return Agent{}, false, err
 	}
-	s.go_(func() {
-		if err := s.watchStartup(context.WithoutCancel(ctx), result.Agent, ses, s.Adapters[result.Agent.Kind]); err != nil {
-			s.logf("spawn: watchStartup %s: %v", result.Agent.Name, err)
-		}
-	})
-
+	start(l)
 	return result.Agent, false, nil
 }
 
@@ -1561,11 +1554,75 @@ func (s *Store) pendingNameFor(kind AgentKind, name string) any {
 	return nil
 }
 
+// launch is a session whose row is committed and whose pane is still to be
+// started. Every prepared launch ends in startLaunch (or launchInBackground) or
+// abandonLaunch: until then the session counts as launching.
+//
 // succMode is "" for a brand-new assignment, or one of "handoff", "recovery"
 // or "resume" when this session continues the same agent's prior work: the
 // kickoff is then the section-4 SuccessorKickoff template (with its normative
 // additions) instead of the fresh-assignment Kickoff.
-func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation int, resume bool, providerID, succMode string) (result Session, retErr error) {
+type launch struct {
+	agent                Agent
+	ses                  Session
+	token, tokPath       string
+	resume               bool
+	providerID, succMode string
+	then                 func() // runs once the pane is started
+}
+
+// errLaunchOver is startLaunch's answer for a session that ended while it waited.
+var errLaunchOver = errors.New("the session ended before its pane was started")
+
+// startSession prepares a session and starts its pane before it returns, which
+// can take as long as a plugin update (holdPluginsForLaunch). A caller somebody
+// waits for uses prepareSession and launchInBackground instead.
+func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation int, resume bool, providerID, succMode string) (Session, error) {
+	l, err := s.prepareSession(ctx, a, attempt, generation, resume, providerID, succMode)
+	if err != nil {
+		return Session{}, err
+	}
+	if err := s.startLaunch(ctx, l); err != nil && !errors.Is(err, errLaunchOver) {
+		return Session{}, err
+	}
+	return l.ses, nil
+}
+
+// launchInBackground starts l's pane for a caller that must not wait for it: the
+// reply goes out with the session starting. A launch that fails has then no
+// caller to tell, so failSession tells the parent and the user. WaitAdvances
+// waits for it on shutdown.
+func (s *Store) launchInBackground(ctx context.Context, l *launch) {
+	ctx = context.WithoutCancel(ctx)
+	s.advances.Add(1)
+	s.go_(func() {
+		defer s.advances.Add(-1)
+		if err := s.startLaunch(ctx, l); err != nil {
+			s.logf("launch %s: %v", l.agent.Name, err)
+			return
+		}
+		s.go_(func() {
+			if err := s.watchStartup(ctx, l.agent, l.ses, s.Adapters[l.agent.Kind]); err != nil {
+				s.logf("launch: watchStartup %s: %v", l.agent.Name, err)
+			}
+		})
+		if l.then != nil {
+			l.then()
+		}
+	})
+}
+
+// abandonLaunch retires a prepared session that will not be started after all.
+func (s *Store) abandonLaunch(ctx context.Context, l *launch, cause error) {
+	defer s.launching.Delete(l.ses.ID)
+	if err := s.failSession(context.WithoutCancel(ctx), l.agent, l.ses, cause.Error()); err != nil {
+		s.logf("start session %s: record failure: %v", l.agent.Name, err)
+	}
+}
+
+// prepareSession commits the session row of a new launch. Its errors are the
+// ones a caller can still report itself.
+func (s *Store) prepareSession(ctx context.Context, a Agent, attempt, generation int, resume bool, providerID, succMode string) (*launch, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id FROM sessions WHERE agent_id = ?`, a.ID)
 	if err == nil {
 		for rows.Next() {
@@ -1579,7 +1636,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 
 	tokBytes := make([]byte, 32)
 	if _, err := rand.Read(tokBytes); err != nil {
-		return Session{}, err
+		return nil, err
 	}
 	token := hex.EncodeToString(tokBytes)
 	tokenHashBytes := sha256.Sum256([]byte(token))
@@ -1591,23 +1648,22 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	// two in sync if this ever moves.
 	tokPath := filepath.Join(s.Home, "run", "tokens", sesID)
 	if err := os.MkdirAll(filepath.Dir(tokPath), 0o700); err != nil {
-		return Session{}, err
+		return nil, err
 	}
 	if err := os.WriteFile(tokPath, []byte(token), 0o600); err != nil {
-		return Session{}, err
+		return nil, err
 	}
 
 	cwd := filepath.Join(s.Home, "work", a.Name)
 	if err := os.MkdirAll(cwd, 0o700); err != nil {
-		return Session{}, err
+		return nil, err
 	}
 
 	// Trust is per-session now (D1-D7, dialog-needs-you spec): each kind's
 	// own Launch/Resume does it, since a standalone TrustFolder(ctx, cwd)
 	// call here had no session in scope (Task 13 removed it).
-	ad, ok := s.Adapters[a.Kind]
-	if !ok {
-		return Session{}, fmt.Errorf("no adapter for %s", a.Kind)
+	if _, ok := s.Adapters[a.Kind]; !ok {
+		return nil, fmt.Errorf("no adapter for %s", a.Kind)
 	}
 
 	nowMs := s.now().UnixMilli()
@@ -1624,11 +1680,10 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		StartedAt:  s.now(),
 	}
 
-	// Until this returns the session has a row but no pane, for as long as
+	// Until startLaunch returns the session has a row but no pane, for as long as
 	// holdPluginsForLaunch waits; reconcile must not take that for a crash. In
 	// memory only, so a daemon that dies here leaves a session reconcile clears.
 	s.launching.Store(ses.ID, true)
-	defer s.launching.Delete(ses.ID)
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO sessions
 			(id, agent_id, attempt, generation, provider_session_id, token_hash, tmux_name, cwd, cwd_kind, state, started_at, pending_name)
@@ -1638,8 +1693,20 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		return err
 	})
 	if err != nil {
-		return Session{}, err
+		s.launching.Delete(ses.ID)
+		return nil, err
 	}
+	return &launch{agent: a, ses: ses, token: token, tokPath: tokPath,
+		resume: resume, providerID: providerID, succMode: succMode}, nil
+}
+
+// startLaunch starts the pane of a prepared session. An agent that was cancelled
+// or otherwise ended while the launch waited gets none.
+func (s *Store) startLaunch(ctx context.Context, p *launch) (retErr error) {
+	a, ses, token, tokPath, cwd := p.agent, p.ses, p.token, p.tokPath, p.ses.Cwd
+	resume, providerID, succMode := p.resume, p.providerID, p.succMode
+	defer s.launching.Delete(ses.ID)
+	ad := s.Adapters[a.Kind]
 	// Every error after the insert must retire this session. Launch, pre-run,
 	// and stale-pane cleanup can fail before Tmux.Start; leaving their rows
 	// spawning would make a later exhausted retry look live forever.
@@ -1648,11 +1715,24 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	defer func() {
 		if retErr != nil {
 			s.releasePluginsForLaunch(ses.ID)
+			if errors.Is(retErr, errLaunchOver) {
+				return
+			}
 			if err := s.failSession(context.WithoutCancel(ctx), a, ses, retErr.Error()); err != nil {
 				s.logf("start session %s: record failure: %v", a.Name, err)
 			}
 		}
 	}()
+
+	// Checked before the launch writes the agent's files and again before its
+	// pane starts: a retry may already be launching under the same name.
+	over := func() bool {
+		st, err := s.SessionState(ctx, ses.ID)
+		return err == nil && !st.Live()
+	}
+	if over() {
+		return errLaunchOver
+	}
 
 	// Epic-approval-lane decision 2: every start path (fresh, retry, drain,
 	// resume, recovery, handoff successor) funnels through here, so this is
@@ -1761,7 +1841,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		l, err = ad.Launch(spec)
 	}
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	s.recordMCPBaseline(a, ses.ID, cwd)
 
@@ -1776,7 +1856,7 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		}
 		out, err := runner(ctx, cmd[0], cmd[1:]...)
 		if err != nil {
-			return Session{}, fmt.Errorf("prerun %v: %w", cmd, err)
+			return fmt.Errorf("prerun %v: %w", cmd, err)
 		}
 		lastStdout = strings.TrimSpace(string(out))
 	}
@@ -1806,17 +1886,23 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	// and this attempt is stillborn while the old, orphaned pane runs on
 	// forever. Kill is idempotent, so this is a no-op on the common path
 	// where nothing is there yet.
+	if over() {
+		return errLaunchOver
+	}
 	if err := s.Tmux.Kill(ctx, a.Name); err != nil {
-		return Session{}, err
+		return err
 	}
 	// The kill above only reaches the server this daemon is connected to; a
 	// pane left on a lost one is ended by its recorded pid (BUG-199).
 	s.killStalePanes(ctx, a, ses.ID)
+	if _, err := s.DB.ExecContext(ctx, `UPDATE sessions SET launched_at = ? WHERE id = ?`, s.now().UnixMilli(), ses.ID); err != nil {
+		return err
+	}
 	if err := s.Tmux.Start(ctx, a.Name, cwd, env, l.Argv); err != nil {
-		return Session{}, err
+		return err
 	}
 
-	return ses, nil
+	return nil
 }
 
 func lastLines(s string, n int) string {
@@ -1920,8 +2006,8 @@ func (s *Store) failSessionWith(ctx context.Context, a Agent, ses Session, paneT
 // advanceAgentWorkflow advances the workflow that owns agentID's latest run
 // row, if any, so a session that just ended (failed launch, cancel) is
 // auto-retried or escalated now instead of at the next 30 s stall scan.
-// A caller already inside advance (startSession's synchronous error path) or
-// CancelWorkflow tearing the workflow down holds its lock, so the advanceRunning
+// A caller already inside advance (a launch abandoned there) or CancelWorkflow
+// tearing the workflow down holds its lock, so the advanceRunning
 // guard skips instead of deadlocking; a workflow that is no longer 'running'
 // makes advance a no-op, so a cancelled workflow never escalates here.
 func (s *Store) advanceAgentWorkflow(ctx context.Context, agentID string) {
@@ -2440,6 +2526,11 @@ const notRetryable = "This agent isn't in a state that can be retried."
 // the retried agent's); requestID empty means "no idempotency, just run
 // once."
 func (s *Store) Retry(ctx context.Context, name, note, sessionID, requestID string) (Agent, error) {
+	return s.retry(ctx, name, note, sessionID, requestID, func(l *launch) { s.launchInBackground(ctx, l) })
+}
+
+// retry is Retry with the launch handed to start, as in spawn.
+func (s *Store) retry(ctx context.Context, name, note, sessionID, requestID string, start func(*launch)) (Agent, error) {
 	a, err := s.Agent(ctx, name)
 	if err != nil {
 		return Agent{}, err
@@ -2566,7 +2657,7 @@ func (s *Store) Retry(ctx context.Context, name, note, sessionID, requestID stri
 
 	nextAttempt := ses.Attempt + 1
 	nextGeneration := ses.Generation + 1
-	newSes, err := s.startSession(ctx, a, nextAttempt, nextGeneration, false, "", "")
+	l, err := s.prepareSession(ctx, a, nextAttempt, nextGeneration, false, "", "")
 	if err != nil {
 		return Agent{}, err
 	}
@@ -2582,23 +2673,19 @@ func (s *Store) Retry(ctx context.Context, name, note, sessionID, requestID stri
 			return err
 		}
 		if err := s.notify(ctx, tx, NotifyInput{Kind: "agent.retried", AgentName: a.Name,
-			ItemKey: key, Args: map[string]string{"name": a.Name, "N": fmt.Sprint(newSes.Attempt), "KEY": key}}); err != nil {
+			ItemKey: key, Args: map[string]string{"name": a.Name, "N": fmt.Sprint(nextAttempt), "KEY": key}}); err != nil {
 			return err
 		}
 		out = a
 		return nil
 	}); err != nil {
+		s.abandonLaunch(ctx, l, err)
 		return Agent{}, err
 	}
 	if substituted {
 		s.notifyRetryFallback(ctx, out, origKind)
 	}
-	s.go_(func() {
-		if err := s.watchStartup(context.WithoutCancel(ctx), out, newSes, s.Adapters[out.Kind]); err != nil {
-			s.logf("spawn: watchStartup %s: %v", out.Name, err)
-		}
-	})
-
+	start(l)
 	return out, nil
 }
 

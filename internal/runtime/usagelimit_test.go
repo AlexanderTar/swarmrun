@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -385,5 +386,72 @@ func TestUsageLimitResetsListsNotedLimits(t *testing.T) {
 	got := s.UsageLimitResets()
 	if len(got) != 1 || got[0].Kind != Claude || !got[0].ResetsAt.Equal(reset) {
 		t.Fatalf("resets = %+v, want claude at %s", got, reset)
+	}
+}
+
+// museScreen is the fake agent with Muse's reading of the pane.
+type museScreen struct {
+	*adapter.Fake
+	muse *adapter.Muse
+}
+
+func (m museScreen) Idle(capture string) bool { return m.muse.Idle(capture) }
+
+func (m museScreen) UsageLimit(capture string, now time.Time) (string, time.Time, bool) {
+	return m.muse.UsageLimit(capture, now)
+}
+
+func (m museScreen) UsageLimitCurrent(capture string, now time.Time) (string, time.Time, bool) {
+	return m.muse.UsageLimitCurrent(capture, now)
+}
+
+// BUG-241, from the pane captured live: a reviewer hits the limit a minute after
+// its accepted checkpoint, in a turn no hook ever closes. Its step continues on
+// the usage fallback, and the kind stays exhausted until the reset on the pane,
+// not the one an older limit line higher up names.
+func TestReviewStepContinuesOnTheFallbackFromARealMuseLimitScreen(t *testing.T) {
+	t.Parallel()
+	s, tm := newStoreWithFallback(t)
+	setFallback(t, s, settings.RoleDefault{Agent: Codex, Model: "gpt-6-astra"})
+	ctx := t.Context()
+	st, coder, done := buildReadyToComplete(t, s, "reviewer")
+	setEnabledKinds(t, s, `["fake","codex"]`)
+	if _, err := s.WriteCheckpoint(ctx, coder.ID, done); err != nil {
+		t.Fatal(err)
+	}
+	tm.clk.Advance(time.Date(2026, 12, 14, 9, 43, 0, 0, s.Now().Location()).Sub(s.Now()))
+	reviewer, limited := roleAgent(t, s, "reviewer"), agentSessionForStep(t, s, st.ID, "review")
+	if _, err := s.WriteCheckpoint(ctx, limited.ID, CheckpointInput{Kind: Accepted, Summary: "reviewing"}); err != nil {
+		t.Fatal(err)
+	}
+	s.NoteHookTurn(limited.ID, Fake, "PreToolUse", false, "")
+
+	muse, err := adapter.New(Muse, adapter.Deps{Home: s.Home, UserHome: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Adapters[Fake] = museScreen{s.Adapters[Fake].(*adapter.Fake), muse.(*adapter.Muse)}
+	screen, err := os.ReadFile("../adapter/testdata/muse/pane-usage-limit-exhausted.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panes(tm, Pane{Session: reviewer.Name, Command: "swarm-fake-agent"})
+	tm.captures[reviewer.Name] = []string{"◆ Starting the review.\n◆ Usage limit reached · /upgrade, or wait for usage to reset at Dec 20 at 12:00 AM\n◆ Usage is back.\n" + string(screen)}
+	tm.onKill = func() { delete(tm.captures, reviewer.Name) }
+
+	tm.clk.Advance(hookTurnStale + time.Minute)
+	if err := s.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.agentByID(ctx, reviewer.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ses, _ := s.LatestSession(ctx, reviewer.ID); got.Kind != Codex || ses.ID == limited.ID || !ses.State.Live() {
+		t.Fatalf("reviewer = %s, session %s (limited one was %s) %s; want a new live session on codex", got.Kind, ses.ID, limited.ID, ses.State)
+	}
+	want := time.Date(2026, 12, 14, 13, 19, 0, 0, s.Now().Location())
+	if resets := s.UsageLimitResets(); len(resets) != 1 || !resets[0].ResetsAt.Equal(want) {
+		t.Fatalf("usage limits = %+v, want one that resets at %s", resets, want)
 	}
 }

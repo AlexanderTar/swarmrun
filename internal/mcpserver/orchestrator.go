@@ -882,13 +882,14 @@ func spawnTool(s *Server) ToolDef {
 
 			// A queued spawn gets no session until the queue later drains it
 			// (Task 13's limiter): "session" is "" rather than a fabricated id.
-			var sessionID string
+			// session_state is "spawning" while the launch goes on after this reply.
+			out := map[string]any{"agent": agent.Name, "session": "", "queued": queued}
 			if !queued {
 				if ses, err := s.RT.LatestSession(ctx, agent.ID); err == nil {
-					sessionID = ses.ID
+					out["session"], out["session_state"] = ses.ID, string(ses.State)
 				}
 			}
-			return map[string]any{"agent": agent.Name, "session": sessionID, "queued": queued}, nil
+			return out, nil
 		},
 	}
 }
@@ -987,7 +988,14 @@ func controlTool(s *Server) ToolDef {
 			default:
 				return nil, fmt.Errorf("action must be pause, resume, cancel, retry or handoff, got %q", in.Action)
 			}
-			return map[string]any{"state": state}, nil
+			out := map[string]any{"state": state}
+			if (in.Action == "resume" || in.Action == "retry") && state == string(runtime.AgentActive) {
+				// "spawning" while the launch goes on after this reply.
+				if ses, err := s.RT.LatestSession(ctx, target.ID); err == nil {
+					out["session_state"] = string(ses.State)
+				}
+			}
+			return out, nil
 		},
 	}
 }

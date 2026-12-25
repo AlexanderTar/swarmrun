@@ -82,7 +82,7 @@ func TestReviewRetryNeverNamesRemovedWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.fillWaitingRuns(ctx, st.ID); err != nil {
+	if err := s.fillWaitingRuns(ctx, st.ID, starting(ctx, s)); err != nil {
 		t.Fatal(err)
 	}
 	var brief, newWT string
@@ -134,7 +134,7 @@ func TestStoryReviewSpawnFailsRunOnRemovedWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.fillWaitingRuns(ctx, st.ID); err != nil {
+	if err := s.fillWaitingRuns(ctx, st.ID, starting(ctx, s)); err != nil {
 		t.Fatalf("fillWaitingRuns = %v, want the run failed in place, not an advance error", err)
 	}
 	var state, runErr string

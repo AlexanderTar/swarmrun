@@ -401,13 +401,13 @@ func TestStepBriefCarriesDesignArtifactsAndRefusesUnknownStep(t *testing.T) {
 		!strings.Contains(err.Error(), `step "nope" not found`) {
 		t.Fatalf("unknown step err = %v", err)
 	}
-	if _, err := s.spawnRunAgent(ctx, wf, it, wfRunRow{StepID: "nope", Role: "coder", Round: 1}); err == nil {
+	if _, err := s.spawnRunAgent(ctx, wf, it, wfRunRow{StepID: "nope", Role: "coder", Round: 1}, starting(ctx, s)); err == nil {
 		t.Fatal("spawnRunAgent on an unknown step succeeded")
 	}
 	if err := s.applySpawn(ctx, wf, it, workflow.Action{Kind: workflow.ActionSpawn, StepID: "nope", Round: 1}); err == nil {
 		t.Fatal("applySpawn on an unknown step succeeded")
 	}
-	if err := s.fillWaitingRuns(ctx, "wf_missing"); err != nil {
+	if err := s.fillWaitingRuns(ctx, "wf_missing", starting(ctx, s)); err != nil {
 		t.Fatalf("fillWaitingRuns on a missing workflow = %v, want nil", err)
 	}
 }
@@ -429,14 +429,14 @@ func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
 	act := workflow.Action{Kind: workflow.ActionAutoRetry, Run: &workflow.Run{StepID: "build", Round: 1, Role: "coder"}}
 
 	// No run in the action, an unknown run, or a run that isn't failed: nothing happens.
-	if err := s.applyAutoRetry(ctx, wf, workflow.Action{Kind: workflow.ActionAutoRetry}, runs); err != nil {
+	if err := s.applyAutoRetry(ctx, wf, workflow.Action{Kind: workflow.ActionAutoRetry}, runs, starting(ctx, s)); err != nil {
 		t.Fatal(err)
 	}
 	other := workflow.Action{Run: &workflow.Run{StepID: "ghost", Round: 1, Role: "coder"}}
-	if err := s.applyAutoRetry(ctx, wf, other, runs); err != nil {
+	if err := s.applyAutoRetry(ctx, wf, other, runs, starting(ctx, s)); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyAutoRetry(ctx, wf, act, runs); err != nil { // build is still 'active'
+	if err := s.applyAutoRetry(ctx, wf, act, runs, starting(ctx, s)); err != nil { // build is still 'active'
 		t.Fatal(err)
 	}
 	var retries int
@@ -460,7 +460,7 @@ func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyAutoRetry(ctx, wf, act, failed); err != nil {
+	if err := s.applyAutoRetry(ctx, wf, act, failed, starting(ctx, s)); err != nil {
 		t.Fatal(err)
 	}
 	if read(); state != "waiting" || retries != 1 {
@@ -473,7 +473,7 @@ func TestApplyAutoRetryGuardsAndAgentlessRequeue(t *testing.T) {
 	}
 	ghost := failed
 	ghost[0].AgentID = "agt_gone"
-	if err := s.applyAutoRetry(ctx, wf, act, ghost); err == nil {
+	if err := s.applyAutoRetry(ctx, wf, act, ghost, starting(ctx, s)); err == nil {
 		t.Fatal("applyAutoRetry with a missing agent succeeded")
 	}
 }

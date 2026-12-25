@@ -1531,3 +1531,43 @@ func TestNativeWakeSkipsAnAgyInsideAToolCall(t *testing.T) {
 		t.Fatal("native wake ran inside an open agy tool call")
 	}
 }
+
+// Every event held during the outage is named after it, however many there are.
+func TestQuotaResetNamesEveryHeldEvent(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	_, w, ses := worker(t, s)
+	if _, err := s.DB.ExecContext(t.Context(), `UPDATE messages SET state = 'acked'`); err != nil {
+		t.Fatal(err)
+	}
+	s.Usage = fakeUsage{Fake: true}
+	const events = 20
+	err := s.tx(t.Context(), func(tx *sql.Tx) error {
+		for i := range events {
+			ev := fmt.Sprintf("event_%02d", i)
+			held, err := s.holdIfExhausted(t.Context(), tx, w.ID, ev, json.RawMessage(`{"event":"`+ev+`","note":"`+strings.Repeat("x", 200)+`"}`))
+			if err != nil || !held {
+				return fmt.Errorf("held = %v: %w", held, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Usage = fakeUsage{}
+	if _, err := s.WakeOnQuotaReset(t.Context(), Fake, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, d := range digestsOf(t, s, ses.ID) {
+		lines = append(lines, d.Lines...)
+	}
+	for i := range events {
+		if name := fmt.Sprintf("event_%02d x1 ", i); !slices.ContainsFunc(lines, func(l string) bool {
+			return strings.HasPrefix(l, name) && strings.HasSuffix(l, cutMark)
+		}) {
+			t.Errorf("%swas held and never named, or its sample was cut without a mark", name)
+		}
+	}
+}

@@ -105,8 +105,12 @@ func TestAFailedLaunchDoesNotHoldThePlugins(t *testing.T) {
 	s, tm, _ := newStore(t)
 	s.PluginsAfter = func(time.Duration, func()) func() { return func() {} }
 	tm.startErr = errors.New("tmux refused")
-	if _, err := startFake(t, s, "never-starts"); err == nil {
-		t.Fatal("the launch should have failed")
+	a, err := startFake(t, s, "never-starts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ses, err := s.LatestSession(t.Context(), a.ID); err != nil || ses.State != Failed {
+		t.Fatalf("session = %s, %v; the launch should have failed", ses.State, err)
 	}
 	release, err := install.TryLockPlugins(s.Home)
 	if err != nil {

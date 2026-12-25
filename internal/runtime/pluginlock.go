@@ -30,8 +30,8 @@ func (s *Store) holdPluginsForLaunch(ctx context.Context, sessionID string) {
 	if s.Home == "" {
 		return
 	}
-	// startSession is synchronous (swarm_spawn, retries, resume), so a launch
-	// behind a running update stalls its caller: say so in the log.
+	// A launch behind a running update stays "spawning" with no pane, so say in
+	// the log what it waits for.
 	release, err := install.LockPluginsShared(ctx, s.Home, 0, nil)
 	if errors.Is(err, install.ErrPluginsBusy) {
 		s.logf("start session %s: waiting for a running plugin update (up to %s)", sessionID, pluginLaunchWait)

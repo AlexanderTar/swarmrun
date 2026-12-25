@@ -603,10 +603,10 @@ func IdemTx[T any](ctx context.Context, s *Store, sessionID, requestID, tool str
 // PeekIdempotent reports whether (sessionID, requestID) already has a stored
 // I11 result, without running or recording anything. It exists for a
 // mutation whose real effect is an external side effect that cannot live
-// inside a SQL transaction at all (starting or killing a tmux session, e.g.
-// Resume/Cancel/Retry's own startSession/Tmux calls) and whose existing
-// ordering -- perform the side effect, then commit the DB bookkeeping --
-// must not change (committing the bookkeeping first and gating the side
+// inside a SQL transaction at all (e.g. Cancel's Tmux calls, or the session
+// Resume and Retry prepare; their launch follows the commit, see
+// launchInBackground) and whose existing ordering -- perform the side effect,
+// then commit the DB bookkeeping -- must not change (committing the bookkeeping first and gating the side
 // effect on the transaction's own "ran" flag, the way Spawn does, would flip
 // a deliberate existing failure-safety property: today, if the side effect
 // fails, the DB row is never touched). Called before that side effect: a hit
