@@ -1030,19 +1030,20 @@ func shownWhole(kind MessageKind, payload json.RawMessage) bool {
 // ackProcessed acks a checkpoint's processed ids: messages swarm_sync has
 // delivered, and pending ones the inbox notice showed whole (BUG-274). A
 // pending message the notice cut stays pending so its full body still arrives
-// (BUG-16). Unknown ids are ignored.
+// (BUG-16), and so does one that answers a question or request. Unknown ids are ignored.
 func (s *Store) ackProcessed(ctx context.Context, tx *sql.Tx, agentID string, processed []string) error {
 	for _, id := range processed {
 		var kind, state, payload string
-		err := tx.QueryRowContext(ctx, `SELECT kind, state, payload_json FROM messages
-			WHERE id = ? AND to_agent_id = ?`, id, agentID).Scan(&kind, &state, &payload)
+		var refers bool // to a question or request, by an id the notice does not show
+		err := tx.QueryRowContext(ctx, `SELECT kind, state, payload_json, COALESCE(reply_to, request_id) IS NOT NULL
+			FROM messages WHERE id = ? AND to_agent_id = ?`, id, agentID).Scan(&kind, &state, &payload, &refers)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if state != "delivered" && !(state == "pending" && shownWhole(MessageKind(kind), json.RawMessage(payload))) {
+		if state != "delivered" && !(state == "pending" && !refers && shownWhole(MessageKind(kind), json.RawMessage(payload))) {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ? WHERE id = ?`,

@@ -1002,6 +1002,8 @@ func TestProcessedAcksOnlyWhatTheNoticeShowedWhole(t *testing.T) {
 		{"finding at the summary cap", "finding", `{"body":"` + strings.Repeat("é", maxItemSummary-2) + `"}`, false},
 		{"finding one rune over the cap", "finding", `{"body":"` + strings.Repeat("é", maxItemSummary-1) + `"}`, true},
 		{"long finding", "finding", `{"body":"` + long + `"}`, true},
+		{"answer whose question is not shown", "answer", `{"body":"yes"}`, true},
+		{"decision whose request is not shown", "approval_result", `{"decision":"approve"}`, true},
 		{"question whose options are not shown", "question", `{"body":"which one?","options":["a","b"]}`, true},
 		{"question that asks for approval", "question", `{"body":"ship it?","approval":true}`, true},
 		{"relay with a next step not shown", "relay", `{"event":"blocked","agent":"w","item":"TASK-1","item_revision":3,"checkpoint":{"summary":"stuck","next":["ask"]}}`, true},
@@ -1022,6 +1024,15 @@ func TestProcessedAcksOnlyWhatTheNoticeShowedWhole(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := enq(t, s, w.ID, w.RootItemID, MessageKind(c.kind), c.payload, 1).ID
+			// What the message answers is on its envelope, not in its payload.
+			switch c.kind {
+			case "answer":
+				mustExec(t, s.DB, `UPDATE messages SET reply_to = (SELECT MIN(id) FROM messages) WHERE id = ?`, id)
+			case "approval_result":
+				mustExec(t, s.DB, `INSERT INTO requests (id, kind, is_hitl, agent_id, session_id, item_id, prompt, state, created_at)
+					VALUES ('req_1', 'question', 1, ?, ?, ?, 'Ship it?', 'open', 1)`, w.ID, wSes.ID, w.ItemID)
+				mustExec(t, s.DB, `UPDATE messages SET request_id = 'req_1' WHERE id = ?`, id)
+			}
 			notice, err := s.InboxNotice(ctx, wSes.ID, w.ID, w.Name, "TASK-1")
 			if err != nil || !strings.Contains(notice, id) {
 				t.Fatalf("the notice must show %s: %q, %v", id, notice, err)
