@@ -206,8 +206,9 @@ type claudePluginInstall struct {
 }
 
 // walk checks every Markdown file under dir, through symlinks. A missing dir
-// is fine: most places agents can load from don't exist. The whole plugin is walked, not just agents/, because its manifest
-// or marketplace entry can name agent files anywhere in it.
+// is fine: most places agents can load from don't exist. The whole plugin is
+// walked, not just agents/, because its manifest or marketplace entry can name
+// agent files anywhere in it.
 // shortcut: node_modules and .git are skipped for speed; read the manifest's
 // agents list if a plugin ever keeps an agent there.
 func (s agentScan) walk(dir string) error {

@@ -1796,16 +1796,24 @@ func (s *Store) NativePromptForRef(ctx context.Context, ref string) (np NativePr
 	return np, err == nil
 }
 
+// errUnknownRef is nativePromptForRefTx's error for a ref no row has.
+var errUnknownRef = errors.New("no request or message has this ref")
+
 func (s *Store) nativePromptForRefTx(ctx context.Context, tx *sql.Tx, ref string) (NativePrompt, error) {
 	if strings.HasPrefix(ref, "msg_") {
 		var child, body string
 		if err := tx.QueryRowContext(ctx, `SELECT ag.name, COALESCE(json_extract(m.payload_json, '$.body'), '')
-			FROM messages m JOIN agents ag ON ag.id = m.from_agent_id WHERE m.id = ?`, ref).Scan(&child, &body); err != nil {
+			FROM messages m JOIN agents ag ON ag.id = m.from_agent_id WHERE m.id = ?`, ref).Scan(&child, &body); errors.Is(err, sql.ErrNoRows) {
+			return NativePrompt{}, errUnknownRef
+		} else if err != nil {
 			return NativePrompt{}, err
 		}
 		return nativePromptForMsg(child, body, ref), nil
 	}
 	req, err := s.requestTx(ctx, tx, ref)
+	if e, ok := errors.AsType[*items.Error](err); ok && e.Code == items.CodeNotFound {
+		return NativePrompt{}, errUnknownRef
+	}
 	if err != nil {
 		return NativePrompt{}, err
 	}
@@ -1832,7 +1840,7 @@ func questionBindingOf(req Request) (b questionBinding) {
 // compare, and native_answer refuses it by itself.
 func (s *Store) offeredTx(ctx context.Context, tx *sql.Tx, ref string, shown []string) bool {
 	np, err := s.nativePromptForRefTx(ctx, tx, ref)
-	if e, ok := errors.AsType[*items.Error](err); errors.Is(err, sql.ErrNoRows) || ok && e.Code == items.CodeNotFound {
+	if errors.Is(err, errUnknownRef) {
 		return true
 	}
 	return err == nil && (slices.Equal(shown, np.Options) || slices.Equal(shown, np.ForClaude().Options))
