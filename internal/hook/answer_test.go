@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/AlexanderTar/swarmrun/internal/adapter"
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
 
@@ -317,5 +319,23 @@ func TestOnlyAnAnswerToTheStoredOptionsIsEvidence(t *testing.T) {
 				t.Fatalf("asked again with the stored options, native_answer refused: %v", err)
 			}
 		})
+	}
+}
+
+// Antigravity names a question that allows several picks differently from Claude.
+func TestShownOptionsOfAQuestionThatAllowsSeveralPicks(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		kind  runtime.AgentKind
+		input string
+		want  []string
+	}{
+		{runtime.Agy, `{"questions":[{"question":"Go?","is_multi_select":true,"options":["Approve","Request changes"]}]}`, []string{severalAllowed}},
+		{runtime.Agy, `{"questions":[{"question":"Go?","is_multi_select":false,"options":["Approve","Request changes"]}]}`, []string{"Approve", "Request changes"}},
+	} {
+		got := shownOptions(tc.kind, adapter.HookInput{ToolName: "ask_question", RawToolInput: []byte(tc.input)})
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("shownOptions(%s) = %q, want %q", tc.input, got, tc.want)
+		}
 	}
 }

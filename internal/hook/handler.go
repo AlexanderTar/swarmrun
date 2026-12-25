@@ -246,10 +246,11 @@ func shownOptions(kind runtime.AgentKind, in adapter.HookInput) []string {
 		}
 		var q struct {
 			Questions []struct {
-				MultiSelect bool `json:"multiSelect"`
+				MultiSelect    bool `json:"multiSelect"`
+				AgyMultiSelect bool `json:"is_multi_select"`
 			} `json:"questions"`
 		}
-		if json.Unmarshal(raw, &q) == nil && len(q.Questions) > 0 && q.Questions[0].MultiSelect {
+		if json.Unmarshal(raw, &q) == nil && len(q.Questions) > 0 && (q.Questions[0].MultiSelect || q.Questions[0].AgyMultiSelect) {
 			return []string{severalAllowed}
 		}
 		return shown
