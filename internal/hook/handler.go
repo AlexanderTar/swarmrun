@@ -226,6 +226,22 @@ func parseQuestionReply(prompt string) ([]questionReply, bool) {
 	return out, true
 }
 
+// shownOptions returns the option labels the user saw in an answered question
+// tool call, nil when unknown. Claude's result repeats the questions the tool
+// ran with, so it tells whether a PreToolUse rewrite reached the client; the
+// other kinds' input is never rewritten. Muse is left out: its native_answer
+// reads muse's own session log, not the row recorded here.
+func shownOptions(kind runtime.AgentKind, in adapter.HookInput) []string {
+	if kind == runtime.Muse {
+		return nil
+	}
+	if _, shown := extractQuestion(in.ToolName, in.ToolResponse); len(shown) > 0 {
+		return shown
+	}
+	_, asked := extractQuestion(in.ToolName, in.RawToolInput)
+	return asked
+}
+
 // codexAnswerText reads codex's synchronous request_user_input tool_response
 // once it has been unwrapped from its outer JSON string: inner decodes to
 // {"answers":{"<id>":{"answers":["<label>", "user_note: <note>"?]}}}
@@ -1154,7 +1170,7 @@ func (h *Handler) decide(ctx, client context.Context, kind runtime.AgentKind, a 
 			if answer == "" {
 				answer = runtime.ResolvedInTerminal
 			}
-			req, err := h.RT.ResolveQuestionByPrompt(ctx, s.ID, prompt, answer)
+			req, err := h.RT.ResolveShownQuestion(ctx, s.ID, prompt, answer, shownOptions(kind, in))
 			if err != nil {
 				h.logf("hook: resolve question for %s: %v", s.ID, err)
 			} else if next := runtime.NativeAnswerNextStep(req); next != "" {
@@ -1311,16 +1327,7 @@ func rewriteClaudeQuestion(raw []byte, np runtime.NativePrompt) (json.RawMessage
 	if q == nil {
 		return nil, false
 	}
-	// Claude's AskUserQuestion takes at most 4 options. A prompt stored before the cap of 3 agent options can
-	// carry 5: drop "Request changes", since the free-text "Other" Claude adds reaches the same decision.
-	if len(np.Options) > 4 {
-		if i := slices.Index(np.Options, "Request changes"); i >= 0 {
-			np.Options = slices.Delete(slices.Clone(np.Options), i, i+1)
-			if i < len(np.Descriptions) {
-				np.Descriptions = slices.Delete(slices.Clone(np.Descriptions), i, i+1)
-			}
-		}
-	}
+	np = np.ForClaude()
 	want := make([]any, len(np.Options))
 	same := q["multiSelect"] != true
 	have, _ := q["options"].([]any)

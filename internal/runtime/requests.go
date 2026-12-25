@@ -1877,6 +1877,15 @@ func (s *Store) ResolvePrompt(ctx context.Context, id, via string) (Request, err
 // ResolveAnsweredInTerminal's agent-keyed rule. A live session with no match
 // still resolves nothing.
 func (s *Store) ResolveQuestionByPrompt(ctx context.Context, sessionID, prompt, answer string) (Request, error) {
+	return s.ResolveShownQuestion(ctx, sessionID, prompt, answer, nil)
+}
+
+// ResolveShownQuestion is ResolveQuestionByPrompt for a caller that knows the
+// option labels the user was shown. When the question is bound to a ref and
+// they aren't that ref's own options, the row is closed but marked
+// (binding_json.wrong_options), so native_answer never takes the answer as
+// the user's decision.
+func (s *Store) ResolveShownQuestion(ctx context.Context, sessionID, prompt, answer string, shown []string) (Request, error) {
 	ids, err := s.queryIDs(ctx, `SELECT id FROM requests
 		WHERE session_id = ? AND kind = 'question' AND state = 'open' AND prompt = ?
 		ORDER BY created_at DESC LIMIT 1`, sessionID, prompt)
@@ -1892,7 +1901,7 @@ func (s *Store) ResolveQuestionByPrompt(ctx context.Context, sessionID, prompt, 
 	if len(ids) == 0 {
 		return Request{}, nil
 	}
-	return s.ResolveQuestion(ctx, ids[0], answer, "terminal")
+	return s.resolveQuestion(ctx, ids[0], answer, "terminal", shown)
 }
 
 // ResolveQuestionReply closes the question row that one entry of a codex
@@ -2071,6 +2080,10 @@ func (s *Store) ResolveAnsweredInTerminal(ctx context.Context, agentID string) e
 
 // ResolveQuestion resolves an open question request with response text and via attribution.
 func (s *Store) ResolveQuestion(ctx context.Context, id, answer, via string) (Request, error) {
+	return s.resolveQuestion(ctx, id, answer, via, nil)
+}
+
+func (s *Store) resolveQuestion(ctx context.Context, id, answer, via string, shown []string) (Request, error) {
 	var out Request
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		req, err := s.requestTx(ctx, tx, id)
@@ -2085,6 +2098,13 @@ func (s *Store) ResolveQuestion(ctx context.Context, id, answer, via string) (Re
 			responded_via = ?, responded_at = ? WHERE id = ?`,
 			nullIf(answer), nullIf(via), db.Millis(now), id); err != nil {
 			return err
+		}
+		// Marked in the same tx: an answered row is evidence as soon as it is visible.
+		if ref := questionBindingOf(req).Ref; ref != "" && len(shown) > 0 && !s.offeredTx(ctx, tx, ref, shown) {
+			if _, err := tx.ExecContext(ctx, `UPDATE requests SET
+				binding_json = json_set(binding_json, '$.wrong_options', json('true')) WHERE id = ?`, id); err != nil {
+				return err
+			}
 		}
 		key, err := s.itemKey(ctx, tx, req.ItemID)
 		if err != nil {

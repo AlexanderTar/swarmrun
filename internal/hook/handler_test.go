@@ -598,6 +598,17 @@ func TestPreToolUseBlocksNativeForksAndSubagents(t *testing.T) {
 			d.home, ".claude", "plugins", "installed_plugins.json")
 		return root
 	}
+	// marketplace records one of the given source kind at file inside a new
+	// folder, and returns that folder.
+	marketplace := func(t *testing.T, d dirs, kind, file string) string {
+		t.Helper()
+		root := filepath.Join(t.TempDir(), "marketplace")
+		write(t, `{"name":"market","plugins":[{"name":"pages","source":"./plugins/pages"}]}`, root, ".claude-plugin", "marketplace.json")
+		loc := filepath.Join(root, file)
+		write(t, fmt.Sprintf(`{"market":{"source":{"source":%q,"path":%q},"installLocation":%q}}`, kind, loc, loc),
+			d.home, ".claude", "plugins", "known_marketplaces.json")
+		return root
+	}
 	set := func(key string, v any) func(call, input map[string]any) {
 		return func(_, input map[string]any) { input[key] = v }
 	}
@@ -625,6 +636,14 @@ func TestPreToolUseBlocksNativeForksAndSubagents(t *testing.T) {
 			write(t, other, d.home, ".claude", "agents", "reviewer.md")
 			write(t, "# web-fetch notes\n", d.cwd, ".claude", "agents", "README.md")
 			write(t, other, install(t, d), "agents", "reviewer.md")
+		}},
+		{name: "local marketplace without that agent", allow: true, files: func(t *testing.T, d dirs) {
+			write(t, other, marketplace(t, d, "directory", ""), "plugins", "pages", "agents", "reviewer.md")
+		}},
+		// A downloaded marketplace's plugins run from the copy made at install,
+		// so one nobody installed doesn't count.
+		{name: "downloaded marketplace offering that agent", allow: true, files: func(t *testing.T, d dirs) {
+			write(t, shadow, marketplace(t, d, "github", ""), "plugins", "pages", "agents", "helper.md")
 		}},
 
 		{name: "Agent with no type", edit: func(_, in map[string]any) { delete(in, "subagent_type") }},
@@ -683,6 +702,29 @@ func TestPreToolUseBlocksNativeForksAndSubagents(t *testing.T) {
 		}},
 		{name: "plugin agent outside agents/", why: "helper.md", files: func(t *testing.T, d dirs) {
 			write(t, shadow, install(t, d), "custom", "helper.md")
+		}},
+		{name: "plugin whose recorded folder is gone", why: "pages/1.0.0", files: func(t *testing.T, d dirs) {
+			install(t, d)
+		}},
+		{name: "plugin with no recorded folder", why: "pages@market", files: func(t *testing.T, d dirs) {
+			write(t, `{"plugins":{"pages@market":[{"scope":"user"}]}}`, d.home, ".claude", "plugins", "installed_plugins.json")
+		}},
+		{name: "marketplace added from a local folder", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, marketplace(t, d, "directory", ""), "plugins", "pages", "agents", "helper.md")
+		}},
+		{name: "marketplace added from a local manifest", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, marketplace(t, d, "file", ".claude-plugin/marketplace.json"), "plugins", "pages", "agents", "helper.md")
+		}},
+		{name: "marketplace of a kind Swarm doesn't know", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, marketplace(t, d, "bucket", ""), "plugins", "pages", "agents", "helper.md")
+		}},
+		{name: "local marketplace whose folder is gone", why: "marketplace", files: func(t *testing.T, d dirs) {
+			if err := os.RemoveAll(marketplace(t, d, "directory", "")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "marketplace list that can't be read", why: "known_marketplaces.json", files: func(t *testing.T, d dirs) {
+			write(t, "{", d.home, ".claude", "plugins", "known_marketplaces.json")
 		}},
 		{name: "plugin synced from claude.ai", why: "helper.md", files: func(t *testing.T, d dirs) {
 			write(t, shadow, d.home, ".claude", "plugins", "synced", "org", "pages", "agents", "helper.md")

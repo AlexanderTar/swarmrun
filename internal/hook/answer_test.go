@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
 )
@@ -180,5 +182,135 @@ func TestAnAbandonedQuestionWithTheAgentsOwnLabelsIsNotEvidence(t *testing.T) {
 	}
 	if err := approve(t, h, ses, ref); err == nil {
 		t.Fatal(`the user picked "No, stop", yet native_answer approved the request`)
+	}
+}
+
+// questionCall is the stdin of an AskUserQuestion hook. The agent asked with
+// the labels in asked; answer is empty before the user picked one. shown are
+// the labels Claude really put on screen: its result repeats the questions the
+// tool ran with, so after a rewrite they are the stored options while the
+// transcript's tool_use keeps the agent's own.
+func questionCall(t *testing.T, question string, asked, shown []string, answer string) []byte {
+	t.Helper()
+	questions := func(labels []string) []map[string]any {
+		options := make([]map[string]any, len(labels))
+		for i, l := range labels {
+			options[i] = map[string]any{"label": l, "description": ""}
+		}
+		return []map[string]any{{"question": question, "header": "Approve", "multiSelect": false, "options": options}}
+	}
+	call := map[string]any{"session_id": "p1", "tool_name": "AskUserQuestion",
+		"tool_input": map[string]any{"questions": questions(asked)}}
+	if answer != "" {
+		response := map[string]any{"answers": map[string]string{question: answer}}
+		if shown != nil {
+			response["questions"] = questions(shown)
+		}
+		call["tool_response"] = response
+	}
+	b, err := json.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// The hook client can give up after the question's row is saved and before the
+// rewrite to the stored options reaches it. The user then answers the agent's
+// own labels, and that answer must not approve anything.
+func TestOnlyAnAnswerToTheStoredOptionsIsEvidence(t *testing.T) {
+	stored := []string{"Approve", "Request changes"}
+	own := []string{"Approve", "No, stop"}
+	plans := []string{"Plan A", "Plan B", "Plan C", "Plan D"}
+	for _, tc := range []struct {
+		name         string
+		offer        []string // the approval's own options, if it has any
+		asked, shown []string
+		answer       string
+		choice       string
+		abandoned    bool   // the client gives up on the answer's hook too
+		evidence     string // "" when the answer must be refused
+	}{
+		{name: "the agent's own label", asked: own, shown: own, answer: "No, stop"},
+		{name: "a stored label among the agent's own", asked: own, shown: own, answer: "Approve"},
+		{name: "the agent's own label, client gone again", asked: own, shown: own, answer: "No, stop", abandoned: true},
+		{name: "the agent's own label, result without questions", asked: own, answer: "No, stop"},
+		{name: "one option missing", asked: stored[:1], shown: stored[:1], answer: "Approve"},
+
+		{name: "the stored options", asked: stored, shown: stored, answer: "Approve", evidence: "observed"},
+		{name: "the stored options, result without questions", asked: stored, answer: "Approve", evidence: "observed"},
+		{name: "a rewrite that arrived", asked: own, shown: stored, answer: "Approve", evidence: "observed"},
+		{name: "typed text", asked: stored, shown: stored, answer: "looks good, go", evidence: "agent_reported"},
+		{name: "five stored options", offer: plans, asked: plans, shown: plans, answer: "Plan C", choice: "Plan C", evidence: "observed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, ses := seed(t, 0, runtime.Running)
+			ref, question := seedApproval(t, h, "Users table gets id and email.")
+			if tc.offer != nil {
+				var options []runtime.FinishOption
+				for _, l := range tc.offer {
+					options = append(options, runtime.FinishOption{Label: l})
+				}
+				b, err := json.Marshal(options)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustExec(t, h.DB, `UPDATE requests SET options_json = ? WHERE id = ?`, string(b), ref)
+			}
+			// The output is dropped, as when the client left just after the save.
+			if _, err := h.Handle(t.Context(), runtime.Claude, "PreToolUse", ses, questionCall(t, question, tc.asked, nil, "")); err != nil {
+				t.Fatal(err)
+			}
+			answered := questionCall(t, question, tc.asked, tc.shown, tc.answer)
+			next := ""
+			if tc.abandoned {
+				handleAbandoned(t, h, runtime.Claude, "PostToolUse", ses, answered)
+			} else {
+				out, err := h.Handle(t.Context(), runtime.Claude, "PostToolUse", ses, answered)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next = contextOf(t, out)
+			}
+			if r := questionRow(t, h, question); r.State != "answered" {
+				t.Fatalf("question is %s, want it closed", r.State)
+			}
+
+			_, err := h.RT.Ask(t.Context(), ses, runtime.AskInput{Kind: "native_answer", Ref: ref, Decision: "approve", Choice: tc.choice})
+			if tc.evidence != "" {
+				if err != nil {
+					t.Fatalf("native_answer refused %q: %v", tc.answer, err)
+				}
+				if got := evidenceOf(t, h, ref); got != tc.evidence {
+					t.Fatalf("evidence = %q, want %q", got, tc.evidence)
+				}
+				if !strings.Contains(next, "Forward it now") {
+					t.Fatalf("the agent is not told to forward the answer: %q", next)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("the user picked %q from %q, yet native_answer approved the request", tc.answer, tc.asked)
+			}
+			if !strings.Contains(err.Error(), "Ask again") {
+				t.Fatalf("the refusal does not say to ask again: %v", err)
+			}
+			if !tc.abandoned && (!strings.Contains(next, "Ask again") || strings.Contains(next, "Forward it now")) {
+				t.Fatalf("the hook's note does not say to ask again: %q", next)
+			}
+
+			// Asked again with the stored options, the same request is approved.
+			later := h.RT.Now().Add(time.Minute)
+			h.RT.Now = func() time.Time { return later }
+			if _, err := h.Handle(t.Context(), runtime.Claude, "PreToolUse", ses, questionCall(t, question, stored, nil, "")); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.Handle(t.Context(), runtime.Claude, "PostToolUse", ses, questionCall(t, question, stored, stored, "Approve")); err != nil {
+				t.Fatal(err)
+			}
+			if err := approve(t, h, ses, ref); err != nil {
+				t.Fatalf("asked again with the stored options, native_answer refused: %v", err)
+			}
+		})
 	}
 }
