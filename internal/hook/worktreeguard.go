@@ -39,10 +39,13 @@ const worktreeGuardWorker = "[swarm] ~/.swarm/worktrees belongs to the daemon, n
 // in the command: `git -C ~/.swarm/worktrees/x commit -m "worktree add fix"`
 // contains both the directory and a matching verb, and blocking a legitimate
 // commit would be worse than the leak this guard prevents.
+//
+// The text match decides. onlyMentions can only turn a block into an allow, for
+// a command proven to do nothing but print, search or commit the matched text.
 func blocksWorktreeMutation(cmd, worktreesDir string) bool {
 	if worktreesDir == "" {
 		return false
 	}
 	m := swarmWorktreeMutation.FindStringIndex(cmd)
-	return m != nil && strings.Contains(cmd[m[1]:], worktreesDir)
+	return m != nil && strings.Contains(cmd[m[1]:], worktreesDir) && !onlyMentions(cmd)
 }
