@@ -271,6 +271,18 @@ func validateTreeShape(t Tree) error {
 	return nil
 }
 
+// spikeTree is the kind of artifact a spike of this intent is materialized from,
+// and the type its tree must root.
+func spikeTree(intent string) (source string, root items.Type) {
+	switch intent {
+	case "debug":
+		return "debug_report", items.Bug
+	case "chore":
+		return "plan", items.Chore
+	}
+	return "plan", items.Epic
+}
+
 // checkTreeShape is validateTreeShape plus the expected root type (Task 19:
 // a feature spike's plan must root an epic, a debug spike's report a bug).
 func checkTreeShape(t Tree, rootType items.Type) error {
@@ -468,6 +480,11 @@ func (s *Store) RegisterArtifact(ctx context.Context, sessionID, op, itemKey, ki
 			return errors.New(errMissingTree)
 		}
 		if tree != nil {
+			if source, rootType := spikeTree(it.SpikeIntent); it.Type == items.Spike && kind == source {
+				if err := checkTreeShape(*tree, rootType); err != nil {
+					return err
+				}
+			}
 			if err := checkTreeRepos(ctx, tx, *tree); err != nil {
 				return err
 			}

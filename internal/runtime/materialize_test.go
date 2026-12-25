@@ -617,10 +617,13 @@ func TestMaterializeRefusesARootTypeMismatch(t *testing.T) {
 		`{"root":{"type":"bug","title":"Wrong","brief":"","acceptance":[]},
 "children":[{"ref":"t1","type":"task","title":"t","brief":"","acceptance":[],"repos":["chat"],"workflow":{"template":"mechanical"},"steps":["Fix"],"verify":["go test ./..."],"solo":"focused"}],"deps":[]}` +
 		"\n```\n"
+	// Registered by a daemon that did not check the root type yet (BUG-304).
+	mustExec(t, s.DB, `UPDATE items SET spike_intent = 'debug' WHERE key = ?`, key)
 	plan, err := s.RegisterArtifact(ctx, ses.ID, "register", key, "plan", writeFile(t, badPlan), "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	mustExec(t, s.DB, `UPDATE items SET spike_intent = 'feature' WHERE key = ?`, key)
 	sr, err := s.Ask(ctx, ses.ID, AskInput{Kind: "approval", ArtifactID: spec.ArtifactID,
 		SectionID: spec.Sections[0].ID, Prompt: "p"})
 	if err != nil {

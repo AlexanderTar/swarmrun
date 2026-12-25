@@ -308,17 +308,16 @@ func (s *Store) Materialize(ctx context.Context, sessionID, spikeKey, specID, pl
 			return &items.Error{Code: items.CodeBadRequest, Message: "Only the spike's orchestrator can materialize it."}
 		}
 		treeSource := planID
-		rootType := items.Epic
+		_, rootType := spikeTree(spike.SpikeIntent)
 		if spike.SpikeIntent == "debug" {
 			if reportID == "" {
 				return errors.New("A debug spike materializes from its report.")
 			}
-			treeSource, rootType = reportID, items.Bug
+			treeSource = reportID
 		} else if spike.SpikeIntent == "chore" {
 			if planID == "" {
 				return errors.New("A chore spike materializes from its plan.")
 			}
-			treeSource, rootType = planID, items.Chore
 		} else if specID == "" || planID == "" {
 			return errors.New("A feature spike materializes from its spec and plan.")
 		}

@@ -554,6 +554,50 @@ func TestDebugReportOnASpikeStillNeedsATree(t *testing.T) {
 	}
 }
 
+// BUG-304: the document a spike is materialized from must root the type that
+// materialize creates. Learning that only after the user approved it costs a
+// second approval.
+func TestASpikesTreeMustRootWhatItMaterializes(t *testing.T) {
+	t.Parallel()
+	tree := func(root string) string {
+		task := `{"ref":"t1","type":"task","title":"t","brief":"","acceptance":[],"repos":["chat"],"workflow":{"template":"mechanical"},"steps":["Fix"],"verify":["true"],"solo":"focused"}`
+		if root == "epic" {
+			task = `{"ref":"s1","type":"story","title":"s","brief":"","acceptance":[],"children":[` + task + `]}`
+		}
+		return "## Work breakdown\n\n```swarm-tree\n" +
+			`{"root":{"type":"` + root + `","title":"R","brief":"","acceptance":[]},"children":[` + task + `],"deps":[]}` + "\n```\n"
+	}
+	for _, tc := range []struct{ intent, kind, root, want string }{
+		{"debug", "debug_report", "bug", ""},
+		{"debug", "debug_report", "epic", `tree_invalid: root must be bug, got "epic"`},
+		{"feature", "plan", "epic", ""},
+		{"feature", "plan", "bug", `tree_invalid: root must be epic, got "bug"`},
+		{"debug", "plan", "epic", ""}, // a debug spike materializes from its report
+	} {
+		t.Run(tc.intent+" "+tc.kind+" "+tc.root, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			key, a, _, err := s.StartSpike(t.Context(), SpikeInput{Name: "Look into it", Intent: tc.intent, Kind: Fake, Model: "fake-1",
+				Repos: []string{seedRepo(t, s, "chat")}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ses, err := s.LatestSession(t.Context(), a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.RegisterArtifact(t.Context(), ses.ID, "register", key, tc.kind, writeFile(t, tree(tc.root)), "")
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tc.want {
+				t.Fatalf("register: %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPlanOnABugStillNeedsATree(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)
