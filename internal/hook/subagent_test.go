@@ -3,6 +3,7 @@ package hook
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/runtime"
@@ -84,5 +85,28 @@ func TestPostToolUseFailureClosesTheOpenToolCall(t *testing.T) {
 	}
 	if _, busy := h.RT.BusyNow(ses); busy {
 		t.Fatal("PostToolUseFailure left the tool call open")
+	}
+}
+
+// The web-fetch agent's own WebFetch call runs, and it does not swallow the
+// inbox notice meant for the main agent, which gets it on its next tool.
+func TestWebFetchSubagentLeavesTheNoticeForTheMainAgent(t *testing.T) {
+	h, ses := seed(t, 1, runtime.Running)
+	mustExec(t, h.DB, `UPDATE sessions SET needs_compaction_notice = 1`)
+	const call = `"tool_name":"WebFetch","tool_input":{"url":"https://example.com/","prompt":"Summarise"}`
+	for _, ev := range []string{"PreToolUse", "PostToolUse"} {
+		out, err := h.Handle(t.Context(), runtime.Claude, ev, ses,
+			[]byte(`{"session_id":"p1","agent_id":"agent-abc","agent_type":"web-fetch",`+call+`}`))
+		if err != nil || len(out) != 0 {
+			t.Fatalf("subagent %s: %q, %v, want no output", ev, out, err)
+		}
+	}
+	out, err := h.Handle(t.Context(), runtime.Claude, "PostToolUse", ses,
+		[]byte(`{"session_id":"p1","tool_name":"Agent","tool_input":{"subagent_type":"web-fetch"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := contextOf(t, out); !strings.Contains(got, runtime.CompactionNotice()) || !strings.Contains(got, runtime.PendingNotice(1, "login-form-coder", "TASK-101")) {
+		t.Fatalf("main agent's PostToolUse context = %q, want the compaction and inbox notices", got)
 	}
 }

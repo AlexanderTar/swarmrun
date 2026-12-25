@@ -1131,6 +1131,11 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 			}
 		}
 
+		// A subagent (web-fetch, say) would swallow a notice meant for the main
+		// agent; the main agent's next tool delivers it.
+		if in.AgentID != "" {
+			return adapter.HookDecision{Context: strings.Join(parts, " ")}, nil
+		}
 		return h.toolHookNotices(ctx, s, parts)
 
 	case "StopCancelled", "StopFailure":
