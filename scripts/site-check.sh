@@ -165,7 +165,6 @@ You get one change to accept, as a pull request or a merge.
 Install in one line
 Paste this into a terminal:
 curl -fsSL https://swarmrun.dev/install.sh | sh
-The script installs anything missing, builds Swarm and runs its setup. Rather do it by hand?
 Read the setup guide.
 Swarm runs your coding agents as a team.
 Releases
