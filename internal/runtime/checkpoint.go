@@ -384,6 +384,9 @@ func hasMajorOrCritical(fs []workflow.Finding) bool {
 	return false
 }
 
+// hasUnit reports whether u is one of it's unit numbers (counted from 1).
+func hasUnit(it items.Item, u int) bool { return u >= 1 && u <= len(it.Units) }
+
 func shaMatches(a, b string) bool {
 	if a == "" || b == "" {
 		return false
@@ -1172,16 +1175,13 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 	}
 	entries := append(append([]Verify{}, prior...), in.Verification...)
 
-	// proofOf is the proof of a unit number (0: the task's own).
+	// proofOf is the proof of a unit number the item has (0: the task's own).
 	proofOf := func(u int) string {
 		if !batched {
 			if it.Proof == "" {
 				return items.ProofTest
 			}
 			return it.Proof
-		}
-		if u < 1 || u > len(it.Units) {
-			return items.ProofTest // a finding's unit tag the task doesn't have: needs a pair like any unit
 		}
 		return it.Units[u-1].EffectiveProof()
 	}
@@ -1287,8 +1287,11 @@ func tddGateRules(ctx context.Context, r tddRepo, it items.Item, run workflowRun
 			units := map[int]bool{}
 			for _, f := range findings {
 				u := f.Unit
-				if !batched {
-					u = 0 // unit tags don't apply to a non-batched task
+				if !hasUnit(it, u) {
+					// A task without units ignores tags, and one stored before
+					// reviewers were refused a missing unit (or whose item lost
+					// units since) can't name a unit to prove: package-wide.
+					u = 0
 				}
 				if u == 0 {
 					packageWide = true
@@ -2311,6 +2314,12 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			if !validSeverity(f.Severity) {
 				return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(
 					"finding severity %q must be critical, major, minor or nit.", f.Severity)}
+			}
+			// BUG-233: a unit the item doesn't have would ask the coder for
+			// evidence it can't tag. A task without units ignores the tag.
+			if n := len(it.Units); isReviewerRole(a.Role) && n > 0 && f.Unit != 0 && !hasUnit(it, f.Unit) {
+				return &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(
+					`finding unit %d doesn't exist: %s has units 1 to %d. Leave "unit" out for a package-wide finding.`, f.Unit, it.Key, n)}
 			}
 		}
 

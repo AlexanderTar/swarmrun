@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/items"
@@ -208,18 +209,18 @@ func TestTDDGateFixRoundByProof(t *testing.T) {
 			{Severity: "major", File: "card.css", Summary: "misaligned", Unit: 2}})
 		wantRefusal(t, complete(s, ses), `TDD evidence missing for unit(s) 1: record red then green with "unit": <n>.`+hintCopy)
 	})
-	// A finding naming a unit the task doesn't have is refused like any unit with no
-	// evidence; it must never index past the units.
-	t.Run("a finding on a unit past the last one is refused, not a crash", func(t *testing.T) {
-		s, ses := setup(t, []workflow.Finding{{Severity: "major", File: "a.go", Summary: "bug", Unit: 7}})
-		wantRefusal(t, complete(s, ses), `TDD evidence missing for unit(s) 7: record red then green with "unit": <n>.`+hintCopy)
-	})
-	t.Run("a finding on a negative unit is refused, not a crash", func(t *testing.T) {
-		s, ses := setup(t, []workflow.Finding{{Severity: "major", File: "a.go", Summary: "bug", Unit: -1}})
-		if err := complete(s, ses); err == nil {
-			t.Fatal("a finding on unit -1 needs evidence, completed was accepted")
-		}
-	})
+	// A finding stored with a unit the task doesn't have (BUG-233) is
+	// package-wide: any test unit's pair answers it, and it must never index
+	// past the units.
+	for _, unit := range []int{7, -1} {
+		t.Run(fmt.Sprintf("a finding on missing unit %d is package-wide", unit), func(t *testing.T) {
+			s, ses := setup(t, []workflow.Finding{{Severity: "major", File: "a.go", Summary: "bug", Unit: unit}})
+			wantRefusal(t, complete(s, ses), tddMissingRound)
+			if err := complete(s, ses, unitPair(1)...); err != nil {
+				t.Fatalf("a pair on unit 1 should answer a package-wide finding: %v", err)
+			}
+		})
+	}
 }
 
 // A render entry's note must carry a path to the screenshot or output: a

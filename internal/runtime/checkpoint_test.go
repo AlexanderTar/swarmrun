@@ -1423,6 +1423,56 @@ func TestFindingSeverityValidated(t *testing.T) {
 	}
 }
 
+// BUG-233: a finding tagged with a unit the item doesn't have made the next
+// round's coder owe evidence for that unit, so the reviewer is refused instead.
+func TestFindingUnitValidated(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		units []string
+		unit  int
+		want  string // "" = accepted
+	}{
+		{name: "beyond the last unit", units: []string{"one", "two"}, unit: 4,
+			want: `finding unit 4 doesn't exist: TASK-1 has units 1 to 2. Leave "unit" out for a package-wide finding.`},
+		{name: "negative", units: []string{"one", "two"}, unit: -1,
+			want: `finding unit -1 doesn't exist: TASK-1 has units 1 to 2. Leave "unit" out for a package-wide finding.`},
+		{name: "the last unit", units: []string{"one", "two"}, unit: 2},
+		{name: "package-wide", units: []string{"one", "two"}},
+		{name: "ignored on a task without units", unit: 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			ctx := t.Context()
+			orch, _, _ := worker(t, s)
+			if len(c.units) > 0 {
+				setItemUnits(t, s, "TASK-1", c.units...)
+			}
+			rev, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake,
+				Model: "fake-1", ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ses, err := s.LatestSession(ctx, rev.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "reviewed", Verdict: "changes_requested",
+				Findings: []workflow.Finding{{Severity: "major", File: "a.go", Summary: "leaks", Unit: c.unit}}})
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
 func TestPassVerdictRefusesMajorFindings(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)
