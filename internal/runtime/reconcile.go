@@ -76,6 +76,7 @@ type liveRow struct {
 	Attempt                                    int
 	Waiting                                    bool
 	StartedAt                                  time.Time
+	LaunchedAt                                 time.Time // the launch wait is over; StartedAt when not recorded
 	LastSeenAt                                 *time.Time
 	CompletedCheckpointAt                      *time.Time
 	LastCheckpointID, LastCheckpointSummary    string
@@ -117,7 +118,7 @@ const notSupersededSQL = `NOT EXISTS (SELECT 1 FROM requests rq WHERE rq.kind = 
 func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT ses.id, ses.agent_id, a.name, ses.tmux_name,
 		a.item_id, i.key, a.root_item_id, COALESCE(a.parent_agent_id, ''), a.kind, a.role,
-		ses.state, ses.attempt, ses.waiting, ses.started_at, ses.last_seen_at,
+		ses.state, ses.attempt, ses.waiting, ses.started_at, COALESCE(ses.launched_at, ses.started_at), ses.last_seen_at,
 		(SELECT MAX(created_at) FROM checkpoints c
 			WHERE c.agent_id = a.id AND c.attempt = ses.attempt AND c.kind = 'completed'
 			  AND c.item_id = a.item_id AND (a.role <> 'orchestrator' OR c.daemon_written = 0)
@@ -138,19 +139,19 @@ func (s *Store) liveSessionRows(ctx context.Context) ([]liveRow, error) {
 		var r liveRow
 		var kind, role, state string
 		var waiting int
-		var started int64
+		var started, launched int64
 		var lastSeen, completedAt sql.NullInt64
 		var lcID, lcKind, lcSummary, lcNext sql.NullString
 		var lcAt sql.NullInt64
 		if err := rows.Scan(&r.SessionID, &r.AgentID, &r.AgentName, &r.TmuxName,
 			&r.ItemID, &r.ItemKey, &r.RootItemID, &r.ParentAgentID, &kind, &role,
-			&state, &r.Attempt, &waiting, &started, &lastSeen, &completedAt,
+			&state, &r.Attempt, &waiting, &started, &launched, &lastSeen, &completedAt,
 			&lcID, &lcKind, &lcAt, &lcSummary, &lcNext, &r.PanePid); err != nil {
 			return nil, err
 		}
 		r.Kind, r.Role, r.State = AgentKind(kind), Role(role), SessionState(state)
 		r.Waiting = waiting != 0
-		r.StartedAt = db.FromMillis(started)
+		r.StartedAt, r.LaunchedAt = db.FromMillis(started), db.FromMillis(launched)
 		if lastSeen.Valid {
 			t := db.FromMillis(lastSeen.Int64)
 			r.LastSeenAt = &t
@@ -615,7 +616,7 @@ func (s *Store) alreadyRelayed(ctx context.Context, toAgentID, itemID, event str
 }
 
 // notifyNoAck is the ack-timeout half of §10.6: a live session that has never
-// written a single checkpoint within ackTimeout of starting. It fires once
+// written a single checkpoint within ackTimeout of its launch. It fires once
 // per session (see alreadyRelayed), not on every reconcile tick.
 func (s *Store) notifyNoAck(ctx context.Context, r liveRow) error {
 	already, err := s.alreadyRelayed(ctx, r.ParentAgentID, r.ItemID, "no_ack", r.StartedAt)
@@ -1422,7 +1423,7 @@ func (s *Store) resolveAlive(ctx context.Context, r liveRow, p Pane) error {
 		}
 		return nil // M6: a waiting session is never stale; an escalated dialog is blocked on the user, not the agent
 	}
-	if r.ParentAgentID != "" && s.Now().Sub(r.StartedAt) >= ackTimeout {
+	if r.ParentAgentID != "" && s.Now().Sub(r.LaunchedAt) >= ackTimeout {
 		acked, err := s.hasAnyCheckpoint(ctx, r.AgentID, r.Attempt)
 		if err != nil {
 			return err

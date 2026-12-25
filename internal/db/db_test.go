@@ -265,6 +265,10 @@ func TestExistingDatabaseGainsColumnsAddedByLaterMigrations(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// 0044_session_launched_at.sql adds sessions.launched_at with plain ALTER TABLE.
+	if _, err := raw.Exec(`ALTER TABLE sessions DROP COLUMN launched_at`); err != nil {
+		t.Fatal(err)
+	}
 	raw.Close()
 
 	d, err = db.Open(ctx, path)
