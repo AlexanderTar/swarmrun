@@ -118,8 +118,8 @@ func TestSpawnWaitingForAPluginUpdateIsNeitherCrashedNorSilent(t *testing.T) {
 
 // A handoff asked for while the agent's launch still waits must not take the
 // missing pane for a dead predecessor: the launch would start its pane beside
-// the successor's, under the same tmux name. It waits for the launch, lets the
-// agent save its work, and only then replaces it.
+// the successor's, under the same tmux name. It waits for the launch and
+// only then replaces the agent.
 func TestHandoffWaitsForAnAgentThatIsStillLaunching(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []ReplacementMode{ModeHandoff, ModeRecover} {

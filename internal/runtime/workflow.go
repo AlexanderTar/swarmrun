@@ -2020,8 +2020,7 @@ func (s *Store) recoverWorkflows(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// A workflow whose advance is running is not stalled: it may be waiting
-	// minutes to launch the next agent.
+	// A workflow whose advance is running is not stalled.
 	s.advanceInBackground(ctx, slices.DeleteFunc(ids, advanceRunning)...)
 	return nil
 }

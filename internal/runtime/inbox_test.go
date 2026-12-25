@@ -1464,12 +1464,12 @@ func TestPruneNoticeSeenDropsTurnState(t *testing.T) {
 
 // digestsOf syncs like an agent that acknowledges what it read, until the inbox
 // is empty, and returns the digests it was given.
-func digestsOf(t *testing.T, s *Store, sessionID string) []heldDigest {
+func digestsOf(t *testing.T, s *Store, sessionID string, limit int) []heldDigest {
 	t.Helper()
 	var out []heldDigest
 	var ack []string
 	for range 50 {
-		res, err := s.Sync(t.Context(), sessionID, ack, 100)
+		res, err := s.Sync(t.Context(), sessionID, ack, limit)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1533,7 +1533,7 @@ func TestDigestKeepsWhatHeldMessagesSay(t *testing.T) {
 			for _, p := range tc.held {
 				enq(t, s, w.ID, w.RootItemID, "digest", p, 1)
 			}
-			got := digestsOf(t, s, ses.ID)
+			got := digestsOf(t, s, ses.ID, 100)
 			if len(got) != 1 || !slices.Equal(got[0].Lines, tc.lines) || got[0].More != "" {
 				t.Fatalf("digests = %+v, want one with %q", got, tc.lines)
 			}
@@ -1545,27 +1545,29 @@ func TestDigestKeepsWhatHeldMessagesSay(t *testing.T) {
 // left, and they come once it is acknowledged.
 func TestDigestOverflowSaysWhatIsLeftAndDeliversIt(t *testing.T) {
 	t.Parallel()
-	s, _, _ := newStore(t)
-	_, w, ses := worker(t, s)
-	if _, err := s.DB.ExecContext(t.Context(), `UPDATE messages SET state = 'acked'`); err != nil {
-		t.Fatal(err)
-	}
-	var want []string
-	for i := range 20 {
-		summary := fmt.Sprintf("step %02d %s", i, strings.Repeat("x", 200))
-		enq(t, s, w.ID, w.RootItemID, "digest",
-			fmt.Sprintf(`{"event":"progress","agent":"w","item":"TASK-1","checkpoint":{"summary":%q}}`, summary), 1)
-		want = append(want, "TASK-1 · w · "+summary)
-	}
-	var got []string
-	for _, d := range digestsOf(t, s, ses.ID) {
-		got = append(got, d.Lines...)
-		left := len(want) - len(got)
-		if left == 0 && d.More != "" || left > 0 && !strings.Contains(d.More, fmt.Sprintf("%d more held messages", left)) {
-			t.Errorf("with %d messages left the digest says %q", left, d.More)
+	for _, limit := range []int{100, 8} { // 8: the digest folds one page of a longer inbox
+		s, _, _ := newStore(t)
+		_, w, ses := worker(t, s)
+		if _, err := s.DB.ExecContext(t.Context(), `UPDATE messages SET state = 'acked'`); err != nil {
+			t.Fatal(err)
 		}
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("%d of %d held messages were shown", len(got), len(want))
+		var want []string
+		for i := range 20 {
+			summary := fmt.Sprintf("step %02d %s", i, strings.Repeat("x", 200))
+			enq(t, s, w.ID, w.RootItemID, "digest",
+				fmt.Sprintf(`{"event":"progress","agent":"w","item":"TASK-1","checkpoint":{"summary":%q}}`, summary), 1)
+			want = append(want, "TASK-1 · w · "+summary)
+		}
+		var got []string
+		for _, d := range digestsOf(t, s, ses.ID, limit) {
+			got = append(got, d.Lines...)
+			left := len(want) - len(got)
+			if left == 0 && d.More != "" || left > 0 && !strings.Contains(d.More, fmt.Sprintf("%d more held messages", left)) {
+				t.Errorf("limit %d: with %d messages left the digest says %q", limit, left, d.More)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("limit %d: %d of %d held messages were shown", limit, len(got), len(want))
+		}
 	}
 }

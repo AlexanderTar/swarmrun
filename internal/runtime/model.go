@@ -408,7 +408,7 @@ type Store struct {
 	mcp         mcpTrackers  // the MCP add detector (mcpdetect.go)
 	reqHandlers reqHandlers  // item-less request kinds' decision handlers (requesthandlers.go)
 	advances    atomic.Int32 // background workflow advances still running (advanceInBackground)
-	launching   sync.Map     // ids of sessions inside startSession: no pane yet, not crashed (resolveDead, TickPause)
+	launching   sync.Map     // ids of sessions between prepareSession and the end of startLaunch: no pane yet, not crashed (resolveDead, TickPause)
 	pluginHolds pluginHolds  // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
 
 	DB       *db.DB

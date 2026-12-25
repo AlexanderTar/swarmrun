@@ -878,7 +878,7 @@ const spawnGracePeriod = 10 * time.Second
 // best-effort: a failure here is logged, never allowed to break the
 // reconcile tick that already committed its own real state change.
 //
-// A session still inside startSession is not dead: its pane does not exist yet.
+// A session whose launch is still under way (Store.launching) is not dead: its pane does not exist yet.
 func (s *Store) resolveDead(ctx context.Context, r liveRow, p Pane, paneKnown bool) error {
 	if _, launching := s.launching.Load(r.SessionID); launching {
 		return nil

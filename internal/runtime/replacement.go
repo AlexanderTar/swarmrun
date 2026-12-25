@@ -770,7 +770,7 @@ func (s *Store) advanceOperation(ctx context.Context, opID string) (Operation, e
 				fmt.Sprintf("session %s changed under this operation; refusing to act on %s.", op.SessionID, latest.ID))
 			return s.getOperation(ctx, opID)
 		}
-		// A session still inside startSession has no pane to stop yet, and a
+		// A session whose launch is still under way has no pane to stop yet, and a
 		// successor would start beside it: the walk goes on after the launch.
 		if _, launching := s.launching.Load(latest.ID); launching && op.Phase != PhaseRequested {
 			return op, nil

@@ -564,13 +564,20 @@ func digestLines(payload json.RawMessage) []string {
 // transaction (I19). Rows that do not fit stay in the inbox for the sync after
 // this digest is acknowledged, and "more" says how many.
 func (s *Store) foldDigest(ctx context.Context, tx *sql.Tx, a Agent, deferred []Message) (Message, error) {
+	// deferred is one page of the inbox; the note counts what is held beyond it too.
+	var held int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages
+		WHERE to_agent_id = ? AND state <> 'acked' AND wake_class = 'deferred'
+		AND NOT (state = 'delivered' AND delivery_count >= ?)`, a.ID, maxFullDeliveries).Scan(&held); err != nil {
+		return Message{}, err
+	}
 	var lines []string
 	var body []byte
 	folded := 0
 	for i, m := range deferred {
 		lines = append(lines, digestLines(m.Payload)...)
 		payload := map[string]any{"lines": lines}
-		if left := len(deferred) - i - 1; left > 0 {
+		if left := held - i - 1; left > 0 {
 			payload["more"] = fmt.Sprintf("%d more held messages did not fit. Acknowledge this digest, then call swarm_sync again to read them.", left)
 		}
 		b, err := json.Marshal(payload)

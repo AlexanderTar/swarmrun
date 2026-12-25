@@ -1560,7 +1560,7 @@ func TestQuotaResetNamesEveryHeldEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	var lines []string
-	for _, d := range digestsOf(t, s, ses.ID) {
+	for _, d := range digestsOf(t, s, ses.ID, 100) {
 		lines = append(lines, d.Lines...)
 	}
 	for i := range events {
