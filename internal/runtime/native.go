@@ -35,6 +35,23 @@ type NativePrompt struct {
 	Descriptions []string `json:"descriptions,omitempty"` // parallel to Options; finish prompts only
 }
 
+// ForClaude returns np as Claude's AskUserQuestion can show it, with at most 4
+// options. A prompt stored before the cap of 3 agent options can carry 5: drop
+// "Request changes", since the free-text "Other" Claude adds reaches the same
+// decision.
+func (np NativePrompt) ForClaude() NativePrompt {
+	if len(np.Options) <= 4 {
+		return np
+	}
+	if i := slices.Index(np.Options, "Request changes"); i >= 0 {
+		np.Options = slices.Delete(slices.Clone(np.Options), i, i+1)
+		if i < len(np.Descriptions) {
+			np.Descriptions = slices.Delete(slices.Clone(np.Descriptions), i, i+1)
+		}
+	}
+	return np
+}
+
 // ResolvedInTerminal is the hook's PostToolUse fallback response text for a
 // question tool call whose adapter reports no answer content (agy, spec
 // 1.7): it proves the prompt was answered, but never the option -- never
@@ -932,16 +949,14 @@ func (s *Store) planReviewPathsTx(ctx context.Context, tx *sql.Tx, itemID, planI
 // native_answer existed. Returns "" for a request with no ref (a plain
 // question, or no match at all -- req is then the zero value).
 func NativeAnswerNextStep(req Request) string {
-	var binding struct {
-		Ref string `json:"ref"`
-	}
-	if len(req.Binding) > 0 {
-		json.Unmarshal(req.Binding, &binding)
-	}
+	binding := questionBindingOf(req)
 	if binding.Ref == "" {
 		return ""
 	}
 	trimmed := strings.TrimSpace(req.ResponseText)
+	if binding.WrongOptions {
+		return "[swarm] " + fmt.Sprintf(errWrongOptions, trimmed, binding.Ref, binding.Ref)
+	}
 	if d := finishDecisionFor(trimmed); d != "" {
 		return fmt.Sprintf(`[swarm] Recorded %q for %s. Forward it now: `+
 			`swarm_ask kind:"native_answer", ref:%q, decision:%q`, trimmed, binding.Ref, binding.Ref, d)
@@ -972,6 +987,13 @@ func NativeAnswerNextStep(req Request) string {
 const errNoNativeEvidence = "No answered native prompt for %s in your terminal. If the user already answered it, " +
 	"the answer may still be saving: forward it once more. If that is refused too, or the user hasn't answered, " +
 	"show the native_prompt from swarm_ask verbatim with your native question tool, then forward the user's answer."
+
+// errWrongOptions refuses an answer to a question that showed other options
+// than the request's own: the agent made up labels and the hook client was gone
+// before the rewrite to the stored ones reached it.
+const errWrongOptions = "The user answered %q to a question that didn't show Swarm's own options for %s, " +
+	"so it doesn't count as their decision. Ask again: get the question with swarm_ask kind:\"native_prompt\", " +
+	"for_msg:%q, show it word for word with your native question tool, then forward the new answer."
 const errDecisionMismatch = "The user's native answer was %q, not %q."
 const errNativeAnswerWrongTarget = "%s is not an approve_section, approve_plan, approve_report, " +
 	"confirm_repos, close_spike, accept_epic or accept_fix request routed to you."
@@ -1270,7 +1292,7 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 	}
 
 	var rowID, responseText, callerID, observedSourceUsed string
-	var reported bool
+	var reported, wrongOptions bool
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		_, a, err := s.sessionAndAgent(ctx, tx, sessionID)
 		if err != nil {
@@ -1298,16 +1320,21 @@ func (s *Store) nativeAnswer(ctx context.Context, sessionID string, in AskInput)
 				return err
 			}
 		}
-		return tx.QueryRowContext(ctx, `SELECT id, COALESCE(response_text,'') FROM requests
+		return tx.QueryRowContext(ctx, `SELECT id, COALESCE(response_text,''),
+			COALESCE(json_extract(binding_json, '$.wrong_options'), 0) FROM requests
 			WHERE kind = 'question' AND agent_id = ? AND state = 'answered' AND responded_via = 'terminal'
 			  AND json_extract(binding_json, '$.ref') = ?
-			ORDER BY responded_at DESC LIMIT 1`, a.ID, in.Ref).Scan(&rowID, &responseText)
+			ORDER BY responded_at DESC LIMIT 1`, a.ID, in.Ref).Scan(&rowID, &responseText, &wrongOptions)
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return Request{}, &items.Error{Code: items.CodeBadRequest, Message: fmt.Sprintf(errNoNativeEvidence, in.Ref)}
 	}
 	if err != nil {
 		return Request{}, err
+	}
+	if wrongOptions {
+		return Request{}, &items.Error{Code: items.CodeBadRequest,
+			Message: fmt.Sprintf(errWrongOptions, strings.TrimSpace(responseText), in.Ref, in.Ref)}
 	}
 	callerComment := in.Comment
 	if reported {
@@ -1762,24 +1789,53 @@ func nativePromptForMsg(child, body, msgID string) NativePrompt {
 // hold the agent's native question tool to its options word for word. ok is
 // false when the ref no longer resolves.
 func (s *Store) NativePromptForRef(ctx context.Context, ref string) (np NativePrompt, ok bool) {
-	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if strings.HasPrefix(ref, "msg_") {
-			var child, body string
-			if err := tx.QueryRowContext(ctx, `SELECT ag.name, COALESCE(json_extract(m.payload_json, '$.body'), '')
-				FROM messages m JOIN agents ag ON ag.id = m.from_agent_id WHERE m.id = ?`, ref).Scan(&child, &body); err != nil {
-				return err
-			}
-			np = nativePromptForMsg(child, body, ref)
-			return nil
-		}
-		req, err := s.requestTx(ctx, tx, ref)
-		if err != nil {
-			return err
-		}
-		np, _, err = s.effectiveNativeQuestionTx(ctx, tx, req)
+	err := s.tx(ctx, func(tx *sql.Tx) (err error) {
+		np, err = s.nativePromptForRefTx(ctx, tx, ref)
 		return err
 	})
 	return np, err == nil
+}
+
+func (s *Store) nativePromptForRefTx(ctx context.Context, tx *sql.Tx, ref string) (NativePrompt, error) {
+	if strings.HasPrefix(ref, "msg_") {
+		var child, body string
+		if err := tx.QueryRowContext(ctx, `SELECT ag.name, COALESCE(json_extract(m.payload_json, '$.body'), '')
+			FROM messages m JOIN agents ag ON ag.id = m.from_agent_id WHERE m.id = ?`, ref).Scan(&child, &body); err != nil {
+			return NativePrompt{}, err
+		}
+		return nativePromptForMsg(child, body, ref), nil
+	}
+	req, err := s.requestTx(ctx, tx, ref)
+	if err != nil {
+		return NativePrompt{}, err
+	}
+	np, _, err := s.effectiveNativeQuestionTx(ctx, tx, req)
+	return np, err
+}
+
+// questionBinding is the binding_json of a native question's own row.
+type questionBinding struct {
+	Ref          string `json:"ref"`
+	WrongOptions bool   `json:"wrong_options"` // the user was shown other options than the ref's
+}
+
+func questionBindingOf(req Request) (b questionBinding) {
+	if len(req.Binding) > 0 {
+		json.Unmarshal(req.Binding, &b)
+	}
+	return b
+}
+
+// offeredTx reports whether shown are the options of ref's native prompt, as
+// stored or as Claude's question tool can show them. A prompt that can't be
+// read counts as not offered; a ref that names nothing has no options to
+// compare, and native_answer refuses it by itself.
+func (s *Store) offeredTx(ctx context.Context, tx *sql.Tx, ref string, shown []string) bool {
+	np, err := s.nativePromptForRefTx(ctx, tx, ref)
+	if e, ok := errors.AsType[*items.Error](err); errors.Is(err, sql.ErrNoRows) || ok && e.Code == items.CodeNotFound {
+		return true
+	}
+	return err == nil && (slices.Equal(shown, np.Options) || slices.Equal(shown, np.ForClaude().Options))
 }
 
 // waiverHistoryTx counts the waivers and overrides ever applied under itemID's root, from the audit
