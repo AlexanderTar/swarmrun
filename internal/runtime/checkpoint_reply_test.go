@@ -99,10 +99,10 @@ func blockLastLaunch(t *testing.T, reviewers ...string) blockedLaunch {
 		unlock()
 		return true
 	}
-	launched := 0 // only the one background advance launches before the update
+	var launched atomic.Int64 // the held launches end side by side
 	s.PluginsAfter = func(_ time.Duration, release func()) func() {
 		release()
-		if launched++; launched == len(reviewers)-1 {
+		if launched.Add(1) == int64(len(reviewers)-1) {
 			startUpdate()
 		}
 		return func() {}
@@ -230,8 +230,10 @@ func TestReconcileRetriesADeadReviewerWithoutWaitingForABlockedLaunch(t *testing
 	for range 6 {
 		b.tick(t, 5*time.Second, dead.Name)
 	}
-	if ses, err := b.s.LatestSession(t.Context(), dead.ID); err != nil || ses.State != Crashed {
-		t.Fatalf("the dead reviewer's session = %s, %v; want crashed", ses.State, err)
+	// The retry does not wait for the other launch either.
+	if states, err := b.s.queryIDs(t.Context(), `SELECT state FROM sessions WHERE agent_id = ? ORDER BY generation`, dead.ID); err != nil ||
+		!slices.Equal(states, []string{"crashed", "spawning"}) {
+		t.Fatalf("the dead reviewer's sessions = %v, %v; want crashed, then spawning", states, err)
 	}
 
 	b.release()
@@ -253,6 +255,7 @@ func TestReconcileRetriesADeadReviewerWithoutWaitingForABlockedLaunch(t *testing
 func TestReconcileCancelsAWorkflowWithoutWaitingForABlockedLaunch(t *testing.T) {
 	t.Parallel()
 	b := blockLastLaunch(t, "reviewer")
+	started := len(b.tm.started)
 	if _, err := b.s.Items.Transition(t.Context(), "TASK-1", items.Cancelled, items.User("board")); err != nil {
 		t.Fatal(err)
 	}
@@ -268,8 +271,8 @@ func TestReconcileCancelsAWorkflowWithoutWaitingForABlockedLaunch(t *testing.T) 
 		t.Fatalf("reviewer session = %s, %v; want ended", ses.State, err)
 	}
 	b.tick(t, 5*time.Second)
-	if last := b.tm.killed[len(b.tm.killed)-1]; last != reviewer.Name {
-		t.Fatalf("killed = %v, want the reviewer's pane %s last", b.tm.killed, reviewer.Name)
+	if n := len(b.tm.started) - started; n != 0 {
+		t.Fatalf("%d panes were started for the cancelled workflow: %v", n, b.tm.started[started:])
 	}
 }
 

@@ -51,7 +51,7 @@ func mustDecodeBase64(s string) []byte {
 
 // fakeTmux records every call and serves scripted captures.
 type fakeTmux struct {
-	mu       sync.Mutex // Capture and Keys run from the concurrent post-paste Enter checks
+	mu       sync.Mutex // Capture and Keys run from the concurrent post-paste Enter checks, Start and Kill from concurrent launches
 	started  []string   // "<name>|<cwd>|<argv joined>"
 	env      map[string]map[string]string
 	captures map[string][]string // per session: one capture per poll, the last repeats
@@ -84,6 +84,8 @@ func (f *fakeTmux) Start(ctx context.Context, name, cwd string, env map[string]s
 	if f.startErr != nil {
 		return f.startErr
 	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.started = append(f.started, name+"|"+cwd+"|"+strings.Join(argv, " "))
 	f.env[name] = env
 	return nil
@@ -120,7 +122,9 @@ func (f *fakeTmux) Env(ctx context.Context, name, key string) (string, error) {
 	return f.env[name][key], nil
 }
 func (f *fakeTmux) Kill(ctx context.Context, name string) error {
+	f.mu.Lock()
 	f.killed = append(f.killed, name)
+	f.mu.Unlock()
 	if f.onKill != nil {
 		f.onKill()
 	}
@@ -1299,8 +1303,8 @@ func TestRetryFailsCleanlyWhenTmuxStillRefusesToStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Tmux = &erroringTmux{fakeTmux: tm, startErr: errors.New("tmux new-session Again: exit status 1: duplicate session: Again")}
-	if _, err := s.Retry(ctx, a.Name, "", "", ""); err == nil {
-		t.Fatal("expected the tmux error back")
+	if _, err := s.Retry(ctx, a.Name, "", "", ""); err != nil {
+		t.Fatal(err) // the launch follows the reply
 	}
 	next, err := s.LatestSession(ctx, a.ID)
 	if err != nil {

@@ -398,6 +398,45 @@ func TestControlRetryCarriesTheNote(t *testing.T) {
 	}
 }
 
+// BUG-302: the launch follows the reply, which shows the agent as starting.
+func TestSpawnRetryAndResumeReplyWithTheStartingAgent(t *testing.T) {
+	for _, tc := range []struct{ name, ended, tool, args string }{
+		{"spawn", "", "swarm_spawn", `{"item":"%s","role":"coder","brief":{"objective":"Build it"}}`},
+		{"retry", "completed", "swarm_control", `{"target":"%s","action":"retry"}`},
+		{"resume", "paused", "swarm_control", `{"target":"%s","action":"resume"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, seed := newOrchestratorServer(t)
+			target := seed.TaskKey
+			if tc.ended != "" {
+				worker := spawnWorker(t, s, seed)
+				target = worker.Name
+				if _, err := s.RT.DB.ExecContext(t.Context(), `UPDATE sessions SET state = ? WHERE agent_id = ?`, tc.ended, worker.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			tm := s.RT.Tmux.(*fakeTmux)
+			started := len(tm.started)
+			var launch func()
+			s.RT.Go = func(f func()) { launch = f }
+			out, err := s.call(t.Context(), seed.Caller, tc.tool, fmt.Sprintf(tc.args, target))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := out.(map[string]any)["session_state"]; got != "spawning" {
+				t.Fatalf("reply = %v, want session_state spawning", out)
+			}
+			if len(tm.started) != started || launch == nil {
+				t.Fatal("the reply waited for the launch")
+			}
+			launch()
+			if len(tm.started) != started+1 {
+				t.Fatalf("%d panes started after the reply, want 1", len(tm.started)-started)
+			}
+		})
+	}
+}
+
 // Task 41: a repeated request_id on swarm_control retry must not start a
 // second tmux session or send a second assignment_update note.
 func TestControlRetryRequestIDReplaysWithoutStartingASecondSession(t *testing.T) {

@@ -1021,7 +1021,7 @@ func (s *Store) Resume(ctx context.Context, name, sessionID, requestID string) (
 	if !resume {
 		succMode = "resume"
 	}
-	newSes, err := s.startSession(ctx, a, ses.Attempt, ses.Generation+1, resume, ses.ProviderSessionID, succMode)
+	l, err := s.prepareSession(ctx, a, ses.Attempt, ses.Generation+1, resume, ses.ProviderSessionID, succMode)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -1086,19 +1086,17 @@ func (s *Store) Resume(ctx context.Context, name, sessionID, requestID string) (
 		}
 		return nil
 	}); err != nil {
+		s.abandonLaunch(ctx, l, err)
 		return Agent{}, err
 	}
-	s.go_(func() {
-		if err := s.watchStartup(context.WithoutCancel(ctx), out, newSes, s.Adapters[out.Kind]); err != nil {
-			s.logf("resume: watchStartup %s: %v", out.Name, err)
-		}
-	})
 	// Undo the subtree pause this session was the root of. This runs only
-	// after the orchestrator's own session exists, so each child's "resumed"
-	// relay reaches it, and never on the PeekIdempotent replay path above.
+	// after the orchestrator's own launch, so each child's "resumed" relay
+	// reaches it and no child comes back to an orchestrator that did not, and
+	// never on the PeekIdempotent replay path above.
 	if ses.PauseRoot && ses.PauseScope == "subtree" {
-		s.resumeSubtree(ctx, a.ID)
+		l.then = func() { s.resumeSubtree(context.WithoutCancel(ctx), a.ID) }
 	}
+	s.launchInBackground(ctx, l)
 	return out, nil
 }
 

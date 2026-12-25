@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -176,5 +177,224 @@ func TestHandoffWaitsForAnAgentThatIsStillLaunching(t *testing.T) {
 		if got := b.tm.env[reviewer.Name]["SWARM_SESSION"]; ses.ID == first || !ses.State.Live() || got != ses.ID || len(b.tm.started)-started != 2 {
 			t.Fatalf("%s: latest session %s is %s and the pane runs %s; want the live successor of %s", mode, ses.ID, ses.State, got, first)
 		}
+	}
+}
+
+// request is one call that starts an agent, with everything it needs prepared.
+type request struct {
+	orch  Agent
+	call  func() error  // sent again with the same request id by a client that gave up waiting
+	agent func() Agent  // the agent it starts
+	state func() string // the agent's session state in the reply, when the reply has one
+}
+
+// launchRequests are the calls that start an agent, each on a fresh store.
+var launchRequests = map[string]func(t *testing.T, s *Store, tm *fakeTmux) request{
+	"start workflow": func(t *testing.T, s *Store, _ *fakeTmux) request {
+		orch, taskKey := seedWorkflowTask(t, s, buildReviewSpec(t))
+		wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+		var st WorkflowState
+		return request{orch: orch, agent: func() Agent { return roleAgent(t, s, "coder") },
+			state: func() string { return st.Runs[0].AgentSessionState },
+			call: func() (err error) {
+				st, err = s.StartWorkflow(t.Context(), orch, StartWorkflowInput{ItemKey: taskKey, SessionID: "caller", RequestID: "r1",
+					Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+				return err
+			}}
+	},
+	"resume workflow": func(t *testing.T, s *Store, tm *fakeTmux) request {
+		started, _, _ := buildReadyToComplete(t, s, "reviewer")
+		first := roleAgent(t, s, "coder")
+		orch, err := s.agentByID(t.Context(), first.ParentAgentID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Cancel(t.Context(), first.Name, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		if got := workflowStateOf(t, s, started.ID); got != "escalated" {
+			t.Fatalf("setup: workflow = %s, want escalated", got)
+		}
+		var st WorkflowState
+		return request{orch: orch, agent: func() Agent {
+			a, err := s.agentByID(t.Context(), agentIDForStep(t, s, started.ID, "build"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return a
+		},
+			state: func() string { return st.Runs[len(st.Runs)-1].AgentSessionState },
+			call: func() (err error) {
+				st, err = s.ResumeWorkflow(t.Context(), orch, ResumeWorkflowInput{ItemKey: "TASK-1", Decision: "retry",
+					SessionID: "caller", RequestID: "r1"})
+				return err
+			}}
+	},
+	"spawn": func(t *testing.T, s *Store, _ *fakeTmux) request {
+		orch, _, _ := worker(t, s)
+		return request{orch: orch, agent: func() Agent { return roleAgent(t, s, "reviewer") }, call: func() error {
+			_, _, err := s.Spawn(t.Context(), SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake, Model: "fake-1",
+				ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review it"}, SessionID: "caller", RequestID: "r1"})
+			return err
+		}}
+	},
+	"spawn a top-level orchestrator": func(t *testing.T, s *Store, _ *fakeTmux) request {
+		seedEpicWithTask(t, s)
+		return request{agent: func() Agent { return roleAgent(t, s, "orchestrator") }, call: func() error {
+			_, _, err := s.StartOrchestrator(t.Context(), OrchestratorInput{ItemKey: "EPIC-1", Kind: Fake, Model: "fake-1"})
+			return err
+		}}
+	},
+	"retry": func(t *testing.T, s *Store, _ *fakeTmux) request {
+		orch, w, ses := worker(t, s)
+		if err := s.SetSessionState(t.Context(), ses.ID, Crashed); err != nil {
+			t.Fatal(err)
+		}
+		return request{orch: orch, agent: func() Agent { return w }, call: func() error {
+			_, err := s.Retry(t.Context(), w.Name, "", "caller", "r1")
+			return err
+		}}
+	},
+	"resume": func(t *testing.T, s *Store, _ *fakeTmux) request {
+		orch, w, ses := worker(t, s)
+		if err := s.SetSessionState(t.Context(), ses.ID, Paused); err != nil {
+			t.Fatal(err)
+		}
+		return request{orch: orch, agent: func() Agent { return w }, call: func() error {
+			_, err := s.Resume(t.Context(), w.Name, "caller", "r1")
+			return err
+		}}
+	},
+}
+
+// replies fails the test when the call does not answer while a launch waits.
+func replies(t *testing.T, call func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- call() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no reply while the launch waits for a plugin update")
+	}
+}
+
+// BUG-302: a launch can wait minutes on a plugin update and the MCP client gives
+// up after 60 s, so the reply names the starting agent and does not wait for it.
+// The same request sent again starts nothing.
+func TestRequestsReplyWhileTheirLaunchWaits(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range launchRequests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, tm, clk := clockStore(t)
+			s.PluginsAfter = func(_ time.Duration, release func()) func() { release(); return func() {} }
+			r := prepare(t, s, tm)
+			b := blockedLaunch{s: s, tm: tm, clk: clk}
+			started := len(tm.started)
+			waiting := startPluginUpdate(t, &b)
+			replies(t, r.call)
+			waitFor(t, waiting, "no launch waited for the plugin update")
+			ses, err := s.LatestSession(t.Context(), r.agent().ID)
+			if err != nil || ses.State != Spawning {
+				t.Fatalf("session after the reply = %s, %v; want spawning", ses.State, err)
+			}
+			if r.state != nil && r.state() != string(Spawning) {
+				t.Errorf("the reply shows the agent's session as %q, want spawning", r.state())
+			}
+			if r.orch.ID != "" { // a top-level start has no request id
+				replies(t, r.call)
+			}
+
+			b.release()
+			b.tick(t, 5*time.Second)
+			after, err := s.LatestSession(t.Context(), r.agent().ID)
+			if err != nil || after.ID != ses.ID || !after.State.Live() {
+				t.Fatalf("session after the launch = %s %s, %v; want %s live", after.ID, after.State, err, ses.ID)
+			}
+			if n := len(tm.started) - started; n != 1 {
+				t.Fatalf("%d panes were started, want 1: %v", n, tm.started[started:])
+			}
+		})
+	}
+}
+
+// A launch that fails once the reply is out is no error of the call any more:
+// the parent hears it, and the session is over.
+func TestALaunchThatFailsAfterTheReplyReachesTheParent(t *testing.T) {
+	t.Parallel()
+	for name, prepare := range launchRequests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, tm, clk := clockStore(t)
+			s.PluginsAfter = func(_ time.Duration, release func()) func() { release(); return func() {} }
+			r := prepare(t, s, tm)
+			if r.orch.ID == "" {
+				t.Skip("no parent to tell")
+			}
+			b := blockedLaunch{s: s, tm: tm, clk: clk}
+			waiting := startPluginUpdate(t, &b)
+			replies(t, r.call)
+			waitFor(t, waiting, "no launch waited for the plugin update")
+			a := r.agent()
+			ses, err := s.LatestSession(t.Context(), a.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tm.startErr = errors.New("tmux refuses to start")
+			b.release()
+			if st, err := s.SessionState(t.Context(), ses.ID); err != nil || st != Failed {
+				t.Fatalf("session = %s, %v; want failed", st, err)
+			}
+			var n int
+			if err := s.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM messages WHERE to_agent_id = ? AND kind = 'relay'
+				AND json_extract(payload_json, '$.event') = 'failed' AND json_extract(payload_json, '$.agent') = ?
+				AND json_extract(payload_json, '$.reason') LIKE '%tmux refuses to start%'`, r.orch.ID, a.Name).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			if n == 0 {
+				t.Fatal("the parent was not told that the launch failed")
+			}
+		})
+	}
+}
+
+// What is known before the launch is still the call's own error, and starts nothing.
+func TestSpawnStillRefusesInItsReply(t *testing.T) {
+	t.Parallel()
+	s, b, orch, _ := launchWaitStore(t)
+	startPluginUpdate(t, &b)
+	started := len(b.tm.started)
+	_, _, err := s.Spawn(t.Context(), SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake, Model: "no-such-model",
+		ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review it"}})
+	if err == nil || roleSessions(t, s, "reviewer") != 0 || len(b.tm.started) != started {
+		t.Fatalf("spawn on an unknown model = %v with %d sessions, want an error and none", err, roleSessions(t, s, "reviewer"))
+	}
+}
+
+// An agent cancelled while its launch waits never gets a pane: it would run on
+// beside whatever replaced it.
+func TestCancelWhileTheLaunchWaitsStartsNoPane(t *testing.T) {
+	t.Parallel()
+	s, b, orch, _ := launchWaitStore(t)
+	started := len(b.tm.started)
+	waiting := startPluginUpdate(t, &b)
+	ctx := t.Context()
+	go func() {
+		_, _, _ = s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake, Model: "fake-1",
+			ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review it"}})
+	}()
+	waitFor(t, waiting, "no launch waited for the plugin update")
+	reviewer := roleAgent(t, s, "reviewer")
+	if _, err := s.Cancel(ctx, reviewer.Name, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	b.release()
+	b.tick(t, 5*time.Second)
+	if ses, err := s.LatestSession(ctx, reviewer.ID); err != nil || ses.State != Cancelled || len(b.tm.started) != started {
+		t.Fatalf("session = %s, %v with %d new panes; want cancelled and none", ses.State, err, len(b.tm.started)-started)
 	}
 }

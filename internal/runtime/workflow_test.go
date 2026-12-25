@@ -1477,9 +1477,23 @@ func TestRetryFixClosesLiveBuilderBeforeRetrying(t *testing.T) {
 	}
 }
 
-// A failed Retry keeps the next round bound to the original builder, so
-// AutoRetry can retry that same agent without spawning another builder.
-func TestRetryFixMarksFailedWhenRetryErrorsAfterClose(t *testing.T) {
+// flakyTmux refuses its first failures starts.
+type flakyTmux struct {
+	*fakeTmux
+	failures int
+}
+
+func (f *flakyTmux) Start(ctx context.Context, name, cwd string, env map[string]string, argv []string) error {
+	if f.failures > 0 {
+		f.failures--
+		return errors.New("tmux: fake refuses to start")
+	}
+	return f.fakeTmux.Start(ctx, name, cwd, env, argv)
+}
+
+// A builder whose next-round launch fails keeps the round, and AutoRetry retries
+// that same agent without spawning another builder.
+func TestRetryFixReusesTheBuilderWhenItsLaunchFails(t *testing.T) {
 	t.Parallel()
 	s, tm, _ := newStore(t)
 	ctx := context.Background()
@@ -1498,9 +1512,9 @@ func TestRetryFixMarksFailedWhenRetryErrorsAfterClose(t *testing.T) {
 	}
 
 	// The old session is still live -- closeSessionForRetry will close it
-	// fine. Only the RETRIED attempt's own tmux Start fails (Retry()'s own
-	// startSession call), a failure unrelated to "still live".
-	tm.startErr = fmt.Errorf("tmux: fake refuses to start")
+	// fine. Only the RETRIED attempt's own tmux Start fails, once.
+	flaky := &flakyTmux{fakeTmux: tm, failures: 1}
+	s.Tmux = flaky
 
 	reviewerSes := agentSessionForStep(t, s, st.ID, "review")
 	if _, err := s.WriteCheckpoint(ctx, reviewerSes.ID, CheckpointInput{Kind: CompletedCkp, Summary: "needs work",
@@ -1509,23 +1523,10 @@ func TestRetryFixMarksFailedWhenRetryErrorsAfterClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if flaky.failures != 0 {
+		t.Fatal("setup: the round 2 launch never failed")
+	}
 	var round2State, round2Agent string
-	if err := s.DB.QueryRowContext(ctx, `SELECT state, COALESCE(agent_id, '') FROM workflow_runs
-		WHERE workflow_id = ? AND step_id = 'build' AND round = 2`, st.ID).Scan(&round2State, &round2Agent); err != nil {
-		t.Fatal(err)
-	}
-	if round2State != "failed" {
-		t.Fatalf("round 2 build run state = %s, want failed (never left silently waiting, with no retry-budget accounting)", round2State)
-	}
-	if round2Agent != coderAgentID {
-		t.Fatalf("round 2 build run agent = %q, want original builder %q even after Retry failure", round2Agent, coderAgentID)
-	}
-
-	// Once startSession can succeed again, AutoRetry must reuse this builder.
-	tm.startErr = nil
-	if err := s.advance(ctx, st.ID); err != nil {
-		t.Fatal(err)
-	}
 	var autoRetries int
 	if err := s.DB.QueryRowContext(ctx, `SELECT state, COALESCE(agent_id, ''), auto_retries FROM workflow_runs
 		WHERE workflow_id = ? AND step_id = 'build' AND round = 2`, st.ID).Scan(&round2State, &round2Agent, &autoRetries); err != nil {
@@ -2981,7 +2982,7 @@ func TestRetryFixRoundAndBoundRunCommitTogether(t *testing.T) {
    WHEN NEW.round = 2 BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyRetryFix(ctx, wf, it, action); err == nil {
+	if err := s.applyRetryFix(ctx, wf, it, action, starting(ctx, s)); err == nil {
 		t.Fatal("expected insert failure")
 	}
 	var round, rows int
@@ -2997,7 +2998,7 @@ func TestRetryFixRoundAndBoundRunCommitTogether(t *testing.T) {
 	if _, err := s.DB.ExecContext(ctx, `DROP TRIGGER reject_fix_run`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.applyRetryFix(ctx, wf, it, action); err != nil {
+	if err := s.applyRetryFix(ctx, wf, it, action, starting(ctx, s)); err != nil {
 		t.Fatal(err)
 	}
 	var agent, state string

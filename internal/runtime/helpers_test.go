@@ -382,3 +382,8 @@ func gitRepoNoSigning(t *testing.T) string {
 	}
 	return dir
 }
+
+// starting hands a step's launch on the way advance does.
+func starting(ctx context.Context, s *Store) func(*launch) {
+	return func(l *launch) { s.launchInBackground(ctx, l) }
+}

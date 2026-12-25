@@ -689,7 +689,21 @@ func (s *Store) workflowStateByID(ctx context.Context, workflowID string) (Workf
 // one this call's own Spawn action just inserted).
 // It is a no-op once the workflow is no longer 'running' (already resolved,
 // or gone).
+//
+// It never waits for an agent it starts: the launches begin once the lock is
+// released, so one that fails at once can advance the workflow again.
 func (s *Store) advance(ctx context.Context, workflowID string) error {
+	var launches []*launch
+	err := s.advanceLocked(ctx, workflowID, func(l *launch) { launches = append(launches, l) })
+	for _, l := range launches {
+		s.launchInBackground(ctx, l)
+	}
+	return err
+}
+
+// advanceLocked is advance's body. Each agent it adds or retries is handed to
+// start, its session committed and its run already naming it.
+func (s *Store) advanceLocked(ctx context.Context, workflowID string, start func(*launch)) error {
 	lock := lockForWorkflow(workflowID)
 	lock.Lock()
 	defer lock.Unlock()
@@ -735,11 +749,11 @@ func (s *Store) advance(ctx context.Context, workflowID string) error {
 			return err
 		}
 	case workflow.ActionRetryFix:
-		if err := s.applyRetryFix(ctx, wf, it, action); err != nil {
+		if err := s.applyRetryFix(ctx, wf, it, action, start); err != nil {
 			return err
 		}
 	case workflow.ActionAutoRetry:
-		if err := s.applyAutoRetry(ctx, wf, action, runs); err != nil {
+		if err := s.applyAutoRetry(ctx, wf, action, runs, start); err != nil {
 			return err
 		}
 	case workflow.ActionSucceed:
@@ -755,7 +769,7 @@ func (s *Store) advance(ctx context.Context, workflowID string) error {
 		// waiting/active. Fall through to the waiting-run fill pass below
 		// anyway -- it may be exactly what Wait is waiting on.
 	}
-	if err := s.fillWaitingRuns(ctx, wf.ID); err != nil {
+	if err := s.fillWaitingRuns(ctx, wf.ID, start); err != nil {
 		return err
 	}
 	// A deterministic spawn refusal escalates on this same advance, not on
@@ -773,8 +787,7 @@ func (s *Store) advance(ctx context.Context, workflowID string) error {
 }
 
 // advanceInBackground advances the workflows in order, for a caller that must
-// not wait: advance starts agents, and a launch can wait minutes on
-// plugins.lock. A request answers first; the reconcile tick has every other
+// not wait: advance does git work and takes the workflow's lock. A request answers first; the reconcile tick has every other
 // agent to look after. advance's per-workflow lock and guarded claims keep it
 // exactly-once against every other trigger, and if the daemon dies before it
 // ran, recoverWorkflows picks the workflow up from its rows.
@@ -1091,7 +1104,7 @@ func isSpawnRefusal(err error) bool {
 // and a later Share failure can't strand a live agent with no row pointing
 // at it. A Spawn error itself marks the row 'failed' instead of leaving it
 // 'waiting' for the stall scan to retry forever; see spawnRunAgent.
-func (s *Store) fillWaitingRuns(ctx context.Context, workflowID string) error {
+func (s *Store) fillWaitingRuns(ctx context.Context, workflowID string, start func(*launch)) error {
 	wf, ok, err := s.workflowRowByID(ctx, workflowID)
 	if err != nil || !ok {
 		return err
@@ -1105,7 +1118,7 @@ func (s *Store) fillWaitingRuns(ctx context.Context, workflowID string) error {
 		if err != nil || !ok {
 			return err
 		}
-		spawned, err := s.spawnRunAgent(ctx, wf, it, run)
+		spawned, err := s.spawnRunAgent(ctx, wf, it, run, start)
 		if err != nil {
 			return err
 		}
@@ -1265,7 +1278,7 @@ func (s *Store) failWaitingRun(ctx context.Context, run wfRunRow, err error) (bo
 	return n > 0, rerr
 }
 
-func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run wfRunRow) (bool, error) {
+func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run wfRunRow, start func(*launch)) (bool, error) {
 	spec, err := s.engineSpec(ctx, it, wf.OwnerAgentID)
 	if err != nil {
 		return false, err
@@ -1304,8 +1317,8 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 		return false, err
 	}
 
-	a, _, err := s.Spawn(ctx, SpawnInput{ItemKey: it.Key, Role: Role(run.Role), ParentAgentID: wf.OwnerAgentID,
-		Brief: brief})
+	a, _, err := s.spawn(ctx, SpawnInput{ItemKey: it.Key, Role: Role(run.Role), ParentAgentID: wf.OwnerAgentID,
+		Brief: brief}, start)
 	if err != nil {
 		// Opus review, fix round 2, finding 2: Spawn can return an error
 		// AFTER already committing the agent row and its assignment
@@ -1378,7 +1391,7 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 // InReview -> InProgress, retries the SAME builder agent with the rendered
 // findings as an assignment update, and releases+removes the finished
 // round's review worktree(s).
-func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, action workflow.Action) error {
+func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, action workflow.Action, start func(*launch)) error {
 	spec, err := s.engineSpec(ctx, it, wf.OwnerAgentID)
 	if err != nil {
 		return err
@@ -1467,7 +1480,7 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 			s.logf("applyRetryFix: closeSessionForRetry %s: %v", prev.Name, err)
 			return err
 		}
-		if _, err := s.Retry(ctx, prev.Name, note, "", ""); err != nil {
+		if _, err := s.retry(ctx, prev.Name, note, "", "", start); err != nil {
 			// The session is already closed (retryable); this is a
 			// genuine Retry failure (a fallback preflight, or the
 			// retried attempt's own startSession failing to start),
@@ -1688,7 +1701,7 @@ func renderFindings(findings []workflow.Finding) string {
 // run never got an agent id in the first place (a prior spawn attempt
 // errored before Spawn returned one), it goes back to 'waiting' instead so
 // the next fillWaitingRuns pass spawns it fresh.
-func (s *Store) applyAutoRetry(ctx context.Context, wf wfRow, action workflow.Action, runs []wfRunRow) error {
+func (s *Store) applyAutoRetry(ctx context.Context, wf wfRow, action workflow.Action, runs []wfRunRow, start func(*launch)) error {
 	if action.Run == nil {
 		return nil
 	}
@@ -1729,7 +1742,7 @@ func (s *Store) applyAutoRetry(ctx context.Context, wf wfRow, action workflow.Ac
 		sessionState = string(ses.State)
 	}
 	note := fmt.Sprintf("Your previous session ended without finishing (%s). Resume from your last checkpoint.", sessionState)
-	if _, err := s.Retry(ctx, a.Name, note, "", ""); err != nil {
+	if _, err := s.retry(ctx, a.Name, note, "", "", start); err != nil {
 		// The row is already claimed 'active' above (the idempotency guard
 		// against a concurrent duplicate advance); a Retry() failure here
 		// (fallback preflight, missing adapter -- the tmux duplicate-session
