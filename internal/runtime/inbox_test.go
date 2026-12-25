@@ -937,7 +937,7 @@ func TestSummarizeForEveryKind(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := summarizeFor(MessageKind(c.kind), json.RawMessage(c.payload))
+			got, _ := summarizeFor(MessageKind(c.kind), json.RawMessage(c.payload))
 			if !strings.Contains(got, c.want) {
 				t.Errorf("summarizeFor(%s, %s) = %q, want substring %q", c.kind, c.payload, got, c.want)
 			}
@@ -972,7 +972,7 @@ func TestSummarizeForFallbackTruncatesRuneSafe(t *testing.T) {
 	for n := 95; n <= 120; n++ {
 		longVal := strings.Repeat("x", n) + "—" + "yyy"
 		payload, _ := json.Marshal(map[string]string{"weird_field": longVal})
-		got := summarizeFor(MessageKind("some_unrecognized_kind"), payload)
+		got, _ := summarizeFor(MessageKind("some_unrecognized_kind"), payload)
 		if !utf8.ValidString(got) {
 			t.Fatalf("n=%d: summarizeFor fallback produced invalid UTF-8: %q", n, got)
 		}

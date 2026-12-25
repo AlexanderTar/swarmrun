@@ -417,8 +417,11 @@ func (s *Store) writeFinishing(ctx context.Context, sessionID string, in Checkpo
 		if _, err := tx.ExecContext(ctx, `INSERT INTO checkpoints (id, session_id, agent_id, item_id, kind,
 			attempt, summary, next_json, blockers_json, git_json, verify_json, artifacts_json,
 			processed_json, findings_json, resolution, daemon_written, created_at)
-			VALUES (?,?,?,?,'progress',?,?,'[]','[]',?,'[]','[]','[]','[]',?,0,?)`,
-			ckpID, sessionID, a.ID, it.ID, ses.Attempt, in.Summary, string(fa.Git), nullIf(marker), now); err != nil {
+			VALUES (?,?,?,?,'progress',?,?,'[]','[]',?,'[]','[]',?,'[]',?,0,?)`,
+			ckpID, sessionID, a.ID, it.ID, ses.Attempt, in.Summary, string(fa.Git), jsonArray(in.Processed), nullIf(marker), now); err != nil {
+			return err
+		}
+		if err := s.ackProcessed(ctx, tx, a.ID, in.Processed); err != nil {
 			return err
 		}
 		if _, err := s.Events.Append(ctx, tx, events.ItemChanged, map[string]string{"key": it.Key, "root_key": it.RootKey}); err != nil {

@@ -986,32 +986,59 @@ func TestProcessedAcksMessagesInTheSameTransaction(t *testing.T) {
 	}
 }
 
-// BUG-16: processed naming a message the agent only saw in a cut inbox
-// notice (never delivered by swarm_sync) must not swallow it; the full body
-// still comes back on the next sync.
-func TestProcessedLeavesUndeliveredMessagePending(t *testing.T) {
+// BUG-274 and BUG-16: the agent sees a message only in an inbox notice and lists
+// its id in processed. When the notice carried the whole body the message is
+// handled and must not come back; when the notice cut it, the full body still
+// arrives on the next sync.
+func TestProcessedAcksOnlyWhatTheNoticeShowedWhole(t *testing.T) {
 	t.Parallel()
-	s, _, _ := newStore(t)
-	ctx := context.Background()
-	_, w, wSes := worker(t, s)
-	s.Sync(ctx, wSes.ID, nil, 20) // drain the assignment
-	enq(t, s, w.ID, w.RootItemID, "finding", `{"body":"full body"}`, 1)
-	var id string
-	s.DB.QueryRowContext(ctx, `SELECT id FROM messages WHERE to_agent_id = ? AND state = 'pending'`, w.ID).Scan(&id)
-	if id == "" {
-		t.Fatal("no pending message enqueued")
+	long := strings.Repeat("a long finding body ", 40) + "END-OF-BODY"
+	for _, c := range []struct {
+		name, kind, payload string
+		comesBack           bool
+	}{
+		{"progress nudge", "assignment_update", `{"event":"progress_nudge","note":"` + progressNudgeNote + `"}`, false},
+		{"short finding", "finding", `{"body":"the build is green"}`, false},
+		{"finding at the summary cap", "finding", `{"body":"` + strings.Repeat("é", maxItemSummary-2) + `"}`, false},
+		{"finding one rune over the cap", "finding", `{"body":"` + strings.Repeat("é", maxItemSummary-1) + `"}`, true},
+		{"long finding", "finding", `{"body":"` + long + `"}`, true},
+		{"question whose options are not shown", "question", `{"body":"which one?","options":["a","b"]}`, true},
+		{"question that asks for approval", "question", `{"body":"ship it?","approval":true}`, true},
+		{"relay with a next step not shown", "relay", `{"event":"blocked","agent":"w","item":"TASK-1","item_revision":3,"checkpoint":{"summary":"stuck","next":["ask"]}}`, true},
+		{"relay shown whole", "relay", `{"event":"mcp_down","agent":"w","item":"TASK-1","reason":"no tools listed"}`, false},
+		{"digest whose later lines are not shown", "digest", `{"lines":["TASK-1 · a · did x","TASK-2 · b · did y"]}`, true},
+		{"short payload shown as raw JSON", "assignment_update", `{"worktree":"/tmp/wt","mode":"ro"}`, false},
+		{"long payload cut in the raw JSON preview", "assignment_update", `{"worktree":"` + long[:200] + `"}`, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			ctx := t.Context()
+			_, w, wSes := worker(t, s)
+			if _, err := s.Sync(ctx, wSes.ID, nil, 20); err != nil { // drain the assignment
+				t.Fatal(err)
+			}
+			if _, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Accepted, Summary: "starting"}); err != nil {
+				t.Fatal(err)
+			}
+			id := enq(t, s, w.ID, w.RootItemID, MessageKind(c.kind), c.payload, 1).ID
+			notice, err := s.InboxNotice(ctx, wSes.ID, w.ID, w.Name, "TASK-1")
+			if err != nil || !strings.Contains(notice, id) {
+				t.Fatalf("the notice must show %s: %q, %v", id, notice, err)
+			}
+			if _, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Progress,
+				Summary: "handled it", Processed: []string{id}}); err != nil {
+				t.Fatal(err)
+			}
+			var state string
+			if err := s.DB.QueryRowContext(ctx, `SELECT state FROM messages WHERE id = ?`, id).Scan(&state); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[bool]string{false: "acked", true: "pending"}[c.comesBack]; state != want {
+				t.Fatalf("a message in processed is %s, want %s; notice: %q", state, want, notice)
+			}
+		})
 	}
-	if _, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Progress,
-		Summary: "x", Processed: []string{id}}); err != nil {
-		t.Fatal(err)
-	}
-	res, _ := s.Sync(ctx, wSes.ID, nil, 20)
-	for _, m := range res.Messages {
-		if m.MsgID == id {
-			return
-		}
-	}
-	t.Fatal("a never-delivered message acked via processed must still be delivered by the next sync")
 }
 
 func TestSummaryLengthIsEnforced(t *testing.T) {

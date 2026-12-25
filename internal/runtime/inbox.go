@@ -922,8 +922,10 @@ func (s *Store) Idempotent(ctx context.Context, tx *sql.Tx, sessionID, requestID
 
 // summarizeFor extracts one sanitized, quoted (where it carries free text)
 // summary line from a message's kind and payload. Unrecognized kind/shape
-// falls back to a JSON preview rather than guessing a field name.
-func summarizeFor(kind MessageKind, payload json.RawMessage) string {
+// falls back to a JSON preview rather than guessing a field name. whole
+// reports that the line carries everything the payload says; when in doubt it
+// is false, which only costs one more delivery (see shownWhole).
+func summarizeFor(kind MessageKind, payload json.RawMessage) (line string, whole bool) {
 	quote := func(s string) string { return `"` + sanitizeOneLine(s) + `"` }
 	var raw map[string]any
 	json.Unmarshal(payload, &raw)
@@ -931,49 +933,59 @@ func summarizeFor(kind MessageKind, payload json.RawMessage) string {
 		v, ok := raw[k].(string)
 		return v, ok
 	}
+	// only reports that every other payload field is empty.
+	only := func(shown ...string) bool {
+		for k, v := range raw {
+			if v != nil && v != "" && !slices.Contains(shown, k) {
+				return false
+			}
+		}
+		return true
+	}
 	switch kind {
 	case "assignment":
 		if b, ok := str("brief"); ok {
-			return "New assignment: " + quote(b)
+			return "New assignment: " + quote(b), false // the session's role and item come with swarm_sync
 		}
 	case "assignment_update":
 		// Store.Retry writes {"note": ...}; other callers (e.g. worktree
 		// share) use caller-specific fields with no stable text key, which
-		// fall through to the raw-JSON preview below.
+		// fall through to the raw-JSON preview below. "event" only tags the
+		// daemon's own nudges; the note says it all.
 		if n, ok := str("note"); ok {
-			return "Assignment update: " + quote(n)
+			return "Assignment update: " + quote(n), only("note", "event")
 		}
 	case "question", "answer", "finding", "repos_confirmed":
 		if b, ok := str("body"); ok {
-			return quote(b)
+			return quote(b), only("body")
 		}
 	case "control":
 		action, _ := str("action")
 		scope, _ := str("scope")
-		return sanitizeOneLine(fmt.Sprintf("%s requested (scope=%s)", action, scope))
+		return sanitizeOneLine(fmt.Sprintf("%s requested (scope=%s)", action, scope)), only("action", "scope")
 	case "approval_result":
 		decision, _ := str("decision")
 		if comment, ok := str("comment"); ok && comment != "" {
-			return sanitizeOneLine(decision) + ": " + quote(comment)
+			return sanitizeOneLine(decision) + ": " + quote(comment), only("decision", "comment")
 		}
-		return sanitizeOneLine(decision)
+		return sanitizeOneLine(decision), only("decision")
 	case "user_answer":
 		if t, ok := str("text"); ok {
-			return quote(t)
+			return quote(t), only("text")
 		}
 	case "advice":
 		switch state, _ := str("state"); state {
 		case "answered":
 			if a, ok := str("answer"); ok {
-				return quote(a)
+				return quote(a), only("state", "answer")
 			}
 		case "failed":
 			if e, ok := str("error"); ok {
-				return "advice failed: " + quote(e)
+				return "advice failed: " + quote(e), only("state", "error")
 			}
 		default:
 			if q, ok := str("question"); ok {
-				return quote(q)
+				return quote(q), only("question")
 			}
 		}
 	case "relay":
@@ -992,16 +1004,53 @@ func summarizeFor(kind MessageKind, payload json.RawMessage) string {
 		if r, ok := str("reason"); ok && r != "" {
 			line += ": " + quote(r)
 		}
-		return line
+		return line, only("event", "agent", "item", "question", "reason")
 	case "digest":
 		if lines, ok := raw["lines"].([]any); ok && len(lines) > 0 {
 			if first, ok := lines[0].(string); ok {
-				return sanitizeOneLine(first)
+				return sanitizeOneLine(first), len(lines) == 1 && only("lines")
 			}
 		}
 	}
-	preview, _ := truncateRunes(string(payload), 120) // rune-safe, see text.go
-	return sanitizeOneLine(preview)
+	preview, cut := truncateRunes(string(payload), 120) // rune-safe, see text.go
+	return sanitizeOneLine(preview), !cut
+}
+
+// shownWhole reports that an inbox notice carries the message's whole body. A
+// notice loses text in two ways: summarizeFor leaves out payload fields, and
+// InboxWith cuts a summary at maxItemSummary. (Its maxInboxNotice cap drops
+// whole lines, id included.) A pending message's id reaches its agent only on
+// its notice line, so an agent that names the id has seen exactly this line.
+func shownWhole(kind MessageKind, payload json.RawMessage) bool {
+	line, whole := summarizeFor(kind, payload)
+	_, cut := truncateRunes(line, maxItemSummary)
+	return whole && !cut
+}
+
+// ackProcessed acks a checkpoint's processed ids: messages swarm_sync has
+// delivered, and pending ones the inbox notice showed whole (BUG-274). A
+// pending message the notice cut stays pending so its full body still arrives
+// (BUG-16). Unknown ids are ignored.
+func (s *Store) ackProcessed(ctx context.Context, tx *sql.Tx, agentID string, processed []string) error {
+	for _, id := range processed {
+		var kind, state, payload string
+		err := tx.QueryRowContext(ctx, `SELECT kind, state, payload_json FROM messages
+			WHERE id = ? AND to_agent_id = ?`, id, agentID).Scan(&kind, &state, &payload)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if state != "delivered" && !(state == "pending" && shownWhole(MessageKind(kind), json.RawMessage(payload))) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ? WHERE id = ?`,
+			db.Millis(s.Now()), id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const maxInboxItems = 8
@@ -1042,8 +1091,8 @@ func (s *Store) pendingInboxItems(ctx context.Context, agentID string, limit int
 					from = a.Name
 				}
 			}
-			items = append(items, InboxItem{ID: id, Kind: kind, From: from,
-				Summary: summarizeFor(MessageKind(kind), json.RawMessage(payload))})
+			summary, _ := summarizeFor(MessageKind(kind), json.RawMessage(payload))
+			items = append(items, InboxItem{ID: id, Kind: kind, From: from, Summary: summary})
 		}
 		return rows.Err()
 	})
