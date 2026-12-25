@@ -563,7 +563,76 @@ func TestStartWorkflowValidates(t *testing.T) {
 		}
 	})
 
-	t.Run("debug and mechanical still need a worktree", func(t *testing.T) {
+	// BUG-236: the trees it is given reach the researcher, in its brief and as
+	// a share, each in the mode asked for; a tree the caller doesn't own never does.
+	t.Run("research worktrees", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			trees []string // "<owner> <mode>"
+			ok    bool
+		}{
+			{"own read-only", []string{"own ro"}, true},
+			{"own read-write", []string{"own rw"}, true},
+			{"own read-only and read-write", []string{"own ro", "own rw"}, true},
+			{"foreign read-only", []string{"foreign ro"}, false},
+			{"foreign beside own", []string{"own ro", "foreign ro"}, false},
+			{"foreign beside own read-write", []string{"own rw", "foreign ro"}, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				s, _, _ := newStore(t)
+				spec, err := workflow.Resolve(workflow.Spec{Template: "research"}, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				orch, taskKey := seedWorkflowTask(t, s, spec)
+				other, _, err := s.StartOrchestrator(ctx, OrchestratorInput{ItemKey: seedEpicWithTask(t, s).Key, Kind: Fake, Model: "fake-1"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var wts []WorkflowWorktree
+				var dirs []string
+				foreign := ""
+				for _, tree := range tc.trees {
+					who, mode, _ := strings.Cut(tree, " ")
+					owner := orch
+					if who == "foreign" {
+						owner = other
+					}
+					id, _, dir, _ := seedOwnedRepoWorktree(t, s, owner)
+					if who == "foreign" {
+						foreign = id
+					}
+					wts, dirs = append(wts, WorkflowWorktree{WorktreeID: id, Mode: mode}), append(dirs, dir)
+				}
+				st, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey, Worktrees: wts})
+				if !tc.ok {
+					if err == nil || !strings.Contains(err.Error(), foreign) || !strings.Contains(err.Error(), "you own") {
+						t.Fatalf("err = %v, want a refusal naming %s, which the caller doesn't own", err, foreign)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("a research workflow must start with worktrees its caller owns: %v", err)
+				}
+				a, err := s.agentByID(ctx, agentIDForStep(t, s, st.ID, st.Runs[0].StepID))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for i, w := range wts {
+					if !strings.Contains(a.Brief, dirs[i]) {
+						t.Errorf("researcher brief doesn't name its worktree %s:\n%s", dirs[i], a.Brief)
+					}
+					var mode string
+					if err := s.DB.QueryRowContext(ctx, `SELECT mode FROM worktree_reservations
+						WHERE worktree_id = ? AND agent_id = ? AND released_at IS NULL`, w.WorktreeID, a.ID).Scan(&mode); err != nil || mode != w.Mode {
+						t.Errorf("researcher's share of %s = %q (%v), want %q", dirs[i], mode, err, w.Mode)
+					}
+				}
+			})
+		}
+	})
+
+	t.Run("debug and mechanical still need a read-write worktree", func(t *testing.T) {
 		for _, tmpl := range []string{"debug", "mechanical", "tdd-reviewed"} {
 			s, _, _ := newStore(t)
 			spec, err := workflow.Resolve(workflow.Spec{Template: tmpl}, false)
@@ -571,9 +640,12 @@ func TestStartWorkflowValidates(t *testing.T) {
 				t.Fatal(err)
 			}
 			orch, taskKey := seedWorkflowTask(t, s, spec)
-			_, err = s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey})
-			if err == nil || err.Error() != "Start needs a read-write worktree you own." {
-				t.Fatalf("%s: err = %v, want \"Start needs a read-write worktree you own.\"", tmpl, err)
+			wtID, _, _, _ := seedOwnedRepoWorktree(t, s, orch)
+			for _, wts := range [][]WorkflowWorktree{nil, {{WorktreeID: wtID, Mode: "ro"}}} {
+				_, err = s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey, Worktrees: wts})
+				if err == nil || err.Error() != "Start needs a read-write worktree you own." {
+					t.Fatalf("%s with %v: err = %v, want \"Start needs a read-write worktree you own.\"", tmpl, wts, err)
+				}
 			}
 		}
 	})

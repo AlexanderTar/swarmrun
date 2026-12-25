@@ -358,7 +358,7 @@ func researchOnly(spec *workflow.Spec) bool {
 // checkWorkflowWorktreeOwnership is the ownership rule a workflow's worktree
 // list must meet, on start and on a resume retry that replaces it: a story
 // needs a tree the caller owns, a task a read-write one, except that a
-// research-only task may have none. verb opens the refusal ("Start"/"Resume").
+// research-only task may have none, or any the caller owns. verb opens the refusal ("Start"/"Resume").
 func (s *Store) checkWorkflowWorktreeOwnership(ctx context.Context, it items.Item, wts []WorkflowWorktree, ownerID, verb string) error {
 	if it.Type == items.Story {
 		ok, err := s.callerOwnsWorktree(ctx, wts, ownerID)
@@ -370,8 +370,21 @@ func (s *Store) checkWorkflowWorktreeOwnership(ctx context.Context, it items.Ite
 		}
 		return nil
 	}
-	if len(wts) == 0 && researchOnly(it.Workflow) {
-		return nil // research notes go to $SWARM_HOME/research, not the repo
+	if researchOnly(it.Workflow) {
+		// Research notes go to $SWARM_HOME/research, not the repo, so no tree or a
+		// read-only one will do. Each is shared with the researcher, so each must
+		// be the caller's.
+		for _, w := range wts {
+			ok, err := s.callerOwnsWorktree(ctx, []WorkflowWorktree{w}, ownerID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return &items.Error{Code: items.CodeBadRequest,
+					Message: fmt.Sprintf("%s needs worktrees you own; %s isn't yours.", verb, w.WorktreeID)}
+			}
+		}
+		return nil
 	}
 	ok, err := s.callerOwnsRWWorktree(ctx, wts, ownerID)
 	if err != nil {
@@ -1186,7 +1199,8 @@ func (s *Store) gateDirLines(it items.Item, step workflow.Step) []string {
 }
 
 // stepBrief builds the brief spawnRunAgent hands Spawn for run (identity
-// fields are Spawn's), plus the rw worktrees a build step shares. StartWorkflow's
+// fields are Spawn's), plus the worktrees a run step shares: the rw ones, and in
+// a research-only workflow the ro ones too (BUG-236). StartWorkflow's
 // preflight calls it too, so the two can't drift.
 func (s *Store) stepBrief(ctx context.Context, wf wfRow, it items.Item, run wfRunRow) (BriefInput, []WorkflowWorktree, error) {
 	spec, err := s.engineSpec(ctx, it, wf.OwnerAgentID)
@@ -1216,14 +1230,14 @@ func (s *Store) stepBrief(ctx context.Context, wf wfRow, it items.Item, run wfRu
 		brief.Workflow += "\n" + strings.Join(lines, "\n")
 	}
 
-	var shareRW []WorkflowWorktree
+	var shared []WorkflowWorktree
 	if step.Run != "" {
 		for _, w := range wf.worktrees() {
-			if w.Mode == "rw" {
-				shareRW = append(shareRW, w)
+			if w.Mode == "rw" || researchOnly(it.Workflow) {
+				shared = append(shared, w)
 			}
 		}
-		wts, err := s.BriefWorktrees(ctx, shareRW)
+		wts, err := s.BriefWorktrees(ctx, shared)
 		if err != nil {
 			return BriefInput{}, nil, err
 		}
@@ -1249,7 +1263,7 @@ func (s *Store) stepBrief(ctx context.Context, wf wfRow, it items.Item, run wfRu
 		}
 		brief.Worktrees = wts
 	}
-	return brief, shareRW, nil
+	return brief, shared, nil
 }
 
 // failWaitingRun marks a still-waiting run failed with err (fatal when the
@@ -1292,7 +1306,7 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 			run.ReviewWorktreeID = wtID
 		}
 	}
-	brief, shareRW, err := s.stepBrief(ctx, wf, it, run)
+	brief, shared, err := s.stepBrief(ctx, wf, it, run)
 	if err != nil {
 		// A named worktree that's gone is a deterministic refusal, like an
 		// over-long brief: fail the run so the engine escalates it.
@@ -1346,8 +1360,8 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 		return false, nil
 	}
 
-	for _, w := range shareRW {
-		if err := s.Worktree.Share(ctx, w.WorktreeID, a.ID, "rw"); err != nil {
+	for _, w := range shared {
+		if err := s.Worktree.Share(ctx, w.WorktreeID, a.ID, w.Mode); err != nil {
 			// Logged, not failed (finding 2): the row is already claimed
 			// and the agent is already running -- a worktree it can't
 			// reach is a lesser failure than stranding or duplicating the
