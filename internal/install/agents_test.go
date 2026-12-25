@@ -120,9 +120,9 @@ func TestAgentsRemovesTheV1IntegrationsBeforeWritingTheNewOnes(t *testing.T) {
 func TestAgentsIsIdempotent(t *testing.T) {
 	c := fakeHome(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
-		"launchctl bootout gui/501/dev.swarm.updater":      {},
-		"agy mcp add --type stdio swarm " + c.Bin + " mcp": {},
-		"agy plugin list": {Out: `{"imports":[{"name":"superpowers"},{"name":"elements-of-style"}]}`},
+		"launchctl bootout gui/501/dev.swarm.updater":                  {},
+		"agy mcp add --type stdio swarm " + c.Bin + " mcp":             {},
+		"agy plugin list --json":                                       {Out: `[{"name":"superpowers"},{"name":"elements-of-style"}]`},
 		"agy plugin install https://github.com/obra/superpowers":       {Out: "ok"},
 		"agy plugin install https://github.com/obra/elements-of-style": {Out: "ok"},
 	}}
@@ -301,12 +301,12 @@ func TestAgentsPrintsTheGraphifyLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			c := fakeHome(t)
 			responses := map[string]execx.Result{
-				"launchctl bootout gui/501/dev.swarm.updater":      {},
-				"agy mcp add --type stdio swarm " + c.Bin + " mcp": {},
-				"agy plugin list": {Out: `{"imports":[{"name":"superpowers"},{"name":"elements-of-style"}]}`},
+				"launchctl bootout gui/501/dev.swarm.updater":                  {},
+				"agy mcp add --type stdio swarm " + c.Bin + " mcp":             {},
+				"agy plugin list --json":                                       {Out: `[{"name":"superpowers"},{"name":"elements-of-style"}]`},
 				"agy plugin install https://github.com/obra/superpowers":       {Out: "ok"},
 				"agy plugin install https://github.com/obra/elements-of-style": {Out: "ok"},
-				"graphify --version": tc.graphify,
+				"graphify --version":                                           tc.graphify,
 			}
 			for k, v := range tc.uv {
 				responses[k] = v

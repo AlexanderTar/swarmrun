@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -128,6 +129,17 @@ func listFailed(k Kind, err error) []PluginResult {
 	return []PluginResult{{Kind: k, Action: "update", Detail: "could not read the installed plugins", Err: err}}
 }
 
+// listedNone is the result for a kind whose own list names no plugin at all:
+// nothing to do, unless superpowers is on disk. Then the list was not
+// understood, and a pass that updated nothing must not count as a success
+// (BUG-228).
+func (p Plugins) listedNone(k Kind) []PluginResult {
+	if v, ok := SuperpowersVersion(p.Cfg, k); ok {
+		return listFailed(k, fmt.Errorf("%s lists no plugins although superpowers %s is installed", k.Display(), v))
+	}
+	return nil
+}
+
 func names(pls []InstalledPlugin) []string {
 	var out []string
 	for _, pl := range pls {
@@ -144,6 +156,9 @@ func (p Plugins) updateClaude(ctx context.Context, _ sourceList) []PluginResult 
 	installed, err := ParseClaudePluginList(out)
 	if err != nil {
 		return listFailed(KindClaude, err)
+	}
+	if len(installed) == 0 {
+		return p.listedNone(KindClaude)
 	}
 	return p.refresh(ctx, KindClaude,
 		func() error {
@@ -162,7 +177,11 @@ func (p Plugins) updateCodex(ctx context.Context, _ sourceList) []PluginResult {
 	if err != nil {
 		return listFailed(KindCodex, err)
 	}
-	pls := managed(KindCodex, ParseCodexPluginList(out), func(pl InstalledPlugin) bool {
+	installed := ParseCodexPluginList(out)
+	if len(installed) == 0 {
+		return p.listedNone(KindCodex)
+	}
+	pls := managed(KindCodex, installed, func(pl InstalledPlugin) bool {
 		return fromSwarmMarketplace(pl) || isCuratedSuperpowers(pl)
 	})
 	curated := slices.ContainsFunc(pls, isCuratedSuperpowers)
@@ -223,22 +242,32 @@ func sourcesOf(k Kind, list []MarketplacePlugin, have map[string]bool) []Marketp
 }
 
 func (p Plugins) updateAgy(ctx context.Context, sources sourceList) []PluginResult {
-	return p.updateFromSource(ctx, KindAgy, sources, func(m MarketplacePlugin) error {
+	installed, err := p.agyInstalled(ctx)
+	if err != nil {
+		return listFailed(KindAgy, err)
+	}
+	if len(installed) == 0 {
+		return p.listedNone(KindAgy)
+	}
+	have := map[string]bool{}
+	for _, pl := range installed {
+		have[pl.Name] = true
+	}
+	return p.updateFromSource(ctx, KindAgy, have, sources, func(m MarketplacePlugin) error {
 		_, err := p.run(ctx, "agy", "plugin", "install", m.Source.URL)
 		return err
 	})
 }
 
 func (p Plugins) updateCursor(ctx context.Context, sources sourceList) []PluginResult {
-	return p.updateFromSource(ctx, KindCursor, sources, func(m MarketplacePlugin) error {
+	return p.updateFromSource(ctx, KindCursor, p.alreadyInstalled(ctx, KindCursor), sources, func(m MarketplacePlugin) error {
 		return p.vendorForCursor(ctx, m, "update")
 	})
 }
 
-// updateFromSource refreshes the installed plugins of a kind that has no
+// updateFromSource refreshes the installed plugins (have) of a kind that has no
 // update command of its own, one marketplace entry at a time.
-func (p Plugins) updateFromSource(ctx context.Context, k Kind, sources sourceList, step func(MarketplacePlugin) error) []PluginResult {
-	have := p.alreadyInstalled(ctx, k)
+func (p Plugins) updateFromSource(ctx context.Context, k Kind, have map[string]bool, sources sourceList, step func(MarketplacePlugin) error) []PluginResult {
 	if len(have) == 0 {
 		return nil
 	}
@@ -271,6 +300,9 @@ func (p Plugins) updateMuse(ctx context.Context, _ sourceList) []PluginResult {
 	installed, err := ParseMusePluginList(out)
 	if err != nil {
 		return listFailed(KindMuse, err)
+	}
+	if len(installed) == 0 {
+		return p.listedNone(KindMuse)
 	}
 	pls := managed(KindMuse, installed, func(InstalledPlugin) bool { return true })
 	foreign := slices.ContainsFunc(pls, museForeign)

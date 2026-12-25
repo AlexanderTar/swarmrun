@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,16 +151,87 @@ func TestUpdateCodexUpgradesTheMarketplaceThenAddsOnlyInstalledPlugins(t *testin
 	}
 }
 
+// agy-plugin-list.json is a real `agy plugin list --json` capture (agy 1.6.4,
+// from a throwaway home): a bare array. Without --json agy prints plain text.
+// BUG-228: Swarm ran it without --json and expected {"imports":[...]}, so it
+// never saw a plugin to update.
 func TestUpdateAgyReinstallsEachInstalledPluginFromItsSource(t *testing.T) {
-	p, f := updater(t, fakeHome(t), "agy plugin install https://github.com/obra/superpowers.git")
-	f.Responses["agy plugin list"] = execx.Result{Out: `{"imports":[{"name":"superpowers"},{"name":"someone-elses-plugin"}]}`}
-	got := p.Update(context.Background(), []install.Kind{install.KindAgy}, never)
-	want := []string{"agy plugin list", "agy plugin install https://github.com/obra/superpowers.git"}
+	want := []string{"agy plugin list --json",
+		"agy plugin install https://github.com/obra/superpowers.git",
+		"agy plugin install https://github.com/obra/the-elements-of-style.git"}
+	p, f := updater(t, fakeHome(t), want...)
+	f.Responses["agy plugin list --json"] = execx.Result{Out: string(capture(t, "agy-plugin-list.json"))}
+	f.Responses["agy plugin list"] = execx.Result{Out: "Installed plugins:\n- superpowers (enabled, 7.1.0)\n"}
+	got := p.Update(t.Context(), []install.Kind{install.KindAgy}, never)
 	if !slices.Equal(f.Calls(), want) {
 		t.Errorf("calls = %v, want %v", f.Calls(), want)
 	}
-	if r := results(got, install.KindAgy)["superpowers/update"]; r.Plugin == "" || r.Err != nil {
-		t.Errorf("results = %+v", got)
+	for _, name := range []string{"superpowers", "elements-of-style"} {
+		if r := results(got, install.KindAgy)[name+"/update"]; r.Plugin == "" || r.Err != nil {
+			t.Errorf("%s: results = %+v, want a successful update", name, got)
+		}
+	}
+}
+
+func TestVersionsReadsAgysRealPluginList(t *testing.T) {
+	p, f := updater(t, fakeHome(t))
+	f.Responses["agy plugin list --json"] = execx.Result{Out: string(capture(t, "agy-plugin-list.json"))}
+	want := map[string]string{"superpowers": "7.1.0", "elements-of-style": "1.0.0"}
+	if got := p.Versions(t.Context(), install.KindAgy); !maps.Equal(got, want) {
+		t.Fatalf("versions = %v, want %v", got, want)
+	}
+}
+
+// BUG-228: a listing that names no plugin while superpowers is on disk means
+// Swarm can't read the list, so the pass is a failure, not a success with
+// nothing to do. With nothing on disk it is a plain success.
+func TestUpdateFailsAKindWhoseListIsEmptyWhileSuperpowersIsInstalled(t *testing.T) {
+	for _, tc := range []struct {
+		kind      install.Kind
+		cmd, none string
+		file      func(install.Config) string
+		body      string
+	}{
+		{install.KindAgy, "agy plugin list --json", "[]",
+			func(c install.Config) string { return c.Gemini("config", "plugins", "superpowers", "package.json") }, `{"version":"7.0.1"}`},
+		{install.KindClaude, "claude plugin list --json", "[]",
+			func(c install.Config) string { return c.Claude("plugins", "installed_plugins.json") },
+			`{"plugins":{"superpowers@superpowers-marketplace":[{"version":"7.0.1"}]}}`},
+		{install.KindCodex, "codex plugin list", "no tables here\n",
+			func(c install.Config) string {
+				return c.Codex("plugins", "cache", "superpowers-marketplace", "superpowers", "7.0.1", "x")
+			}, ""},
+		{install.KindMuse, "muse plugins list --json", `{"plugins":[]}`,
+			func(c install.Config) string {
+				return c.MuseData("plugins", "cache", "m", "superpowers", "1", "package", "package.json")
+			}, `{"version":"7.0.1"}`},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			c := fakeHome(t)
+			p, f := updater(t, c)
+			f.Responses[tc.cmd] = execx.Result{Out: tc.none}
+			if got := p.Update(t.Context(), []install.Kind{tc.kind}, never); len(got) != 0 {
+				t.Fatalf("nothing installed: results = %+v, want none", got)
+			}
+			mkdirs(t, filepath.Dir(tc.file(c)))
+			if err := os.WriteFile(tc.file(c), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got := p.Update(t.Context(), []install.Kind{tc.kind}, never)
+			if len(got) != 1 || got[0].Kind != tc.kind || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "superpowers 7.0.1") {
+				t.Fatalf("superpowers 7.0.1 on disk: results = %+v, want one failure that names it", got)
+			}
+		})
+	}
+}
+
+func TestUpdateAgyFailsOnAListingItCannotRead(t *testing.T) {
+	p, f := updater(t, fakeHome(t))
+	f.Responses["agy plugin list --json"] = execx.Result{Out: "Installed plugins:\n- superpowers (enabled, 7.1.0)\n"}
+	f.Responses["agy plugin list"] = f.Responses["agy plugin list --json"]
+	got := p.Update(t.Context(), []install.Kind{install.KindAgy}, never)
+	if len(got) != 1 || got[0].Err == nil {
+		t.Fatalf("results = %+v, want one failure", got)
 	}
 }
 

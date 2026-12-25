@@ -107,9 +107,12 @@ func (p Plugins) Versions(ctx context.Context, k Kind) map[string]string {
 			return nil
 		}
 		installed, _ = ParseMusePluginList(out)
+	case KindAgy:
+		installed, _ = p.agyInstalled(ctx)
 	}
+	anySource := k == KindMuse || k == KindAgy // agy has no marketplaces
 	versions := map[string]string{}
-	for _, pl := range managed(k, installed, func(pl InstalledPlugin) bool { return k == KindMuse || fromSwarmMarketplace(pl) }) {
+	for _, pl := range managed(k, installed, func(pl InstalledPlugin) bool { return anySource || fromSwarmMarketplace(pl) }) {
 		if pl.Version != "" {
 			versions[pl.Name] = pl.Version
 		}

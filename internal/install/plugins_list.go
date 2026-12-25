@@ -84,3 +84,17 @@ func ParseClaudePluginList(out []byte) ([]InstalledPlugin, error) {
 	}
 	return got, nil
 }
+
+// ParseAgyPluginList reads `agy plugin list --json`: a bare array of
+// {name, version, ...}. Without --json agy prints text meant for people.
+func ParseAgyPluginList(out []byte) ([]InstalledPlugin, error) {
+	var list []struct{ Name, Version string }
+	if err := json.Unmarshal(out, &list); err != nil {
+		return nil, err
+	}
+	var got []InstalledPlugin
+	for _, pl := range list {
+		got = append(got, InstalledPlugin{Name: pl.Name, Version: pl.Version})
+	}
+	return got, nil
+}
