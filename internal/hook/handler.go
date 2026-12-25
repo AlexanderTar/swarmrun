@@ -485,6 +485,12 @@ const asyncQuestionTool = "request_user_input_async"
 // nativeQuestionRelay is the PreToolUse block reason for a parented agent.
 const nativeQuestionRelay = "[swarm] You report to an orchestrator, not the user. Send this question to it with swarm_send (to: \"parent\", kind: \"question\") instead of a question tool."
 
+// webFetcher is the adapter whose CLI reads web pages only through a built-in
+// subagent (Claude), the one native subagent call the PreToolUse guard allows.
+type webFetcher interface {
+	WebFetchCall(ctx context.Context, in adapter.HookInput, cwds ...string) (asked bool, refusal error)
+}
+
 type sessionRow struct {
 	ID, AgentID, AgentName, ItemKey, ProviderID string
 	State                                       runtime.SessionState
@@ -496,6 +502,7 @@ type sessionRow struct {
 	Handoff                                     bool // a handoff operation is in flight (HANDOFF notice, not PAUSE)
 	Kind                                        runtime.AgentKind
 	ParentAgentID                               string
+	Cwd                                         string // where the session was launched
 }
 
 type Handler struct {
@@ -584,6 +591,7 @@ func (h *Handler) load(ctx context.Context, sessionID string) (*sessionRow, erro
 			s.needs_compaction_notice,
 			a.kind,
 			COALESCE(a.parent_agent_id, ''),
+			s.cwd,
 			(SELECT COUNT(*) FROM messages WHERE to_agent_id = s.agent_id AND state = 'pending'),
 			EXISTS (SELECT 1 FROM checkpoints WHERE session_id = s.id AND kind = 'handoff'),
 			EXISTS (SELECT 1 FROM agent_operations o WHERE o.agent_id = s.agent_id AND o.mode = 'handoff'
@@ -602,6 +610,7 @@ func (h *Handler) load(ctx context.Context, sessionID string) (*sessionRow, erro
 		&needsCompaction,
 		&s.Kind,
 		&s.ParentAgentID,
+		&s.Cwd,
 		&s.Pending,
 		&hasHandoff,
 		&handoffOp,
@@ -987,10 +996,19 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 			in.ToolName == "spawn_agent"
 
 		if isNativeFork {
-			return adapter.HookDecision{
-				Block:  true,
-				Reason: "[swarm] Native forks and subagents are disabled. Use swarm_spawn to delegate work to Swarm-managed agents, or execute tasks sequentially in this session.",
-			}, nil
+			reason := "[swarm] Native forks and subagents are disabled. Use swarm_spawn to delegate work to Swarm-managed agents, or execute tasks sequentially in this session."
+			if wf, ok := a.(webFetcher); ok {
+				asked, refusal := wf.WebFetchCall(ctx, in, s.Cwd, in.Cwd)
+				switch {
+				case asked && refusal == nil:
+					return adapter.HookDecision{}, nil
+				case asked:
+					reason = "[swarm] The built-in web-fetch agent can't run here: " + refusal.Error() + "."
+				default:
+					reason += " The one exception is the built-in web page reader: Agent with subagent_type \"web-fetch\", a description and a prompt."
+				}
+			}
+			return adapter.HookDecision{Block: true, Reason: reason}, nil
 		}
 
 		if in.Command != "" {

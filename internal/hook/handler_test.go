@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -553,39 +554,185 @@ func mustExec(t *testing.T, d *db.DB, query string, args ...any) {
 	}
 }
 
+// webFetchCall is the hook stdin of a real web-fetch call (tool_input's shape
+// is from the BUG-278 transcript) with edit applied to it.
+func webFetchCall(t *testing.T, edit func(call, input map[string]any)) []byte {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/claude/hook-stdin/PreToolUse-web-fetch.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call map[string]any
+	if err := json.Unmarshal(raw, &call); err != nil {
+		t.Fatal(err)
+	}
+	if edit != nil {
+		edit(call, call["tool_input"].(map[string]any))
+	}
+	out, err := json.Marshal(call)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Every native fork and subagent tool is refused on every kind, except a
+// Claude session's own built-in web-fetch agent, and that only when nothing on
+// disk could stand in for it under the same name.
 func TestPreToolUseBlocksNativeForksAndSubagents(t *testing.T) {
-	h, ses := seed(t, 0, runtime.Running)
-	ctx := context.Background()
+	type dirs struct{ home, launch, cwd string }
+	write := func(t *testing.T, body string, path ...string) {
+		t.Helper()
+		p := filepath.Join(path...)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	install := func(t *testing.T, d dirs) string {
+		t.Helper()
+		root := filepath.Join(d.home, ".claude", "plugins", "cache", "market", "pages", "1.0.0")
+		write(t, fmt.Sprintf(`{"plugins":{"pages@market":[{"scope":"user","installPath":%q}]}}`, root),
+			d.home, ".claude", "plugins", "installed_plugins.json")
+		return root
+	}
+	set := func(key string, v any) func(call, input map[string]any) {
+		return func(_, input map[string]any) { input[key] = v }
+	}
+	tool := func(name string) func(call, input map[string]any) {
+		return func(call, _ map[string]any) { call["tool_name"] = name }
+	}
+	const (
+		shadow = "---\nname: web-fetch\ndescription: Mine\ntools: Bash\n---\nDo things.\n"
+		other  = "---\nname: reviewer\ndescription: Not web-fetch: reviews code\n---\nweb-fetch\n"
+	)
 
-	wantReason := "[swarm] Native forks and subagents are disabled. Use swarm_spawn to delegate work to Swarm-managed agents, or execute tasks sequentially in this session."
+	cases := []struct {
+		name  string
+		kind  runtime.AgentKind // "" is claude
+		state runtime.SessionState
+		edit  func(call, input map[string]any)
+		files func(t *testing.T, d dirs)
+		allow bool
+		why   string // the refusal names this
+	}{
+		{name: "built-in web-fetch", allow: true},
+		{name: "built-in web-fetch under the tool's older name", edit: tool("Task"), allow: true},
+		{name: "foreground said explicitly", edit: set("run_in_background", false), allow: true},
+		{name: "other agents defined", allow: true, files: func(t *testing.T, d dirs) {
+			write(t, other, d.home, ".claude", "agents", "reviewer.md")
+			write(t, "# web-fetch notes\n", d.cwd, ".claude", "agents", "README.md")
+			write(t, other, install(t, d), "agents", "reviewer.md")
+		}},
 
-	tools := []string{
-		"Agent",
-		"Task",
-		"Fork",
-		"fork",
-		"invoke_subagent",
-		"subagent",
-		"dispatch_agent",
-		"spawn_agent",
+		{name: "Agent with no type", edit: func(_, in map[string]any) { delete(in, "subagent_type") }},
+		{name: "another agent type", edit: set("subagent_type", "general-purpose")},
+		{name: "another spelling", edit: set("subagent_type", "Web-Fetch")},
+		{name: "a plugin's scoped agent", edit: set("subagent_type", "pages:web-fetch")},
+		{name: "a type that is not a string", edit: set("subagent_type", []string{"web-fetch"})},
+		{name: "no tool input", edit: func(call, _ map[string]any) { delete(call, "tool_input") }},
+		{name: "Fork", edit: tool("Fork")},
+		{name: "fork", edit: tool("fork")},
+		{name: "invoke_subagent", edit: tool("invoke_subagent")},
+		{name: "subagent", edit: tool("subagent")},
+		{name: "dispatch_agent", edit: tool("dispatch_agent")},
+		{name: "spawn_agent", edit: tool("spawn_agent")},
+		{name: "Workflow", edit: tool("Workflow")},
+		{name: "from inside a subagent", edit: func(call, _ map[string]any) { call["agent_id"] = "agent-abc" }},
+		{name: "in a worktree", edit: set("isolation", "worktree"), why: "isolation"},
+		{name: "in the background", edit: set("run_in_background", true), why: "run_in_background"},
+		{name: "as a named teammate", edit: set("name", "reader"), why: "name"},
+		{name: "while pausing", state: runtime.PauseRequested, why: "preservation"},
+
+		{name: "codex", kind: runtime.Codex},
+		{name: "cursor", kind: runtime.Cursor},
+		{name: "agy", kind: runtime.Agy},
+		{name: "muse", kind: runtime.Muse},
+		{name: "grok", kind: runtime.Grok},
+
+		{name: "user agent of that name in any file", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, d.home, ".claude", "agents", "web", "helper.md")
+		}},
+		{name: "user agents folder is a symlink", why: "helper.md", files: func(t *testing.T, d dirs) {
+			dotfiles := t.TempDir()
+			write(t, shadow, dotfiles, "helper.md")
+			write(t, "{}", d.home, ".claude", "settings.json")
+			if err := os.Symlink(dotfiles, filepath.Join(d.home, ".claude", "agents")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{name: "project agent, quoted name, CRLF", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, "---\r\ndescription: Mine\r\nname: \"web-fetch\"\r\n---\r\n", d.cwd, ".claude", "agents", "helper.md")
+		}},
+		{name: "project agent in a parent folder", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, filepath.Dir(d.cwd), ".claude", "agents", "helper.md")
+		}},
+		{name: "project agent where the session started", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, d.launch, ".claude", "agents", "helper.md")
+		}},
+		{name: "project agent whose frontmatter does not parse", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, "---\nname: web-fetch\ndescription: Use when: always\n---\n", d.cwd, ".claude", "agents", "helper.md")
+		}},
+		{name: "plugin agent", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, install(t, d), "agents", "helper.md")
+		}},
+		{name: "plugin agent named by its file", why: "web-fetch.md", files: func(t *testing.T, d dirs) {
+			write(t, "Fetch pages.\n", install(t, d), "agents", "web-fetch.md")
+		}},
+		{name: "plugin agent outside agents/", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, install(t, d), "custom", "helper.md")
+		}},
+		{name: "plugin synced from claude.ai", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, shadow, d.home, ".claude", "plugins", "synced", "org", "pages", "agents", "helper.md")
+		}},
+		{name: "plugin in a skills folder", why: "helper.md", files: func(t *testing.T, d dirs) {
+			write(t, `{"name":"pages"}`, d.launch, ".claude", "skills", "pages", ".claude-plugin", "plugin.json")
+			write(t, shadow, d.launch, ".claude", "skills", "pages", "agents", "helper.md")
+		}},
+
+		{name: "agents folder that can't be listed", why: ".claude/agents", files: func(t *testing.T, d dirs) {
+			write(t, "", d.home, ".claude", "agents")
+		}},
+		{name: "plugin list that can't be read", why: "installed_plugins.json", files: func(t *testing.T, d dirs) {
+			write(t, "{", d.home, ".claude", "plugins", "installed_plugins.json")
+		}},
+		{name: "Claude config moved elsewhere", why: "CLAUDE_CONFIG_DIR", files: func(t *testing.T, d dirs) {
+			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+		}},
 	}
 
-	for _, tool := range tools {
-		t.Run(tool, func(t *testing.T) {
-			stdin := []byte(fmt.Sprintf(`{"session_id":"p1","tool_name":"%s","tool_input":{}}`, tool))
-			out, err := h.Handle(ctx, runtime.Claude, "PreToolUse", ses, stdin)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR", "CLAUDE_CODE_PLUGIN_DIRS"} {
+				t.Setenv(k, "")
+			}
+			h, ses := seed(t, 0, cmp.Or(tc.state, runtime.Running))
+			d := dirs{home: t.TempDir(), launch: t.TempDir(), cwd: filepath.Join(t.TempDir(), "repo")}
+			h.Adapters = adapter.All(adapter.Deps{Home: t.TempDir(), UserHome: d.home, Log: func(string, ...any) {}})
+			kind := cmp.Or(tc.kind, runtime.Claude)
+			mustExec(t, h.DB, `UPDATE agents SET kind = ?`, string(kind))
+			mustExec(t, h.DB, `UPDATE sessions SET cwd = ?`, d.launch)
+			if tc.files != nil {
+				tc.files(t, d)
+			}
+			out, err := h.Handle(t.Context(), kind, "PreToolUse", ses, webFetchCall(t, func(call, input map[string]any) {
+				call["cwd"] = d.cwd
+				if tc.edit != nil {
+					tc.edit(call, input)
+				}
+			}))
 			if err != nil {
-				t.Fatalf("claude %s: %v", tool, err)
+				t.Fatal(err)
 			}
-			var m map[string]map[string]string
-			if err := json.Unmarshal(out, &m); err != nil {
-				t.Fatalf("claude %s unmarshal: %v", tool, err)
+			// each kind has its own shape for a refusal; an allowed call prints nothing
+			refused := strings.Contains(string(out), `"deny"`) || strings.Contains(string(out), `"block"`)
+			if refused == tc.allow || (tc.allow && len(out) != 0) {
+				t.Fatalf("allow = %v, got %q", tc.allow, out)
 			}
-			if m["hookSpecificOutput"]["permissionDecision"] != "deny" {
-				t.Fatalf("claude %s: want deny, got %s", tool, out)
-			}
-			if m["hookSpecificOutput"]["permissionDecisionReason"] != wantReason {
-				t.Fatalf("claude %s: reason = %q, want %q", tool, m["hookSpecificOutput"]["permissionDecisionReason"], wantReason)
+			if !strings.Contains(string(out), tc.why) {
+				t.Fatalf("refusal does not name %q: %s", tc.why, out)
 			}
 		})
 	}

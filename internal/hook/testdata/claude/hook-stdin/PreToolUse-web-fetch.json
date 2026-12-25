@@ -1,0 +1,14 @@
+{
+  "session_id": "p1",
+  "transcript_path": "/tmp/w/transcript.jsonl",
+  "cwd": "/tmp/w",
+  "permission_mode": "bypassPermissions",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Agent",
+  "tool_input": {
+    "description": "Read workouts API docs",
+    "subagent_type": "web-fetch",
+    "prompt": "Fetch https://example.com/api/ (API reference). Report the query parameters of GET /v1/workouts and quote its response example. Keep it compact."
+  },
+  "tool_use_id": "toolu_017QGk9C16c89Qa8NkhKkKSy"
+}
