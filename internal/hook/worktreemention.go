@@ -158,10 +158,12 @@ func harmlessCall(name string, args []string) bool {
 	case "printf":
 		// -v assigns a variable. So does %n, and zsh evaluates the arguments of
 		// %n and of a * width as arithmetic, which runs an a[$(cmd)] subscript.
+		// zsh also decodes escapes before it reads directives (\u0025n is %n), so
+		// the format may hold only %%, %s, \n and \t, and no other % or backslash.
 		if len(args) == 0 || strings.HasPrefix(args[0], "-") {
 			return false
 		}
-		return !strings.Contains(strings.NewReplacer("%%", "", "%s", "").Replace(args[0]), "%")
+		return !strings.ContainsAny(strings.NewReplacer("%%", "", "%s", "", `\n`, "", `\t`, "").Replace(args[0]), `%\`)
 	case "grep", "rg":
 		return onlyOptions(searchOption)
 	case "cat":

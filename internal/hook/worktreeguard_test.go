@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -111,8 +112,16 @@ func FuzzBlocksWorktreeMutation(f *testing.F) {
 	})
 }
 
+var (
+	// printfText is a printf format that can only print its arguments as text.
+	printfText = regexp.MustCompile(`^([^%\\]|%[%s]|\\[nt])*$`)
+	// runsCode is a grep (ugrep) or rg option that starts a program.
+	runsCode = regexp.MustCompile(`^(--(filter|pager|view|pre|hostname-bin|search-zip)|-[^-]*z)`)
+)
+
 // requireOnlyLiteralCommands fails unless every node of cmd, in both shells'
-// grammars, is one a plain literal command is made of.
+// grammars, is one a plain literal command is made of, and no printf format or
+// search option among them can run code.
 func requireOnlyLiteralCommands(t *testing.T, cmd string) {
 	t.Helper()
 	for _, lang := range []syntax.LangVariant{syntax.LangBash, syntax.LangZsh} {
@@ -137,6 +146,14 @@ func requireOnlyLiteralCommands(t *testing.T, cmd string) {
 					name == "git" && (len(n.Args) < 3 || n.Args[1].Lit() != "commit") {
 					t.Errorf("cleared %q (%v), which calls %q", cmd, lang, name)
 				}
+				for i, w := range n.Args {
+					switch arg := wordText(w); {
+					case name == "printf" && i == 1 && !printfText.MatchString(arg):
+						t.Errorf("cleared %q (%v), whose printf format is %q", cmd, lang, arg)
+					case (name == "grep" || name == "rg") && runsCode.MatchString(arg):
+						t.Errorf("cleared %q (%v), which gives %s %q", cmd, lang, name, arg)
+					}
+				}
 			case *syntax.BinaryCmd:
 				if n.Op == syntax.PipeAll {
 					t.Errorf("cleared %q (%v) with |&", cmd, lang)
@@ -159,6 +176,21 @@ func requireOnlyLiteralCommands(t *testing.T, cmd string) {
 			return true
 		})
 	}
+}
+
+// wordText joins the text of a word's parts, without its quotes.
+func wordText(w *syntax.Word) string {
+	var b strings.Builder
+	syntax.Walk(w, func(n syntax.Node) bool {
+		switch n := n.(type) {
+		case *syntax.Lit:
+			b.WriteString(n.Value)
+		case *syntax.SglQuoted:
+			b.WriteString(n.Value)
+		}
+		return true
+	})
+	return b.String()
 }
 
 // A long command is parsed only up to a length the hook has time for.
@@ -185,6 +217,8 @@ func TestBlocksWorktreeMutationParsesOnlyBoundedCommands(t *testing.T) {
 func TestWorktreeGuardAgainstRealShells(t *testing.T) {
 	live := []struct{ shell, cmd string }{
 		{"zsh", "printf 'x%n' 'a[$(git worktree remove " + testWorktree + ")]'"},
+		{"zsh", "printf '\\u0025n' 'a[$(git worktree remove " + testWorktree + ")]'"},
+		{"zsh", "printf 'x %s\\u0025n' y 'a[$(git worktree remove " + testWorktree + ")]'"},
 		{"zsh", "{ true; echo x } always { git worktree remove " + testWorktree + " }"},
 		{"bash", "cat <<$'E'\nx\nE\ngit worktree remove " + testWorktree + "\n$E"},
 		{"zsh", "cat <<$'E'\nx\nE\ngit worktree remove " + testWorktree + "\n$E"},

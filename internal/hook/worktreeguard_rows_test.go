@@ -45,6 +45,14 @@ var worktreeNotCleared = []string{
 	// printf: zsh evaluates the argument of %n as arithmetic, subscript
 	// substitutions included, and -v assigns a variable.
 	"printf 'x%n' 'a[$(git worktree remove " + testWorktree + ")]'",
+	// zsh decodes escapes in the format before it reads the directives, so
+	// these are %n too.
+	"printf '\\u0025n' 'a[$(git worktree remove " + testWorktree + ")]'",
+	"printf '\\u25n' 'a[$(git worktree remove " + testWorktree + ")]'",
+	"printf '\\U00000025n' 'a[$(git worktree remove " + testWorktree + ")]'",
+	"printf 'x %s\\u0025n' y 'a[$(git worktree remove " + testWorktree + ")]'",
+	"printf '\\M-\\u0025n' 'a[$(git worktree remove " + testWorktree + ")]'",
+	"printf '\\e\\u0025n' 'a[$(git worktree remove " + testWorktree + ")]'",
 	"printf '%s %d' x 'a[$(git worktree remove " + testWorktree + ")]'",
 	"printf '%*s' 'a[$(git worktree remove " + testWorktree + ")]' x",
 	"printf -v PATH /tmp/p; echo git worktree remove " + testWorktree,
