@@ -66,7 +66,7 @@ ollama pull qwen3-embedding:0.6b
 curl -fsSL https://swarmrun.dev/install.sh | sh
 ```
 
-This works on macOS and Linux. On Linux, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) first; see [Linux](#linux).
+This works on macOS and Linux. Install [Homebrew](https://brew.sh) first ([Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) there). On macOS, also install the Xcode command line tools (`xcode-select --install`). Linux also needs `git` and `make`; see [Linux](#linux). The script installs the other tools.
 
 Or build it by hand on macOS:
 
@@ -247,7 +247,6 @@ swarm approve REQ
 swarm confirm-repos REQ PATH... [--comment TEXT]
 swarm request-changes REQ COMMENT
 swarm items [--type T] [--status S] [-q TEXT]
-swarm open [KEY]                   open the board
 swarm kb search QUERY | kb status
 swarm mcp list | add NAME --url U | add NAME -- CMD... | add-json NAME JSON|- | remove|enable|disable NAME   the MCP servers every new agent loads
 swarm repos [--rescan] | repos add PATH

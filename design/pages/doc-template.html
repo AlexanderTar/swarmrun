@@ -241,7 +241,7 @@ code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-de
         </nav>
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">Install Swarm</h1>
-        <p class="lead">One command installs Swarm on macOS or Linux. It installs anything missing, builds Swarm and runs its setup.</p>
+        <p class="lead">One command installs Swarm on macOS or Linux. You need Homebrew first, and on macOS the Xcode command line tools.</p>
         <p class="updated">Updated <time datetime="2026-11-27">27 November 2026</time></p>
       </div>
     </div>
@@ -250,7 +250,7 @@ code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-de
   <div class="wrap">
     <article class="doc prose" aria-labelledby="doc-h">
       <h2 id="one-line">Install in one line</h2>
-      <p>Paste this into a terminal. It works on macOS and Linux. On Linux, install <a href="https://docs.brew.sh/Homebrew-on-Linux" target="_blank" rel="noopener noreferrer">Homebrew</a> first.</p>
+      <p>Paste this into a terminal. It works on macOS and Linux. Install <a href="https://brew.sh" target="_blank" rel="noopener noreferrer">Homebrew</a> first (<a href="https://docs.brew.sh/Homebrew-on-Linux" target="_blank" rel="noopener noreferrer">Homebrew on Linux</a> there). On macOS, also install the Xcode command line tools with <code>xcode-select --install</code>. On Linux, you also need <code>git</code> and <code>make</code>.</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
         <pre><code><span class="p">$ </span>curl -fsSL https://swarmrun.dev/install.sh | sh</code></pre>
@@ -289,7 +289,7 @@ code.cmd-wrap { white-space: normal; -webkit-box-decoration-break: clone; box-de
       </div>
 
       <h3 id="next">After installing</h3>
-      <p>Open the board and start your first piece of work. <strong>Nothing gets built before you approve the plan.</strong></p>
+      <p>Open the board and start your first piece of work. <strong>For a feature or a bug fix, nothing gets built before you approve the plan.</strong></p>
 
       <nav class="pager" aria-label="Previous and next pages">
         <a class="prev" href="/workflow.html" rel="prev">

@@ -97,13 +97,13 @@
       <h3 id="free">Is Swarm free and open source?</h3>
       <p>Yes. Swarm is free and open source under the Apache License 2.0. The code is in the <a href="https://github.com/AlexanderTar/swarmrun" target="_blank" rel="noopener noreferrer">swarmrun repository on GitHub</a>.</p>
       <h3 id="install">How do I install Swarm?</h3>
-      <p>Paste <code class="cmd-wrap">curl -fsSL https://swarmrun.dev/install.sh | sh</code> into a terminal on macOS or Linux. The script installs anything missing, builds Swarm and runs its setup. When it finishes, run <code>swarm doctor</code> to check the prerequisites, agents and sign-in. <a href="/install.html">The install page</a> lists what you need and how to build it by hand.</p>
+      <p>Paste <code class="cmd-wrap">curl -fsSL https://swarmrun.dev/install.sh | sh</code> into a terminal on macOS or Linux. Install Homebrew first, and on macOS the Xcode command line tools (<code>xcode-select --install</code>). The script installs the other tools, builds Swarm and runs its setup. When it finishes, run <code>swarm doctor</code> to check the prerequisites, agents and sign-in. <a href="/install.html">The install page</a> lists what you need and how to build it by hand.</p>
       <h3 id="linux">Does Swarm run on Linux?</h3>
       <p>Yes, with a systemd user session. It is tested on Pop!_OS 24.04 and, in CI, on Ubuntu. The daemon, the board, the CLI and every agent work as on macOS; only the menu bar app is missing. See <a href="/linux.html">Run Swarm on Linux</a>.</p>
       <h3 id="kanban">Is there a kanban board for my coding agents?</h3>
       <p>Yes. The board at <code>127.0.0.1:7777</code> has hierarchy, kanban and dependency views. The kanban view shows tasks by status, in swimlanes per top-level item. See <a href="/board.html">the board page</a>.</p>
       <h3 id="several-claude">How do I run several Claude Code agents at once?</h3>
-      <p>Start the work in Swarm and it starts each agent in its own detached tmux session, in worktrees it creates for you. <code>swarm agents</code> lists the agents, and <code>max_concurrent_agents</code> in the settings limits how many run at once, 4 by default. The guide on <a href="/guides/run-multiple-claude-code-agents.html">running multiple Claude Code agents in parallel</a> has the steps.</p>
+      <p>Start the work in Swarm and it starts each agent in its own detached tmux session, in worktrees it creates for you. <code>swarm agents</code> lists the agents, and <code>max_concurrent_agents</code> in the settings limits how many run at once, 4 by default. The guide on <a href="/guides/run-multiple-claude-code-agents.html">running several Claude Code sessions at once</a> has the steps.</p>
       <h3 id="claude-codex">Can Claude Code and Codex work together?</h3>
       <p>Yes. Swarm sets a default agent for each role, so you can put Claude Code on the coder role and Codex on the reviewer role. See <a href="/guides/claude-code-and-codex-together.html">using Claude Code and Codex together</a>.</p>
       <h3 id="approval">Do I approve the plan before any code is written?</h3>

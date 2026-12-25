@@ -70,7 +70,7 @@
         </nav>
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">Install Swarm on macOS and Linux</h1>
-        <p class="lead">Install Swarm on macOS 14 or later, or on Linux, with one command. The script installs anything missing, builds Swarm and runs its setup.</p>
+        <p class="lead">Install Swarm on macOS 14 or later, or on Linux, with one command. You need Homebrew first, and on macOS the Xcode command line tools. The script installs the other tools and builds Swarm.</p>
         <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
@@ -79,7 +79,7 @@
   <div class="wrap">
     <article class="doc prose" aria-labelledby="doc-h">
       <h2 id="one-line">Install in one line</h2>
-      <p>Paste this into a terminal. It works on macOS and Linux. On Linux, install <a href="https://docs.brew.sh/Homebrew-on-Linux" target="_blank" rel="noopener noreferrer">Homebrew</a> first.</p>
+      <p>Paste this into a terminal. It works on macOS and Linux. Install <a href="https://brew.sh" target="_blank" rel="noopener noreferrer">Homebrew</a> first (<a href="https://docs.brew.sh/Homebrew-on-Linux" target="_blank" rel="noopener noreferrer">Homebrew on Linux</a> there). On macOS, also install the Xcode command line tools with <code>xcode-select --install</code>. On Linux, you also need <code>git</code> and <code>make</code>.</p>
       <div class="code">
         <div class="code-bar">Terminal</div>
         <pre><code><span class="p">$ </span>curl -fsSL https://swarmrun.dev/install.sh | sh</code></pre>
@@ -109,7 +109,7 @@
         <li>At least one agent CLI, signed in: <code>claude</code>, <code>codex</code>, <code>agy</code>, <code>cursor-agent</code>, <code>muse</code> or <code>grok</code></li>
         <li>Git commit signing turned on (<code>commit.gpgsign=true</code>) in the repositories your agents work in</li>
       </ul>
-      <p>The script installs anything missing, builds Swarm and runs its setup. On Linux that means Go, tmux, pnpm, uv, Node and Ollama from Homebrew and the embedding model, then a build and <code>swarm install</code>. It does not install a terminal emulator, <code>notify-send</code> or the clipboard tools.</p>
+      <p>The script installs Go, tmux, pnpm, uv, Node and Ollama with Homebrew, and Ghostty on macOS. It pulls the embedding model, builds Swarm and runs <code>swarm install</code>. It does not install Homebrew, the Xcode command line tools, <code>git</code>, <code>make</code>, a terminal emulator, <code>notify-send</code> or the clipboard tools.</p>
 
       <h2 id="what-it-does">What swarm install does</h2>
       <ul>
