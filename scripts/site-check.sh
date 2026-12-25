@@ -124,8 +124,8 @@ if grep -qE 'hero-icon|hero-name' "$PAGE"; then
   fail "hero logo lockup present in dist/index.html (hero starts with the h1)"
 fi
 
-# The Screens strings the site-seo checks do not cover (those pin the definition
-# sentence against site/definition.txt, the facts block and the FAQ).
+# The Screens strings. scripts/site-seo.test.mjs checks the definition sentence
+# against site/definition.txt and the FAQ's structure.
 while IFS= read -r line; do
   [ -z "$line" ] && continue
   grep -qF "$line" "$PAGE" || fail "missing Screens string: $line"
