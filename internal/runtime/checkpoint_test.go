@@ -1423,6 +1423,56 @@ func TestFindingSeverityValidated(t *testing.T) {
 	}
 }
 
+// BUG-233: a finding tagged with a unit the item doesn't have made the next
+// round's coder owe evidence for that unit, so the reviewer is refused instead.
+func TestFindingUnitValidated(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		units []string
+		unit  int
+		want  string // "" = accepted
+	}{
+		{name: "beyond the last unit", units: []string{"one", "two"}, unit: 4,
+			want: `finding unit 4 doesn't exist: TASK-1 has units 1 to 2. Leave "unit" out for a package-wide finding.`},
+		{name: "negative", units: []string{"one", "two"}, unit: -1,
+			want: `finding unit -1 doesn't exist: TASK-1 has units 1 to 2. Leave "unit" out for a package-wide finding.`},
+		{name: "the last unit", units: []string{"one", "two"}, unit: 2},
+		{name: "package-wide", units: []string{"one", "two"}},
+		{name: "ignored on a task without units", unit: 4},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			ctx := t.Context()
+			orch, _, _ := worker(t, s)
+			if len(c.units) > 0 {
+				setItemUnits(t, s, "TASK-1", c.units...)
+			}
+			rev, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake,
+				Model: "fake-1", ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ses, err := s.LatestSession(ctx, rev.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "reviewed", Verdict: "changes_requested",
+				Findings: []workflow.Finding{{Severity: "major", File: "a.go", Summary: "leaks", Unit: c.unit}}})
+			if c.want == "" {
+				if err != nil {
+					t.Fatalf("refused: %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != c.want {
+				t.Fatalf("err = %v, want %q", err, c.want)
+			}
+		})
+	}
+}
+
 func TestPassVerdictRefusesMajorFindings(t *testing.T) {
 	t.Parallel()
 	s, _, _ := newStore(t)
@@ -2069,6 +2119,39 @@ func TestTDDGateReviewStepPassedOnlyNeedsEveryUnit(t *testing.T) {
 	want := `TDD evidence missing for unit(s) 2: record red then green with "unit": <n>.` + hintCopy
 	if err.Error() != want {
 		t.Fatalf("err = %q, want %q", err, want)
+	}
+}
+
+// BUG-294: a round that needs every unit counts what the same agent already
+// recorded in its earlier rounds of the step, and still names what is missing.
+func TestTDDGateLaterFirstRunKeepsTheAgentsEarlierEvidence(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	ctx := t.Context()
+	orch, coder, coderSes := worker(t, s)
+	setItemWorkflow(t, s, "TASK-1", tddBuildSpec())
+	setItemUnits(t, s, "TASK-1", "one", "two", "three")
+	it, err := s.Items.Get(ctx, "TASK-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	workflowID, _ := seedWorkflowRun(t, s, it.ID, orch.RootItemID, orch.ID, coder.ID, "build", "coder", 1)
+	if _, err := s.WriteCheckpoint(ctx, coderSes.ID, CheckpointInput{Kind: Progress, Summary: "unit 1",
+		Verification: unitPair(1)}); err != nil {
+		t.Fatal(err)
+	}
+	seedReviewFindingsAs(t, s, workflowID, "review", 1, "reviewer", "pass", nil)
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO workflow_runs
+		(id, workflow_id, step_id, round, role, agent_id, state, created_at)
+		VALUES (?, ?, 'build', 2, 'coder', ?, 'active', ?)`,
+		ids.New("wfr"), workflowID, coder.ID, db.Millis(s.Now())); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRefusal(t, complete(s, coderSes, unitPair(2)...),
+		`TDD evidence missing for unit(s) 3: record red then green with "unit": <n>.`+hintCopy)
+	if err := complete(s, coderSes, slices.Concat(unitPair(2), unitPair(3))...); err != nil {
+		t.Fatalf("units 1 to 3 are all proven by this agent: %v", err)
 	}
 }
 

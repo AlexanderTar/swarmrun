@@ -1664,6 +1664,11 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 	} else if n > 0 {
 		reminder = " " + OpenRequestsReminder(n)
 	}
+	if !resume { // a resumed conversation already holds it
+		if err := s.redeliverContext(ctx, a); err != nil {
+			s.logf("start session %s: redeliver context: %v", a.Name, err)
+		}
+	}
 
 	var itemKey, itemTitle, itemTypeStr string
 	_ = s.DB.QueryRowContext(ctx, `SELECT key, title, type FROM items WHERE id = ?`, a.ItemID).Scan(&itemKey, &itemTitle, &itemTypeStr)

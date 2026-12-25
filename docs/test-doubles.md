@@ -12,7 +12,7 @@ Two areas use the pattern today:
 | Area | Interface | Adapter | Fake | Rules |
 | --- | --- | --- | --- | --- |
 | Low-token mode | `lowTokenRepo` in `internal/runtime/lowtoken.go` (8 methods) | `storeLowTokenRepo` in `lowtoken_store.go` | `fakeLowTokenRepo` in `lowtoken_fake_test.go` | `lowTokenFor`, `setLowToken`, `setLowTokenAll` |
-| TDD gate | `tddRepo` in `internal/runtime/checkpoint.go` (5 methods) | `storeTDDRepo` in `tdd_store.go` | `fakeTDDRepo` in `tdd_gate_fake_test.go` | `tddGateRules` |
+| TDD gate | `tddRepo` in `internal/runtime/checkpoint.go` (6 methods) | `storeTDDRepo` in `tdd_store.go` | `fakeTDDRepo` in `tdd_gate_fake_test.go` | `tddGateRules` |
 
 ## When to use the fake and when to keep the database
 

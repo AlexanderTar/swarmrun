@@ -1158,8 +1158,8 @@ func (s *Store) roundFindingLines(ctx context.Context, workflowID string, spec *
 	var findings []workflow.Finding
 	for _, fixStep := range findFixStepsFor(spec, buildStepID) {
 		if err := s.tx(ctx, func(tx *sql.Tx) error {
-			fnd, _, ferr := s.fixRoundFindings(ctx, tx, workflowID, fixStep.ID, round)
-			findings = append(findings, fnd...)
+			review, ferr := s.fixRoundFindings(ctx, tx, workflowRun{WorkflowID: workflowID, Round: round}, fixStep.ID)
+			findings = append(findings, review.Findings...)
 			return ferr
 		}); err != nil {
 			return nil, err
@@ -1367,7 +1367,7 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 	// BUG-23: the brief cap collapsed Context (resume notes, previous
 	// round's findings) to a pointer; deliver the full lines instead.
 	if strings.Contains(a.Brief, contextTruncated) {
-		if err := s.deliverNote(ctx, a.ID, "Context:\n- "+strings.Join(brief.Context, "\n- ")); err != nil {
+		if err := s.deliverNote(ctx, a.ID, contextNote(brief.Context)); err != nil {
 			return true, err
 		}
 	}
@@ -1405,8 +1405,25 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 			prevAgentID = ""
 		}
 	}
+	// The builder keeps its agent row, so its stored brief is rebuilt from the
+	// item as it is now (BUG-295). A failure never holds the round back: the
+	// builder keeps the old brief and is told to read the item.
+	note := renderFindings(action.Findings)
+	var brief, briefContext string
+	if prevAgentID != "" {
+		brief, briefContext, err = s.nextRoundBrief(ctx, wf, it, action, step.Run, prev)
+		if err != nil {
+			s.logf("applyRetryFix: rebuild brief of %s for round %d: %v", prev.Name, action.Round, err)
+			note += fmt.Sprintf("\n\nThis is round %d. Your brief is still an earlier round's: read the current units and verify list with swarm_read %s.",
+				action.Round, it.Key)
+		}
+	}
+	if briefContext != "" && len(action.Findings) > 0 {
+		note = "" // the context carries the findings already
+	}
 	// The round and its already-bound run are one durable transition. A
-	// crash cannot expose a new round with a missing or unowned builder.
+	// crash cannot expose a new round with a missing or unowned builder, nor
+	// one whose builder still holds the previous round's brief.
 	inserted := false
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `UPDATE workflows SET round = ?, updated_at = ? WHERE id = ? AND round = ?`,
@@ -1427,6 +1444,11 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 			ids.New("wfr"), wf.ID, action.StepID, action.Round, step.Run, prevAgentID, state, db.Millis(s.now()))
 		if err != nil {
 			return err
+		}
+		if brief != "" {
+			if err := s.replaceBrief(ctx, tx, prev, brief, briefContext); err != nil {
+				return err
+			}
 		}
 		inserted = true
 		return s.tryTransition(ctx, tx, it.Key, items.InProgress)
@@ -1449,7 +1471,7 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 			s.logf("applyRetryFix: closeSessionForRetry %s: %v", prev.Name, err)
 			return err
 		}
-		if _, err := s.Retry(ctx, prev.Name, renderFindings(action.Findings), "", ""); err != nil {
+		if _, err := s.Retry(ctx, prev.Name, note, "", ""); err != nil {
 			// The session is already closed (retryable); this is a
 			// genuine Retry failure (a fallback preflight, or the
 			// retried attempt's own startSession failing to start),
@@ -1479,6 +1501,56 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 		}
 	}
 	return nil
+}
+
+// nextRoundBrief renders builder a's brief for action's round the way a fresh
+// spawn would, under a's own name and parent. contextText is the full Context as an
+// update when the cap cut it out of the brief, else "". Text the user added at a
+// restart or handoff is in the item's description too (appendTaskDescription),
+// so it survives.
+func (s *Store) nextRoundBrief(ctx context.Context, wf wfRow, it items.Item, action workflow.Action, role string, a Agent) (brief, contextText string, err error) {
+	in, _, err := s.stepBrief(ctx, wf, it, wfRunRow{StepID: action.StepID, Role: role, Round: action.Round})
+	if err != nil {
+		return "", "", err
+	}
+	parent := ""
+	if a.ParentAgentID != "" {
+		p, err := s.agentByID(ctx, a.ParentAgentID)
+		if err != nil {
+			return "", "", err
+		}
+		parent = p.Name
+	}
+	if err := setBriefIdentity(&in, it, role, it.RootKey, parent); err != nil {
+		return "", "", err
+	}
+	in.Name = a.Name
+	if brief, err = RenderBrief(in); err != nil {
+		return "", "", err
+	}
+	if strings.Contains(brief, contextTruncated) {
+		contextText = contextNote(in.Context)
+	}
+	return brief, contextText, nil
+}
+
+// replaceBrief stores a's new brief and, when given, enqueues the context it
+// points to. Copies of the old brief and context a never acknowledged are
+// retired, or its next session would be sent both versions.
+func (s *Store) replaceBrief(ctx context.Context, tx *sql.Tx, a Agent, brief, contextText string) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE agents SET brief = ? WHERE id = ?`, brief, a.ID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ?
+		WHERE to_agent_id = ? AND state <> 'acked' AND (kind = 'assignment'
+			OR kind = 'assignment_update' AND json_extract(payload_json, '$.note') LIKE ? || '%')`,
+		db.Millis(s.now()), a.ID, contextNotePrefix); err != nil {
+		return err
+	}
+	if contextText == "" {
+		return nil
+	}
+	return s.enqueueNote(ctx, tx, a, contextText)
 }
 
 // closeSessionForRetry ends a's current session synchronously if it's still
@@ -2252,6 +2324,11 @@ func (s *Store) deliverNote(ctx context.Context, agentID, note string) error {
 	if err != nil {
 		return err
 	}
+	return s.tx(ctx, func(tx *sql.Tx) error { return s.enqueueNote(ctx, tx, a, note) })
+}
+
+// enqueueNote is deliverNote inside the caller's transaction.
+func (s *Store) enqueueNote(ctx context.Context, tx *sql.Tx, a Agent, note string) error {
 	payload, err := json.Marshal(map[string]string{"note": note})
 	if err != nil {
 		return err
@@ -2260,9 +2337,34 @@ func (s *Store) deliverNote(ctx context.Context, agentID, note string) error {
 	// round 2, finding 9): this used to hand-roll the exact same INSERT
 	// Retry's own note delivery did (agents.go), a second copy of the same
 	// message shape.
+	_, err = s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
+		ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: payload})
+	return err
+}
+
+// redeliverContext sends a the full context its brief points to once more,
+// when the last copy is used up (acknowledged, or delivered as often as a
+// message is): a new session never saw it (BUG-270). A copy still on its way
+// is left alone, and the first session has none yet (spawnRunAgent sends it).
+func (s *Store) redeliverContext(ctx context.Context, a Agent) error {
+	if !strings.Contains(a.Brief, contextTruncated) {
+		return nil
+	}
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		_, err := s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
-			ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: payload})
+		var payload string
+		var used bool
+		err := tx.QueryRowContext(ctx, `SELECT payload_json, state = 'acked' OR (state = 'delivered' AND delivery_count >= ?)
+			FROM messages WHERE to_agent_id = ? AND kind = 'assignment_update'
+			AND json_extract(payload_json, '$.note') LIKE ? || '%' ORDER BY seq DESC LIMIT 1`,
+			maxFullDeliveries, a.ID, contextNotePrefix).Scan(&payload, &used)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !used {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		_, err = s.enqueue(ctx, tx, Message{Kind: "assignment_update", Origin: "daemon",
+			ToAgentID: a.ID, RootItemID: a.RootItemID, ItemID: a.ItemID, Payload: json.RawMessage(payload)})
 		return err
 	})
 }
