@@ -359,7 +359,7 @@ const PAGES = [
     answer: [],
     facts: [
       "127.0.0.1:7777", "swarm open", "Hierarchy", "Kanban", "swimlanes", "Dependencies", "Needs you",
-      "Start orchestrator", "New spike", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
+      "Start orchestrator", "swarm attach", "swarm lan enable", "swarm lan status", "daemon.token",
     ],
   },
   {

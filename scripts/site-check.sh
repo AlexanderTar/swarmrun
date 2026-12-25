@@ -131,12 +131,10 @@ while IFS= read -r line; do
   grep -qF "$line" "$PAGE" || fail "missing Screens string: $line"
 done <<'STRINGS'
 Swarm (swarmrun): run your coding agents as a team
-Swarm plans the work with you, hands it to Claude Code, Codex and other agents, and has every change reviewed before it reaches you.
 How it works
 Agents
 Install
 Run your coding agents as a team.
-Tell Swarm what you want built. It drafts a plan for you to approve, then gives each piece to an agent and has another agent review it.
 Install Swarm
 View on GitHub
 Free and open source.
@@ -159,9 +157,7 @@ From a request to a merged change
 Describe it
 Write a sentence or a page about what you want built or fixed.
 Agree on a plan
-Agents read the code and write a spec. You approve it one section at a time, and nothing gets built before that.
 Agents build it
-The plan becomes small packages. Agents build them in parallel, writing tests first, and a second agent reviews each one.
 Step in when you like
 Open any agent's session, answer its questions, or pause everything.
 Accept the result
