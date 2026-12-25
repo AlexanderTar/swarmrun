@@ -71,7 +71,7 @@
         <p class="eyebrow">Reference</p>
         <h1 id="doc-h">Install Swarm on macOS and Linux</h1>
         <p class="lead">Install Swarm on macOS 14 or later, or on Linux, with one command. The script installs anything missing, builds Swarm and runs its setup.</p>
-        <p class="updated">Updated <time datetime="2026-12-01">1 December 2026</time></p>
+        <p class="updated">Updated <time datetime="2026-12-25">25 December 2026</time></p>
       </div>
     </div>
   </div>
@@ -147,7 +147,7 @@
       <p>Swarm runs on Linux with a systemd user session. It is tested on Pop!_OS 24.04 and, in CI, on Ubuntu. The daemon, the board, the CLI and every agent work as on macOS; the menu bar app does not exist there, and the board, the CLI and desktop notifications cover the same ground. Without linger, systemd stops user services when you log out, and <code>swarm install</code> tells you when that is the case. <code>loginctl enable-linger</code> keeps the daemon and your agents running.</p>
 
       <h2 id="first-run">After installing</h2>
-      <p>Open the board at <code>http://127.0.0.1:7777</code>, or Open board in the menu bar, and start your first piece of work. <strong>Nothing gets built before you approve the plan.</strong> The first time the menu bar app opens a terminal, macOS asks for permission to control Ghostty. Allow it. The app also asks to send notifications.</p>
+      <p>Open the board at <code>http://127.0.0.1:7777</code>, or Open board in the menu bar, and start your first piece of work. <strong>For a feature or a bug fix, nothing gets built before you approve the plan.</strong> The first time the menu bar app opens a terminal, macOS asks for permission to control Ghostty. Allow it. The app also asks to send notifications.</p>
 
       <h3 id="fixes">If something is missing</h3>
       <ul>
