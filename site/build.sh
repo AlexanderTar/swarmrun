@@ -22,7 +22,7 @@ cp "$ROOT/site/assets/"* "$DIST/assets/"
 cp "$ROOT/site/install.sh" "$DIST/install.sh"
 cp "$ROOT/site/guides/"*.html "$DIST/guides/"
 cp "$ROOT/site/assets/social-preview.png" "$DIST/social-preview.png"
-cp "$ROOT/site/robots.txt" "$ROOT/site/sitemap.xml" "$ROOT/site/llms.txt" "$DIST/"
+cp "$ROOT/site/robots.txt" "$ROOT/site/sitemap.xml" "$ROOT/site/llms.txt" "$ROOT/site/favicon.ico" "$DIST/"
 # changelog.html is generated from the committed site/releases.json (offline);
 # refresh that file with `node scripts/gen-changelog.mjs --fetch`.
 node "$ROOT/scripts/gen-changelog.mjs" --out "$DIST/changelog.html"

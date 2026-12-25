@@ -38,6 +38,13 @@ test("title names swarmrun", () => {
   assert.equal(t?.[1], "Swarm (swarmrun): run your coding agents as a team");
 });
 
+// Crawlers ask for /favicon.ico whatever the pages link to.
+test("favicon.ico is served from the site root", () => {
+  assert.ok(existsSync(`${DIST}/favicon.ico`), "dist/favicon.ico is built");
+  const icon = readFileSync(`${DIST}/favicon.ico`);
+  assert.deepEqual([...icon.subarray(0, 4)], [0, 0, 1, 0], "starts with the ICO header");
+});
+
 test("canonical link is the apex with a trailing slash", () => {
   const m = head("index.html").match(/<link\b[^>]*rel="canonical"[^>]*>/);
   assert.ok(m, "canonical link present");
