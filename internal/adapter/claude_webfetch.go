@@ -97,7 +97,10 @@ func (s agentScan) claude(userHome string, cwds []string) error {
 	if err := s.walk(filepath.Join(plugins, "synced")); err != nil {
 		return err
 	}
-	return s.installedPlugins(filepath.Join(plugins, "installed_plugins.json"))
+	if err := s.installedPlugins(filepath.Join(plugins, "installed_plugins.json")); err != nil {
+		return err
+	}
+	return s.localMarketplaces(filepath.Join(plugins, "known_marketplaces.json"))
 }
 
 // skillPlugins walks each entry of a skills folder that carries a plugin
@@ -120,28 +123,80 @@ func (s agentScan) skillPlugins(dir string) error {
 }
 
 func (s agentScan) installedPlugins(list string) error {
+	var doc struct {
+		Plugins map[string][]claudePluginInstall `json:"plugins"`
+	}
+	if err := readPluginList(list, &doc); err != nil {
+		return err
+	}
+	for name, installs := range doc.Plugins {
+		for _, p := range installs {
+			if err := s.recorded("plugin "+name, p.InstallPath); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// localMarketplaces walks the marketplaces added from a local path: their
+// plugins load in place, so the folder counts even when the installed list
+// doesn't name it. The other kinds' plugins run from the copy made at install,
+// which installedPlugins walks. A kind added later counts as local.
+// shortcut: a marketplace only declared in a settings file is missed until
+// Claude Code records it here; read extraKnownMarketplaces if that matters.
+func (s agentScan) localMarketplaces(list string) error {
+	var doc map[string]struct {
+		Source struct {
+			Source string `json:"source"`
+		} `json:"source"`
+		InstallLocation string `json:"installLocation"`
+	}
+	if err := readPluginList(list, &doc); err != nil {
+		return err
+	}
+	for name, m := range doc {
+		dir := m.InstallLocation
+		switch m.Source.Source {
+		case "github", "git", "url", "npm", "settings":
+			continue
+		case "file": // <marketplace>/.claude-plugin/marketplace.json
+			dir = filepath.Dir(dir)
+			if filepath.Base(dir) == ".claude-plugin" {
+				dir = filepath.Dir(dir)
+			}
+		}
+		if err := s.recorded("marketplace "+name, dir); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// recorded walks a folder one of Claude Code's lists says it loads from. One
+// that isn't there tells nothing about what loads instead, so it refuses.
+func (s agentScan) recorded(what, dir string) error {
+	if !filepath.IsAbs(dir) {
+		return cantRuleOut(what, errors.New("its folder is not known"))
+	}
+	if _, err := os.Stat(dir); err != nil {
+		return cantRuleOut(what, err)
+	}
+	return s.walk(dir)
+}
+
+// readPluginList decodes one of Claude Code's plugin lists into doc. A missing
+// list is an empty one.
+func readPluginList(list string, doc any) error {
 	b, err := os.ReadFile(list)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	if err == nil {
+		err = json.Unmarshal(b, doc)
+	}
 	if err != nil {
 		return cantRuleOut(list, err)
-	}
-	var doc struct {
-		Plugins map[string][]claudePluginInstall `json:"plugins"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
-		return cantRuleOut(list, err)
-	}
-	for _, installs := range doc.Plugins {
-		for _, p := range installs {
-			if p.InstallPath == "" {
-				continue
-			}
-			if err := s.walk(p.InstallPath); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }
@@ -151,7 +206,7 @@ type claudePluginInstall struct {
 }
 
 // walk checks every Markdown file under dir, through symlinks. A missing dir
-// is fine. The whole plugin is walked, not just agents/, because its manifest
+// is fine: most places agents can load from don't exist. The whole plugin is walked, not just agents/, because its manifest
 // or marketplace entry can name agent files anywhere in it.
 // shortcut: node_modules and .git are skipped for speed; read the manifest's
 // agents list if a plugin ever keeps an agent there.
