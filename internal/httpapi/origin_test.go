@@ -105,6 +105,7 @@ func TestRemoteOriginPolicy(t *testing.T) {
 		{"POST", "/mcp"}, {"GET", "/mcp"}, {"DELETE", "/mcp"},
 		{"POST", "/hook/claude/PreToolUse"},
 		{"GET", "/api/sessions/self/wake"},
+		{"GET", "/api/sessions/workspaces"},
 		{"POST", "/api/agents/a/terminal"},
 		{"POST", "/api/agents/a/terminal-opened"},
 		{"GET", "/api/agents/a/replacement"},

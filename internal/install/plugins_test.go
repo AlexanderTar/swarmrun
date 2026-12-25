@@ -165,7 +165,7 @@ func TestSyncRunsTheExactAgyInstallCommand(t *testing.T) {
 	c := fakeHome(t)
 	srv := marketplaceServer(t)
 	f := &execx.Fake{Responses: map[string]execx.Result{
-		"agy plugin list": {Err: errors.New("agy: not configured")},
+		"agy plugin list --json": {Err: errors.New("agy: not configured")},
 		"agy plugin install https://github.com/obra/superpowers.git": {Out: "ok"},
 	}}
 	p := install.Plugins{Cfg: c, Run: f.Runner(), HTTP: srv.Client(), MarketplaceURL: srv.URL, Log: &bytes.Buffer{}}

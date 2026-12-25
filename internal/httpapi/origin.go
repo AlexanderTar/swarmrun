@@ -106,6 +106,7 @@ var localOnlyPaths = map[string]bool{
 	"/mcp":                               true,
 	"/hook/{agent}/{event}":              true,
 	"/api/sessions/self/wake":            true,
+	"/api/sessions/workspaces":           true,
 	"/api/agents/{name}/terminal":        true,
 	"/api/agents/{name}/terminal-opened": true,
 	"/api/agents/{name}/replacement":     true,

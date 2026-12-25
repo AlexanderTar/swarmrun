@@ -67,6 +67,15 @@ func (c *closeTracker) Close() error {
 	return c.Listener.Close()
 }
 
+func waitClosed(t *testing.T, ln net.Listener, why string) {
+	t.Helper()
+	select {
+	case <-ln.(*closeTracker).closed:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("listener not closed %s", why)
+	}
+}
+
 type harness struct {
 	m     *Manager
 	reg   *fakeRegistrar
@@ -154,7 +163,6 @@ func TestRebindsWhenTheIPChanges(t *testing.T) {
 	if err := h.m.Apply(bg, true); err != nil {
 		t.Fatal(err)
 	}
-	old := h.real[0].Addr().String()
 	h.tick(t) // same IP: nothing moves
 	h.setIP("10.0.0.5", nil)
 	h.tick(t)
@@ -162,10 +170,7 @@ func TestRebindsWhenTheIPChanges(t *testing.T) {
 	if got := h.bound(); len(got) != 2 || got[1] != "tcp4 10.0.0.5:7777" {
 		t.Fatalf("bound %v", got)
 	}
-	if c, err := net.Dial("tcp", old); err == nil {
-		c.Close()
-		t.Fatal("the old listener is still accepting")
-	}
+	waitClosed(t, h.real[0], "after the IP changed")
 	starts, stops := h.reg.calls()
 	if len(starts) != 2 || starts[1] != "10.0.0.5:7777" || stops < 1 {
 		t.Fatalf("registrar starts %v stops %d", starts, stops)
@@ -195,10 +200,7 @@ func TestOfflineWaitsAndRecovers(t *testing.T) {
 	h.setIP("", errors.New("no default route"))
 	h.tick(t)
 	eventually(t, "waiting", func() bool { return h.state().State == "waiting" })
-	if c, err := net.Dial("tcp", h.real[0].Addr().String()); err == nil {
-		c.Close()
-		t.Fatal("still accepting after the network went away")
-	}
+	waitClosed(t, h.real[0], "after the network went away")
 	if _, stops := h.reg.calls(); stops < 1 {
 		t.Fatal("the registrar kept advertising an address that's gone")
 	}
@@ -299,11 +301,7 @@ func TestApplyPersistsOutsideSettingsAndStartResumes(t *testing.T) {
 	if st := h2.state(); st.State != "disabled" || st.Enabled || st.IP != "" {
 		t.Fatalf("disabled: %+v", st)
 	}
-	select {
-	case <-h2.real[0].(*closeTracker).closed:
-	case <-time.After(5 * time.Second):
-		t.Fatal("listener not closed on disable")
-	}
+	waitClosed(t, h2.real[0], "on disable")
 	if _, stops := h2.reg.calls(); stops < 1 {
 		t.Fatal("registrar not stopped on disable")
 	}

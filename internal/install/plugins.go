@@ -253,17 +253,9 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 			have[pl.Name] = true
 		}
 	case KindAgy:
-		out, err := p.run(ctx, "agy", "plugin", "list")
-		if err != nil {
-			return have
-		}
-		var f struct {
-			Imports []struct{ Name string } `json:"imports"`
-		}
-		if json.Unmarshal(out, &f) == nil {
-			for _, im := range f.Imports {
-				have[im.Name] = true
-			}
+		list, _ := p.agyInstalled(ctx)
+		for _, pl := range list {
+			have[pl.Name] = true
 		}
 	case KindCursor:
 		ents, err := os.ReadDir(p.Cfg.Cursor("plugins", "local"))
@@ -288,6 +280,14 @@ func (p Plugins) alreadyInstalled(ctx context.Context, k Kind) map[string]bool {
 		}
 	}
 	return have
+}
+
+func (p Plugins) agyInstalled(ctx context.Context) ([]InstalledPlugin, error) {
+	out, err := p.run(ctx, "agy", "plugin", "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return ParseAgyPluginList(out)
 }
 
 // addMarketplace runs the per-agent marketplace registration, skipping it when the
