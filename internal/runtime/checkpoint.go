@@ -2075,7 +2075,10 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 		if !ses.State.Live() {
 			return &items.Error{Code: items.CodeConflict, Message: "This session is not live."}
 		}
-		if in.Kind == Handoff {
+		// Root Done leaves an orchestrator running for post-merge work, so one
+		// that is being paused may still save its place (BUG-272): progress and
+		// completed are refused while pausing, and handoff is the only way out.
+		if in.Kind == Handoff && !(a.Role == RoleOrchestrator && ses.State.Pausing()) {
 			done, err := s.rootIsDone(ctx, tx, a.RootItemID)
 			if err != nil {
 				return err

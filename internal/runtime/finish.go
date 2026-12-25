@@ -14,7 +14,8 @@ import (
 // the root key (docs/specs/2026-09-26-root-finish-and-cancel-cascade.md).
 const rootDoneSummary = "%s is done; Swarm finished this agent."
 
-// errRootAcceptedHandoff is WriteCheckpoint's handoff refusal on a done root.
+// errRootAcceptedHandoff is WriteCheckpoint's handoff refusal on a done root,
+// except for an orchestrator that is pausing.
 const errRootAcceptedHandoff = "Root accepted; write completed."
 
 // rootIsDone reports whether the top-level item rootID is Done. q is s.DB or a tx.
