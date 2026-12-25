@@ -3,6 +3,7 @@ package adapter
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -480,75 +481,113 @@ var (
 // museUsageLimit is Muse's hard stop, drawn above an ordinary idle ❯ prompt:
 // "◆ Usage limit reached · /upgrade (...) for increased limits, or wait for
 // usage to reset at Oct 26 at 12:00 AM" (live 2026-10-21, weekly cap). The
-// reset is local time with no year.
+// reset is local time with no year; the 5-hour cap names only a time of day,
+// "reset at 1:19 PM" (live 2026-12-14, BUG-241).
 var (
 	museUsageLimit = regexp.MustCompile(`(?m)^\s*◆?\s*Usage limit reached\b.*$`)
-	museLimitReset = regexp.MustCompile(`reset at ([A-Z][a-z]{2} \d{1,2}) at (\d{1,2}:\d\d [AP]M)`)
+	museLimitReset = regexp.MustCompile(`reset at (?:([A-Z][a-z]{2} \d{1,2}) at )?(\d{1,2}:\d\d [AP]M)`)
 )
 
-// UsageLimit implements UsageLimiter. A reset already behind now is next
-// year's (the line carries no year).
+// museLimitWindow is the longest a reset named only by its time of day is away.
+const museLimitWindow = 5 * time.Hour
+
+// UsageLimit implements UsageLimiter.
 func (m *Muse) UsageLimit(capture string, now time.Time) (string, time.Time, bool) {
 	line := strings.TrimSpace(museUsageLimit.FindString(StripANSI(capture)))
 	if line == "" {
 		return "", time.Time{}, false
 	}
-	var resetsAt time.Time
-	if r := museLimitReset.FindStringSubmatch(line); r != nil {
-		for _, year := range []int{now.Year(), now.Year() + 1} {
-			t, err := time.ParseInLocation("2006 Jan 2 3:04 PM", fmt.Sprintf("%d %s %s", year, r[1], r[2]), now.Location())
-			if err != nil {
-				break
-			}
-			if t.After(now) {
-				resetsAt = t
-				break
-			}
-		}
-	}
-	return line, resetsAt, true
+	return line, museResetTime(line, now), true
 }
 
-// museLimitLine is the limit line as Muse draws it: flush left behind its ◆
-// bullet. Indented or ⎿-prefixed copies are quoted output, not the hard stop.
-var museLimitLine = regexp.MustCompile(`^◆ Usage limit reached\b`)
+// museResetTime is the reset the limit line names, or zero. A date already
+// behind now is next year's. A bare time of day behind now is tomorrow's only
+// inside museLimitWindow; otherwise the limit has lifted since it was drawn.
+func museResetTime(line string, now time.Time) time.Time {
+	r := museLimitReset.FindStringSubmatch(line)
+	if r == nil {
+		return time.Time{}
+	}
+	if r[1] == "" {
+		t, err := time.ParseInLocation("2006 Jan 2 3:04 PM", now.Format("2006 Jan 2 ")+r[2], now.Location())
+		if err != nil {
+			return time.Time{}
+		}
+		if next := t.AddDate(0, 0, 1); t.Before(now) && next.Sub(now) <= museLimitWindow {
+			return next
+		}
+		return t
+	}
+	for _, year := range []int{now.Year(), now.Year() + 1} {
+		t, err := time.ParseInLocation("2006 Jan 2 3:04 PM", fmt.Sprintf("%d %s %s", year, r[1], r[2]), now.Location())
+		if err != nil {
+			break
+		}
+		if t.After(now) {
+			return t
+		}
+	}
+	return time.Time{}
+}
+
+var (
+	// museLimitLine is the limit line as Muse draws it: flush left behind its ◆
+	// bullet. Indented or ⎿-prefixed copies are quoted output, not the hard stop.
+	museLimitLine = regexp.MustCompile(`^◆ Usage limit reached\b`)
+	// museLimitNotices is everything Muse itself prints under that line, joined
+	// onto one line (live 2026-12-14, testdata/muse/pane-usage-limit-exhausted.txt).
+	museLimitNotices = regexp.MustCompile(`^(?: ?(?:This turn stopped because your usage limit was reached\.` +
+		`|Check /usage for details\.|Send a message to continue when usage is available\.` +
+		`|⚠ Usage exhausted .*? /usage|This task may stop before it finishes\.))*$`)
+)
 
 // UsageLimitCurrent implements UsageLimitCurrenter: the limit message is the
-// current state when the composer is idle and it is the last output paragraph
-// above it (blank lines and the composer's rule aside). A narrow pane hard-wraps
-// the ~175-char line onto continuation lines, so the paragraph is read whole.
-// The same words quoted mid-scrollback, with anything printed after them, are not.
+// current state when the composer is idle and the message is the last output
+// above it. Below its reset time only Muse's own notices may follow
+// (museLimitNotices). A narrow pane hard-wraps any of these lines, so the
+// message is read whole, from the last ◆ bullet down. The same words quoted
+// mid-scrollback, with anything else printed after them, are not the state.
 func (m *Muse) UsageLimitCurrent(capture string, now time.Time) (string, time.Time, bool) {
 	if !m.Idle(capture) {
 		return "", time.Time{}, false
 	}
 	lines := strings.Split(StripANSI(capture), "\n")
-	prompt := -1
-	for i := len(lines) - 1; i >= 0; i-- {
-		if museIdle.MatchString(lines[i]) {
-			prompt = i
-			break
-		}
+	prompt := len(lines) - 1
+	for prompt >= 0 && !museIdle.MatchString(lines[prompt]) {
+		prompt--
 	}
-	end := prompt - 1
-	for end >= 0 && (strings.TrimSpace(lines[end]) == "" || strings.HasPrefix(strings.TrimSpace(lines[end]), "──")) {
-		end--
-	}
-	if end < 0 {
-		return "", time.Time{}, false
-	}
-	start := end
-	for start > 0 && strings.TrimSpace(lines[start-1]) != "" && !strings.HasPrefix(strings.TrimSpace(lines[start-1]), "──") {
+	start := prompt - 1
+	for start >= 0 && !strings.HasPrefix(lines[start], "◆ ") {
 		start--
 	}
-	if !museLimitLine.MatchString(strings.TrimRight(lines[start], " \t\r")) {
+	if start < 0 || !museLimitLine.MatchString(strings.TrimRight(lines[start], " \t\r")) {
 		return "", time.Time{}, false
 	}
-	para := make([]string, 0, end-start+1)
-	for _, l := range lines[start : end+1] {
-		para = append(para, strings.TrimSpace(l))
+	// With no reset time to end it, the limit line ends at the first blank line.
+	var text strings.Builder
+	paraEnd := 0
+	for _, l := range lines[start:prompt] {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "" && paraEnd == 0:
+			paraEnd = text.Len()
+		case l == "", strings.HasPrefix(l, "──"):
+		default:
+			if text.Len() > 0 {
+				text.WriteByte(' ')
+			}
+			text.WriteString(l)
+		}
 	}
-	return m.UsageLimit(strings.Join(para, " "), now)
+	msg := text.String()
+	limitEnd := cmp.Or(paraEnd, len(msg))
+	if r := museLimitReset.FindStringIndex(msg); r != nil {
+		limitEnd = r[1]
+	}
+	if !museLimitNotices.MatchString(msg[limitEnd:]) {
+		return "", time.Time{}, false
+	}
+	return m.UsageLimit(msg[:limitEnd], now)
 }
 
 func (m *Muse) ProcessNames() []*regexp.Regexp { return museProcess }

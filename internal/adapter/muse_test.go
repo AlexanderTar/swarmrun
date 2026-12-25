@@ -1379,3 +1379,59 @@ func TestMuseUsageLimitCurrent(t *testing.T) {
 		t.Error("fixture should carry the quoted limit text")
 	}
 }
+
+// BUG-241: Muse's newer limit screen, captured live 2026-12-14 (blank lines
+// removed by the capture). Notices follow the limit line, and the reset is a
+// time of day with no date.
+func TestMuseUsageLimitCurrentWithNoticesBelowTheLimitLine(t *testing.T) {
+	a := newMuse(testDeps(t))
+	zone := time.FixedZone("test", 3600)
+	seen := time.Date(2026, 12, 14, 9, 45, 0, 0, zone)
+	resets := time.Date(2026, 12, 14, 13, 19, 0, 0, zone)
+	real := pane(t, "muse", "pane-usage-limit-exhausted.txt")
+	edit := func(oldnew ...string) string { return strings.NewReplacer(oldnew...).Replace(real) }
+	const stopped, warning, last = "  This turn stopped because", "⚠ Usage exhausted", "This task may stop before it finishes."
+	for _, tc := range []struct {
+		name, capture string
+		want          bool
+	}{
+		{"as captured", real, true},
+		{"blank lines between the paragraphs", edit(stopped, "\n"+stopped, warning, "\n"+warning, last, last+"\n"), true},
+		{"narrow pane", edit("for increased limits", "for\n  increased limits", "reset at 1:19", "reset at\n  1:19",
+			"your usage limit was", "your usage\n  limit was", "resets 1:19 PM", "resets\n1:19 PM"), true},
+		{"work after the notices", edit(last, last+"\n◆ Usage is back, reading the diff."), false},
+		{"text after the limit line", edit(stopped, "  is what the pane printed.\n"+stopped), false},
+		{"text after the notices", edit(last, last+"\n  Those are the lines the pane printed."), false},
+		{"quoted inside a reply", edit("◆ Usage limit reached", "◆ The pane printed:\n  ◆ Usage limit reached"), false},
+		{"only the low-usage warning", edit("◆ Usage limit reached", "◆ The limit is close"), false},
+	} {
+		_, resetsAt, ok := a.UsageLimitCurrent(tc.capture, seen)
+		if ok != tc.want {
+			t.Errorf("%s: current = %v, want %v", tc.name, ok, tc.want)
+		}
+		if ok && !resetsAt.Equal(resets) {
+			t.Errorf("%s: resetsAt = %v, want %v", tc.name, resetsAt, resets)
+		}
+	}
+}
+
+// A time of day is the next one ahead, across midnight too. One that passed
+// today is a reset already behind now, not tomorrow's: the window is 5 hours.
+func TestMuseUsageLimitTimeOfDayReset(t *testing.T) {
+	a := newMuse(testDeps(t))
+	zone := time.FixedZone("test", 3600)
+	day := func(d, h, m int) time.Time { return time.Date(2026, 12, d, h, m, 0, 0, zone) }
+	for _, tc := range []struct {
+		at        string
+		now, want time.Time
+	}{
+		{"1:19 PM", day(14, 9, 45), day(14, 13, 19)},
+		{"1:05 AM", day(31, 22, 30), time.Date(2027, 1, 1, 1, 5, 0, 0, zone)},
+		{"1:19 PM", day(14, 13, 25), day(14, 13, 19)},
+	} {
+		_, got, ok := a.UsageLimit("◆ Usage limit reached · /upgrade, or wait for usage to reset at "+tc.at, tc.now)
+		if !ok || !got.Equal(tc.want) {
+			t.Errorf("reset at %s seen %v = %v (%v), want %v", tc.at, tc.now, got, ok, tc.want)
+		}
+	}
+}

@@ -76,6 +76,12 @@ func (s *Store) endIfUsageLimited(ctx context.Context, a Agent, ses Session, ad 
 	if !ok {
 		return false, nil
 	}
+	// The current message names the reset, not an older one higher up the pane.
+	if cur, ok := ad.(adapter.UsageLimitCurrenter); ok {
+		if _, at, ok := cur.UsageLimitCurrent(capture, s.Now()); ok {
+			resetsAt = at
+		}
+	}
 	if resetsAt.IsZero() {
 		resetsAt = s.Now().Add(usageLimitUnnamedReset)
 	}
