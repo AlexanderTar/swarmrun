@@ -919,7 +919,7 @@ type reviewRound struct {
 // as B4's mergeFindings). A run row keeps only the reviewer's latest
 // verdict; the one that stood when run began is in its checkpoints.
 func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, run workflowRun, reviewStepID string) (reviewRound, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT COALESCE(r.verdict, ''), COALESCE(r.findings_json, '[]'), COALESCE((
+	rows, err := tx.QueryContext(ctx, `SELECT r.role, COALESCE(r.verdict, ''), COALESCE(r.findings_json, '[]'), COALESCE((
 			SELECT c.verdict FROM checkpoints c
 			WHERE c.item_id = (SELECT item_id FROM workflows WHERE id = r.workflow_id) AND c.agent_id = r.agent_id
 				AND c.verdict IS NOT NULL AND c.created_at BETWEEN r.created_at AND ?
@@ -940,8 +940,8 @@ func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, run workflowRu
 	var out reviewRound
 	for rows.Next() {
 		var verdict, atStart workflow.Verdict
-		var raw string
-		if err := rows.Scan(&verdict, &raw, &atStart); err != nil {
+		var role, raw string
+		if err := rows.Scan(&role, &verdict, &raw, &atStart); err != nil {
 			return reviewRound{}, err
 		}
 		switch {
@@ -953,6 +953,9 @@ func (s *Store) fixRoundFindings(ctx context.Context, tx *sql.Tx, run workflowRu
 		var fs []workflow.Finding
 		if err := json.Unmarshal([]byte(raw), &fs); err != nil {
 			return reviewRound{}, fmt.Errorf("workflow_runs %s findings_json: %w", reviewStepID, err)
+		}
+		for i := range fs {
+			fs[i].Reviewer = role
 		}
 		out.Findings = append(out.Findings, fs...)
 	}

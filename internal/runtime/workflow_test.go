@@ -2715,7 +2715,7 @@ func TestResumeRetryDeliversFindingsAndNoteWhenBriefContextTruncated(t *testing.
 func TestNewSessionGetsTheContextItsBriefPointsTo(t *testing.T) {
 	t.Parallel()
 	const tail = "END-OF-CONTEXT"
-	contexts := func(t *testing.T, s *Store, ses Session) (n int, ids []string) {
+	contexts := func(t *testing.T, s *Store, ses Session) (n, findings int, ids []string) {
 		t.Helper()
 		res, err := s.Sync(t.Context(), ses.ID, nil, 50)
 		if err != nil {
@@ -2724,15 +2724,17 @@ func TestNewSessionGetsTheContextItsBriefPointsTo(t *testing.T) {
 		for _, m := range res.Messages {
 			ids = append(ids, m.MsgID)
 			n += strings.Count(string(m.Payload), tail)
+			findings += strings.Count(string(m.Payload), "off by one")
 		}
-		return n, ids
+		return n, findings, ids
 	}
 	for _, c := range []struct {
 		name string
 		// next ends the builder's first session and starts its second.
-		next func(t *testing.T, s *Store, workflowID, head string)
+		next     func(t *testing.T, s *Store, workflowID, head string)
+		findings int // how often the new session is sent the review's finding
 	}{
-		{name: "fix round", next: func(t *testing.T, s *Store, workflowID, head string) {
+		{name: "fix round", findings: 1, next: func(t *testing.T, s *Store, workflowID, head string) {
 			if _, err := s.WriteCheckpoint(t.Context(), agentSessionForStep(t, s, workflowID, "build").ID, CheckpointInput{Kind: CompletedCkp,
 				Summary: "done", Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head, Dirty: false}}}); err != nil {
 				t.Fatal(err)
@@ -2763,7 +2765,7 @@ func TestNewSessionGetsTheContextItsBriefPointsTo(t *testing.T) {
 				t.Fatal(err)
 			}
 			first := agentSessionForStep(t, s, st.ID, "build")
-			n, got := contexts(t, s, first)
+			n, _, got := contexts(t, s, first)
 			if n != 1 {
 				t.Fatalf("setup: first session got the context %d times, want 1", n)
 			}
@@ -2784,10 +2786,132 @@ func TestNewSessionGetsTheContextItsBriefPointsTo(t *testing.T) {
 			if !strings.Contains(builder.Brief, contextTruncated) {
 				t.Fatalf("setup: the brief doesn't point at an update:\n%s", builder.Brief)
 			}
-			if n, _ := contexts(t, s, second); n != 1 {
+			n, findings, _ := contexts(t, s, second)
+			if n != 1 {
 				t.Fatalf("new session got the full context %d times, want 1", n)
 			}
+			if findings != c.findings {
+				t.Fatalf("new session got the findings %d times, want %d", findings, c.findings)
+			}
 		})
+	}
+}
+
+// fixRoundAfter runs build then a review that asks for changes, calling
+// between once the build is done, and returns the builder's two sessions.
+func fixRoundAfter(t *testing.T, s *Store, between func(wtDir string)) (first, second Session, item string) {
+	t.Helper()
+	ctx := t.Context()
+	orch, taskKey := seedWorkflowTask(t, s, gatedBuildReviewSpec(t, 3))
+	setItemUnits(t, s, taskKey, "old unit")
+	setItemVerify(t, s, taskKey, "go test ./old")
+	wtID, _, dir, head := seedOwnedRepoWorktree(t, s, orch)
+	st, err := s.StartWorkflow(ctx, orch, StartWorkflowInput{ItemKey: taskKey,
+		Worktrees: []WorkflowWorktree{{WorktreeID: wtID, Mode: "rw"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first = agentSessionForStep(t, s, st.ID, "build")
+	if _, err := s.WriteCheckpoint(ctx, first.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done",
+		Git: []GitRef{{Repo: "proj", Branch: "main", SHA: head, Dirty: false}}}); err != nil {
+		t.Fatal(err)
+	}
+	between(dir)
+	if _, err := s.WriteCheckpoint(ctx, agentSessionForStep(t, s, st.ID, "review").ID, CheckpointInput{Kind: CompletedCkp,
+		Summary: "needs work", Verdict: "changes_requested",
+		Findings: []workflow.Finding{{Severity: "major", File: "a.go", Summary: "off by one"}}}); err != nil {
+		t.Fatal(err)
+	}
+	second = agentSessionForStep(t, s, st.ID, "build")
+	if second.ID == first.ID || second.AgentID != first.AgentID {
+		t.Fatalf("setup: round 2 runs session %s of %s, want a new session of %s", second.ID, second.AgentID, first.AgentID)
+	}
+	return first, second, taskKey
+}
+
+// syncText is every message body a session's sync returns.
+func syncText(t *testing.T, s *Store, ses Session) string {
+	t.Helper()
+	res, err := s.Sync(t.Context(), ses.ID, nil, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for _, m := range res.Messages {
+		b.Write(m.Payload)
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// BUG-295: a fix round's assignment is the item as it is now, not the brief
+// stored when the builder was spawned.
+func TestFixRoundBriefFollowsTheItem(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	ctx := t.Context()
+	var before string
+	_, second, taskKey := fixRoundAfter(t, s, func(string) {
+		if err := s.DB.QueryRowContext(ctx, `SELECT brief FROM agents WHERE role = 'coder'`).Scan(&before); err != nil {
+			t.Fatal(err)
+		}
+		it, err := s.Items.Get(ctx, "TASK-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		units := []items.Unit{{Title: "old unit", Steps: []string{"do it"}}, {Title: "added unit", Steps: []string{"do more"}}}
+		verify := []string{"go test ./new"}
+		if _, err := s.Items.Update(ctx, "TASK-1", items.Patch{Units: &units, Verify: &verify, Revision: it.Revision}, items.Daemon()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	rec, err := s.SyncRecovery(ctx, second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := rec.Assignment.Brief
+	for _, want := range []string{"2. added unit", "go test ./new", "round 2 of at most 3", "off by one"} {
+		if !strings.Contains(brief, want) {
+			t.Errorf("%s: round 2 brief lacks %q:\n%s", taskKey, want, brief)
+		}
+	}
+	if strings.Contains(brief, "go test ./old") {
+		t.Errorf("round 2 brief still lists the old verify command:\n%s", brief)
+	}
+	// Who it is for and where it works did not change.
+	head := func(b string) string { h, _, _ := strings.Cut(b, "\n\n"); return h }
+	if head(brief) != head(before) {
+		t.Errorf("round 2 brief header =\n%s\nwant\n%s", head(brief), head(before))
+	}
+	// The builder never acknowledged its first assignment: that copy must not
+	// come back next to the new one.
+	if msgs := syncText(t, s, second); strings.Contains(msgs, "go test ./old") || !strings.Contains(msgs, "off by one") {
+		t.Errorf("round 2 inbox carries the old brief or lacks the findings:\n%s", msgs)
+	}
+}
+
+// A brief that can't be rebuilt never holds the round back: the builder keeps
+// the stored one and is told to read the item.
+func TestFixRoundRunsWhenItsBriefCannotBeRebuilt(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	_, second, taskKey := fixRoundAfter(t, s, func(dir string) {
+		if err := os.Rename(dir, dir+"-gone"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	builder, err := s.agentByID(t.Context(), second.AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(builder.Brief, "old unit") {
+		t.Fatalf("stored brief lost:\n%s", builder.Brief)
+	}
+	msgs := syncText(t, s, second)
+	for _, want := range []string{"off by one", "round 2", "swarm_read " + taskKey} {
+		if !strings.Contains(msgs, want) {
+			t.Errorf("inbox lacks %q:\n%s", want, msgs)
+		}
 	}
 }
 
