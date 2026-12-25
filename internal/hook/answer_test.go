@@ -228,6 +228,7 @@ func TestOnlyAnAnswerToTheStoredOptionsIsEvidence(t *testing.T) {
 		asked, shown []string
 		answer       string
 		choice       string
+		multi        bool   // the user could tick several options
 		abandoned    bool   // the client gives up on the answer's hook too
 		evidence     string // "" when the answer must be refused
 	}{
@@ -235,6 +236,7 @@ func TestOnlyAnAnswerToTheStoredOptionsIsEvidence(t *testing.T) {
 		{name: "a stored label among the agent's own", asked: own, shown: own, answer: "Approve"},
 		{name: "the agent's own label, client gone again", asked: own, shown: own, answer: "No, stop", abandoned: true},
 		{name: "the agent's own label, result without questions", asked: own, answer: "No, stop"},
+		{name: "the stored options, several at once", asked: stored, shown: stored, multi: true, answer: "Approve, Request changes"},
 		{name: "one option missing", asked: stored[:1], shown: stored[:1], answer: "Approve"},
 
 		{name: "the stored options", asked: stored, shown: stored, answer: "Approve", evidence: "observed"},
@@ -262,6 +264,9 @@ func TestOnlyAnAnswerToTheStoredOptionsIsEvidence(t *testing.T) {
 				t.Fatal(err)
 			}
 			answered := questionCall(t, question, tc.asked, tc.shown, tc.answer)
+			if tc.multi {
+				answered = bytes.ReplaceAll(answered, []byte(`"multiSelect":false`), []byte(`"multiSelect":true`))
+			}
 			next := ""
 			if tc.abandoned {
 				handleAbandoned(t, h, runtime.Claude, "PostToolUse", ses, answered)

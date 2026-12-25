@@ -226,6 +226,10 @@ func parseQuestionReply(prompt string) ([]questionReply, bool) {
 	return out, true
 }
 
+// severalAllowed stands in for the labels of a question that let the user tick
+// several options. No stored prompt allows that, so it never matches one.
+const severalAllowed = "(several answers allowed)"
+
 // shownOptions returns the option labels the user saw in an answered question
 // tool call, nil when unknown. Claude's result repeats the questions the tool
 // ran with, so it tells whether a PreToolUse rewrite reached the client; the
@@ -235,11 +239,22 @@ func shownOptions(kind runtime.AgentKind, in adapter.HookInput) []string {
 	if kind == runtime.Muse {
 		return nil
 	}
-	if _, shown := extractQuestion(in.ToolName, in.ToolResponse); len(shown) > 0 {
+	for _, raw := range [][]byte{in.ToolResponse, in.RawToolInput} {
+		_, shown := extractQuestion(in.ToolName, raw)
+		if len(shown) == 0 {
+			continue
+		}
+		var q struct {
+			Questions []struct {
+				MultiSelect bool `json:"multiSelect"`
+			} `json:"questions"`
+		}
+		if json.Unmarshal(raw, &q) == nil && len(q.Questions) > 0 && q.Questions[0].MultiSelect {
+			return []string{severalAllowed}
+		}
 		return shown
 	}
-	_, asked := extractQuestion(in.ToolName, in.RawToolInput)
-	return asked
+	return nil
 }
 
 // codexAnswerText reads codex's synchronous request_user_input tool_response
