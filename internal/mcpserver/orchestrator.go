@@ -1130,7 +1130,10 @@ func materializeTool(s *Server) ToolDef {
 		// 2, item 4). RT.Materialize still independently checks the caller is
 		// that spike's orchestrator (a.ItemID != spike.ID), so passing it
 		// explicitly adds no privilege the caller didn't already have.
-		Schema: objSchemaRequired(`"spike":{"type":"string"},"spec":{"type":"string"},"plan":{"type":"string"},"report":{"type":"string"},
+		Schema: objSchemaRequired(`"spike":{"type":"string"},
+			"spec":{"type":"string","description":"Artifact id (art_...) of the approved spec, as returned by swarm_artifact register; not a file path"},
+			"plan":{"type":"string","description":"Artifact id (art_...) of the approved plan, as returned by swarm_artifact register; not a file path"},
+			"report":{"type":"string","description":"Artifact id (art_...) of the approved debug report, as returned by swarm_artifact register; not a file path"},
 			"request_id":{"type":"string"}`,
 			[]string{"spike"}),
 		Handler: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {

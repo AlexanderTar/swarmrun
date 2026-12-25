@@ -270,6 +270,21 @@ func (s *Store) NotifyItemCreated(ctx context.Context, tx *sql.Tx, originKey, ro
 		Args: map[string]string{"SPIKE-KEY": originKey, "ROOT-KEY": rootKey, "title": rootTitle}})
 }
 
+// checkArtifactArg refuses a materialize argument that names no artifact, most
+// often its file path (BUG-230). An argument left out is fine here.
+func checkArtifactArg(ctx context.Context, tx *sql.Tx, name, id string) error {
+	if id == "" {
+		return nil
+	}
+	var one int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM artifacts WHERE id = ?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &items.Error{Code: items.CodeBadRequest,
+			Message: fmt.Sprintf("%s %q is not an artifact id. Pass the id (art_...) that swarm_artifact register returned for it, not a file path.", name, id)}
+	}
+	return err
+}
+
 // Materialize turns an approved spike into a Ready epic (feature) or bug (debug),
 // all inside one transaction (§8.2): every check must pass before anything is
 // created, and any failure rolls the whole tree back.
@@ -306,6 +321,11 @@ func (s *Store) Materialize(ctx context.Context, sessionID, spikeKey, specID, pl
 			treeSource, rootType = planID, items.Chore
 		} else if specID == "" || planID == "" {
 			return errors.New("A feature spike materializes from its spec and plan.")
+		}
+		for _, arg := range [][2]string{{"spec", specID}, {"plan", planID}, {"report", reportID}} {
+			if err := checkArtifactArg(ctx, tx, arg[0], arg[1]); err != nil {
+				return err
+			}
 		}
 		if specID != "" {
 			if err := s.checkEverySectionApproved(ctx, tx, specID); err != nil {
