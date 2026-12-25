@@ -20,7 +20,8 @@ const ShortPreamble = "Delivered by the Swarm daemon as part of the user's orche
 // daemon, not typed by the user. Every daemon prompt is either the idle token
 // (wake.go PasteLine), carries ShortPreamble (Kickoff, ResumeKickoff,
 // SuccessorKickoff, PendingNotice, PauseHandoffNotice, CompactionNotice,
-// QuotaResetNotice), or is the prefix-free Inbox envelope below. The
+// QuotaResetNotice), is the prefix-free Inbox envelope below, or arrives in
+// Claude Code's channel wrapper (channelPrefix), whatever text it holds. The
 // "[swarm]" branch is temporary legacy recognition for in-flight sessions
 // that still carry the generated prefix (spec §5): new notices never add it.
 func IsDaemonPrompt(prompt string) bool {
@@ -31,8 +32,14 @@ func IsDaemonPrompt(prompt string) bool {
 	if strings.HasPrefix(p, "[swarm]") {
 		return true
 	}
-	return strings.HasPrefix(p, inboxHeaderPrefix)
+	return strings.HasPrefix(p, inboxHeaderPrefix) || strings.HasPrefix(p, channelPrefix)
 }
+
+// channelPrefix opens every wake the swarm MCP shim pushes to Claude Code,
+// which submits the notification as a prompt inside this wrapper. Read as
+// typed text, a wake closed the open question as "Answered in terminal", and
+// native_answer then approved what the user never answered.
+const channelPrefix = `<channel source="swarm"`
 
 // inboxHeaderPrefix is the Inbox envelope opening IsDaemonPrompt matches on.
 // The Inbox trailer carries no preamble (it is peer-oriented text), so the
