@@ -589,22 +589,38 @@ func TestInstallPrunesFinishedSessionsTrustEntries(t *testing.T) {
 	}
 }
 
-// D3/D4: with the daemon offline the session-based part is skipped with a
-// one-line note, never an error or a failed check; everything else still runs.
-func TestClaudeTrustNotesAnOfflineDaemon(t *testing.T) {
-	c := fakeHome(t)
-	if err := os.WriteFile(install.ClaudeJSONPath(c), []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	offline := sessionsStub(install.ClaudeSessions{}, errors.New("connection refused"))
-	lines := install.CheckAndPruneClaudeTrust(context.Background(), c, trustRun(), offline)
-	want := "Skipped pruning finished sessions' Claude trust entries: the daemon isn't running."
-	if len(lines) != 1 || lines[0] != want {
-		t.Fatalf("install lines = %q, want [%q]", lines, want)
-	}
-	ch := install.CheckClaudeTrust(context.Background(), c, trustRun(), offline)
-	if !ch.OK || !strings.HasSuffix(ch.Detail, " Live-session check skipped: the daemon isn't running.") {
-		t.Fatalf("doctor = %+v, want a PASS with the skip note", ch)
+// D3/D4: when the daemon's sessions can't be read, the session-based part is
+// skipped with a one-line note that gives the real reason (BUG-227: a slow
+// daemon was called "not running"), never an error or a failed check;
+// everything else still runs, and an entry whose dir exists is never pruned.
+func TestClaudeTrustNotesWhyTheSessionsWereNotRead(t *testing.T) {
+	for _, why := range []string{"the daemon isn't running", "the daemon didn't answer in time"} {
+		t.Run(why, func(t *testing.T) {
+			c := fakeHome(t)
+			inUse := filepath.Join(c.Home, "work", "7")
+			mkdirs(t, inUse)
+			seed := fmt.Sprintf(`{"projects":{%q:{"hasTrustDialogAccepted":true}}}`, inUse)
+			if err := os.WriteFile(install.ClaudeJSONPath(c), []byte(seed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			// Whatever came with the error is not to be trusted.
+			failed := sessionsStub(install.ClaudeSessions{Finished: []string{inUse}}, errors.New(why))
+			lines := install.CheckAndPruneClaudeTrust(t.Context(), c, trustRun(), failed)
+			want := "Skipped pruning finished sessions' Claude trust entries: " + why + "."
+			if len(lines) != 1 || lines[0] != want {
+				t.Fatalf("install lines = %q, want [%q]", lines, want)
+			}
+			if b, _ := os.ReadFile(install.ClaudeJSONPath(c)); string(b) != seed {
+				t.Fatalf("an entry was pruned without the daemon's answer: %s", b)
+			}
+			ch := install.CheckClaudeTrust(t.Context(), c, trustRun(), failed)
+			if !ch.OK || !strings.HasSuffix(ch.Detail, " Live-session check skipped: "+why+".") {
+				t.Fatalf("doctor = %+v, want a PASS with the skip note", ch)
+			}
+			if strings.Contains(ch.Detail, "stale") {
+				t.Fatalf("doctor = %+v, want nothing counted stale without the daemon's answer", ch)
+			}
+		})
 	}
 }
 

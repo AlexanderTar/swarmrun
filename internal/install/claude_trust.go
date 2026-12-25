@@ -134,9 +134,10 @@ type ClaudeSessions struct {
 type LiveClaudeSession struct{ Agent, Cwd string }
 
 // ClaudeSessionsFunc asks the running daemon for ClaudeSessions
-// (cmd/swarm's daemonClaudeSessions, over the authenticated CLI client). An
-// error means the daemon is offline: callers skip that part with a one-line
-// note. A nil func skips it silently.
+// (cmd/swarm's daemonClaudeSessions, over the authenticated CLI client). On an
+// error callers skip that part, use nothing it returned, and print the error as
+// the reason, so its text is a clause such as "the daemon isn't running". A nil
+// func skips it silently.
 type ClaudeSessionsFunc func(context.Context) (ClaudeSessions, error)
 
 // withRealpaths returns paths plus each one's realpath where it differs:
@@ -216,7 +217,7 @@ func CheckAndPruneClaudeTrust(ctx context.Context, c Config, run execx.Runner, s
 	var finished []string
 	if sessions != nil {
 		if got, err := sessions(ctx); err != nil {
-			lines = append(lines, "Skipped pruning finished sessions' Claude trust entries: the daemon isn't running.")
+			lines = append(lines, fmt.Sprintf("Skipped pruning finished sessions' Claude trust entries: %v.", err))
 		} else {
 			finished = got.Finished
 		}
@@ -277,9 +278,10 @@ func CheckClaudeTrust(ctx context.Context, c Config, run execx.Runner, sessions 
 	var got ClaudeSessions
 	note := ""
 	if sessions != nil {
-		var err error
-		if got, err = sessions(ctx); err != nil {
-			note = " Live-session check skipped: the daemon isn't running."
+		if answer, err := sessions(ctx); err != nil {
+			note = fmt.Sprintf(" Live-session check skipped: %v.", err)
+		} else {
+			got = answer
 		}
 	}
 	projects, err := readClaudeProjects(c)

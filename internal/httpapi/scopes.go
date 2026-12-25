@@ -74,6 +74,7 @@ var routeScopes = map[string]assistant.Scope{
 	"DELETE /mcp":                             never,
 	"POST /hook/{agent}/{event}":              never,
 	"GET /api/sessions/self/wake":             never,
+	"GET /api/sessions/workspaces":            never,
 	"GET /api/agents/{name}/replacement":      never,
 	"POST /api/agents/{name}/terminal":        never,
 	"POST /api/agents/{name}/terminal-opened": never,

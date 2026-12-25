@@ -18,6 +18,14 @@ The trim is `pruneFinishedForState`, which runs on the flat agent list before `b
 - Never add per-node DB work for finished agents, and never build a node and then drop it. Prune the flat list first; keep the response bounded by the caps above, not by history.
 - Anything that adds a field per node must be cheap for a node that isn't live.
 
+## GET /api/sessions/workspaces: every Claude work dir, cheaply
+
+`swarm doctor` and `swarm install` need the work dirs of finished Claude sessions, so they can't use the trimmed `/api/state`. They used `GET /api/agents?state=all`, which took 7 s and 7.6 MB for about 9,000 finished agents and hit their 5 s timeout (BUG-227). This route answers from one SQL statement: `agent`, `kind`, `agent_state`, `session_state` and `cwd` of the latest session of every Claude agent and of every unfinished agent of any kind. It is local-only and never open to assistants.
+
+- A caller that needs one or two fields of finished agents adds or extends a flat query like this one. Never fetch `/api/agents?state=all` for that.
+- The caller tells the ways of getting no answer apart (`whyNoSessions` in `cmd/swarm/commands.go`): only a refused connection is "the daemon isn't running". On any error the prune uses nothing from the answer.
+- Tests: `go test ./internal/httpapi -run SessionWorkspaces` and `go test ./cmd/swarm -run DaemonClaudeSessions`.
+
 ## Measuring
 
 ```sh

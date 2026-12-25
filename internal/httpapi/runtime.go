@@ -909,6 +909,7 @@ func (s *Server) runtimeRoutes() []route {
 	return []route{
 		{"GET", "/api/state", authDaemon, s.state},
 		{"GET", "/api/agents", authDaemon, s.agents},
+		{"GET", "/api/sessions/workspaces", authDaemon, s.sessionWorkspaces},
 		{"GET", "/api/items/{key}/checkpoints", authDaemon, s.checkpoints},
 		{"GET", "/api/agents/{name}/pane", authDaemon, s.agentPane},
 	}

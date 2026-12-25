@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -100,56 +102,50 @@ func agentsOpts(cfg install.Config, yes, pluginsOnly bool, stdin io.Reader, out 
 	}
 }
 
+// claudeSessionsTimeout bounds the wait: a hung daemon must not stall install or doctor.
+const claudeSessionsTimeout = 5 * time.Second
+
 // daemonClaudeSessions asks the running daemon, over the authenticated CLI
 // client (<home>/run/daemon.token, Bearer), for the Claude sessions D3's
-// install prune and D4's doctor check need. Any failure -- no token yet,
-// daemon not listening -- is an error the caller turns into its one-line
-// "daemon isn't running" note.
+// install prune and D4's doctor check need. Its error is the reason those
+// print (install.ClaudeSessionsFunc).
 func daemonClaudeSessions(home, base string) install.ClaudeSessionsFunc {
 	return func(ctx context.Context) (install.ClaudeSessions, error) {
 		var out install.ClaudeSessions
 		c, err := newClient(home, base)
 		if err != nil {
-			return out, err
+			if _, serr := os.Stat(filepath.Join(home, "run", "daemon.token")); errors.Is(serr, os.ErrNotExist) {
+				return out, errDaemonDown // no daemon has run in this home yet
+			}
+			return out, whyNoSessions(err)
 		}
-		c.http.Timeout = 5 * time.Second // a hung daemon must not stall install or doctor
-		type node struct {
-			Name    string `json:"name"`
-			Kind    string `json:"kind"`
-			State   string `json:"state"`
-			Session *struct {
-				State string `json:"state"`
-				Cwd   string `json:"cwd"`
-			} `json:"session"`
-			Children []node `json:"children"`
-			Finished []node `json:"finished"`
+		ctx, cancel := context.WithTimeout(ctx, claudeSessionsTimeout)
+		defer cancel()
+		var rows []struct {
+			Agent        string `json:"agent"`
+			Kind         string `json:"kind"`
+			AgentState   string `json:"agent_state"`
+			SessionState string `json:"session_state"`
+			Cwd          string `json:"cwd"`
 		}
-		var tree []node
-		if err := c.do("GET", "/api/agents?state=all", nil, &tree); err != nil {
-			return out, err
+		if err := c.doCtx(ctx, "GET", "/api/sessions/workspaces", nil, &rows); err != nil {
+			return out, whyNoSessions(err)
 		}
 		inUse := map[string]bool{} // cwds a not-finished agent of any kind still uses
 		var finished []string
-		var walk func([]node)
-		walk = func(ns []node) {
-			for _, n := range ns {
-				if n.Session != nil && n.Session.Cwd != "" {
-					done := n.State == "finished" || n.State == "acknowledged"
-					switch {
-					case !done:
-						inUse[n.Session.Cwd] = true
-						if n.Kind == "claude" && (n.Session.State == "running" || n.Session.State == "spawning") {
-							out.Live = append(out.Live, install.LiveClaudeSession{Agent: n.Name, Cwd: n.Session.Cwd})
-						}
-					case n.Kind == "claude":
-						finished = append(finished, n.Session.Cwd)
-					}
+		for _, r := range rows {
+			done := r.AgentState == "finished" || r.AgentState == "acknowledged"
+			switch {
+			case r.Cwd == "":
+			case !done:
+				inUse[r.Cwd] = true
+				if r.Kind == "claude" && (r.SessionState == "running" || r.SessionState == "spawning") {
+					out.Live = append(out.Live, install.LiveClaudeSession{Agent: r.Agent, Cwd: r.Cwd})
 				}
-				walk(n.Children)
-				walk(n.Finished)
+			case r.Kind == "claude":
+				finished = append(finished, r.Cwd)
 			}
 		}
-		walk(tree)
 		for _, cwd := range finished {
 			if !inUse[cwd] {
 				out.Finished = append(out.Finished, cwd)
@@ -157,6 +153,30 @@ func daemonClaudeSessions(home, base string) install.ClaudeSessionsFunc {
 		}
 		return out, nil
 	}
+}
+
+var errDaemonDown = errors.New("the daemon isn't running")
+
+// whyNoSessions words a failed session query as the reason install and doctor
+// print. Only a refused connection means the daemon is down (BUG-227: a slow
+// one was reported as not running).
+func whyNoSessions(err error) error {
+	why := strings.TrimSuffix(err.Error(), ".")
+	if ae, ok := errors.AsType[*apiError](err); ok {
+		if ae.status == http.StatusNotFound {
+			return errors.New("the running daemon is an older version that can't list its sessions, restart it with swarm restart")
+		}
+		if ae.cause != nil {
+			why = ae.cause.Error()
+		}
+	}
+	switch {
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return errDaemonDown
+	case isTimeout(err):
+		return errors.New("the daemon didn't answer in time")
+	}
+	return fmt.Errorf("the daemon couldn't list its sessions (%s)", why)
 }
 
 // newDoctor sets every field: Doctor.Checks calls each one unguarded.

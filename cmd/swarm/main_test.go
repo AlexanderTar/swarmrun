@@ -1123,14 +1123,18 @@ func TestUninstallCallsTheInstallPackage(t *testing.T) {
 	}
 }
 
-// agentTreeServer serves a fixed /api/agents?state=all tree and records the
-// request's path and Authorization header.
-func agentTreeServer(t *testing.T, body string) (*httptest.Server, *[]string) {
+// sessionsServer answers GET /api/sessions/workspaces with body and records
+// each request's path and Authorization header. Any other route is unknown.
+func sessionsServer(t *testing.T, body string) (*httptest.Server, *[]string) {
 	t.Helper()
 	var seen []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seen = append(seen, r.URL.RequestURI()+" "+r.Header.Get("Authorization"))
-		w.Write([]byte(body))
+		if r.URL.Path != "/api/sessions/workspaces" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		io.WriteString(w, body)
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &seen
@@ -1148,28 +1152,28 @@ func homeWithToken(t *testing.T) string {
 	return home
 }
 
-// A running orchestrator (claude) with a finished claude child, a finished
-// claude agent whose cwd a live codex agent still uses, and a running codex.
-const claudeTrustTree = `[
- {"name":"orch","kind":"claude","state":"active","session":{"state":"running","cwd":"/h/work/1"},
-  "children":[{"name":"live-codex","kind":"codex","state":"active","session":{"state":"running","cwd":"/h/work/9"},"children":[],"finished":[]}],
-  "finished":[{"name":"done-coder","kind":"claude","state":"finished","session":{"state":"completed","cwd":"/h/work/2"},"children":[],"finished":[]},
-              {"name":"shared","kind":"claude","state":"acknowledged","session":{"state":"completed","cwd":"/h/work/9"},"children":[],"finished":[]}]},
- {"name":"spawning","kind":"claude","state":"active","session":{"state":"spawning","cwd":"/h/worktrees/x"},"children":[],"finished":[]},
- {"name":"paused","kind":"claude","state":"active","session":{"state":"paused","cwd":"/h/work/5"},"children":[],"finished":[]}
+// A running claude orchestrator, two finished claude agents (one of whose cwd
+// a live codex agent still uses), a spawning and a paused claude agent.
+const sessionWorkspaces = `[
+ {"agent":"orch","kind":"claude","agent_state":"active","session_state":"running","cwd":"/h/work/1"},
+ {"agent":"live-codex","kind":"codex","agent_state":"active","session_state":"running","cwd":"/h/work/9"},
+ {"agent":"done-coder","kind":"claude","agent_state":"finished","session_state":"completed","cwd":"/h/work/2"},
+ {"agent":"shared","kind":"claude","agent_state":"acknowledged","session_state":"completed","cwd":"/h/work/9"},
+ {"agent":"spawning","kind":"claude","agent_state":"active","session_state":"spawning","cwd":"/h/worktrees/x"},
+ {"agent":"paused","kind":"claude","agent_state":"active","session_state":"paused","cwd":"/h/work/5"}
 ]`
 
-// D3/D4: daemonClaudeSessions reads the whole agent tree (children and
-// finished included) through the authenticated CLI client. Live = running
-// or spawning Claude sessions; Finished = finished/acknowledged Claude
-// agents' cwds minus any cwd a not-finished agent still uses.
-func TestDaemonClaudeSessionsReadsTheAgentTree(t *testing.T) {
-	srv, seen := agentTreeServer(t, claudeTrustTree)
-	got, err := daemonClaudeSessions(homeWithToken(t), srv.URL)(context.Background())
+// D3/D4: daemonClaudeSessions reads the sessions' work dirs through the
+// authenticated CLI client. Live = running or spawning Claude sessions;
+// Finished = finished/acknowledged Claude agents' cwds minus any cwd a
+// not-finished agent still uses.
+func TestDaemonClaudeSessionsReadsTheSessionWorkspaces(t *testing.T) {
+	srv, seen := sessionsServer(t, sessionWorkspaces)
+	got, err := daemonClaudeSessions(homeWithToken(t), srv.URL)(t.Context())
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v (requests %q)", err, *seen)
 	}
-	if len(*seen) != 1 || (*seen)[0] != "/api/agents?state=all Bearer tok" {
+	if len(*seen) != 1 || (*seen)[0] != "/api/sessions/workspaces Bearer tok" {
 		t.Fatalf("requests = %q", *seen)
 	}
 	wantLive := []install.LiveClaudeSession{{Agent: "orch", Cwd: "/h/work/1"}, {Agent: "spawning", Cwd: "/h/worktrees/x"}}
@@ -1181,16 +1185,59 @@ func TestDaemonClaudeSessionsReadsTheAgentTree(t *testing.T) {
 	}
 }
 
-// D3/D4: a missing token (first install) and a daemon that isn't listening
-// are both errors, which install/doctor turn into their one-line skip note.
-func TestDaemonClaudeSessionsIsAnErrorWhenTheDaemonIsOffline(t *testing.T) {
-	if _, err := daemonClaudeSessions(t.TempDir(), "http://127.0.0.1:1")(context.Background()); err == nil {
-		t.Error("no daemon token must be an error")
+// BUG-227: the error is the reason install and doctor print, so each way of
+// not getting an answer has its own words, and only a daemon that isn't there
+// "isn't running".
+func TestDaemonClaudeSessionsSaysWhyItGotNoAnswer(t *testing.T) {
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			io.WriteString(w, body)
+		}
 	}
-	srv, _ := agentTreeServer(t, "[]")
-	srv.Close()
-	if _, err := daemonClaudeSessions(homeWithToken(t), srv.URL)(context.Background()); err == nil {
-		t.Error("a daemon that isn't listening must be an error")
+	const (
+		down = "the daemon isn't running"
+		slow = "the daemon didn't answer in time"
+	)
+	for _, tc := range []struct {
+		name    string
+		handler http.HandlerFunc // nil: nothing listens
+		noToken bool
+		want    string
+	}{
+		{"no token yet", nil, true, down},
+		{"nothing listens", nil, false, down},
+		{"no answer", func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, false, slow},
+		{"half an answer", func(w http.ResponseWriter, r *http.Request) {
+			io.WriteString(w, `[{"agent":"done","kind":"claude","agent_state":"finished","session_state":"completed","cwd":"/h/work/2"}`)
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		}, false, slow},
+		{"a daemon without the route", answer(404, `{"error":{"code":"not_found","message":"Unknown API route."}}`), false,
+			"the running daemon is an older version that can't list its sessions, restart it with swarm restart"},
+		{"a failing daemon", answer(500, `{"error":{"code":"internal","message":"Something broke."}}`), false,
+			"the daemon couldn't list its sessions (Something broke)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(tc.handler)
+			defer srv.Close()
+			if tc.handler == nil {
+				srv.Close()
+			}
+			home := t.TempDir()
+			if !tc.noToken {
+				home = homeWithToken(t)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+			defer cancel()
+			got, err := daemonClaudeSessions(home, srv.URL)(ctx)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+			if len(got.Finished) != 0 || len(got.Live) != 0 {
+				t.Fatalf("got %+v with the error, want nothing to act on", got)
+			}
+		})
 	}
 }
 
@@ -1200,7 +1247,7 @@ func TestInstallWiresClaudeSessionsToTheDaemon(t *testing.T) {
 	savedAgents, savedLaunchd := installAgents, installLaunchd
 	t.Cleanup(func() { installAgents, installLaunchd = savedAgents, savedLaunchd })
 	installLaunchd = func(context.Context, install.Config, execx.Runner, bool, io.Writer) error { return nil }
-	srv, _ := agentTreeServer(t, claudeTrustTree)
+	srv, _ := sessionsServer(t, sessionWorkspaces)
 	var got install.ClaudeSessions
 	installAgents = func(ctx context.Context, o install.AgentsOpts) error {
 		if o.ClaudeSessions == nil {
