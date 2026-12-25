@@ -387,6 +387,29 @@ func extractToolResponseText(raw []byte, prompt string) string {
 const noticeGap = 60 * time.Second
 const maxStopBlocks = 3
 
+// saveTimeout bounds the work recordsAnswer keeps going after the hook client
+// hung up. A writer waits up to 5 s for the database lock (db.dsnPragmas).
+const saveTimeout = 10 * time.Second
+
+// recordsAnswer reports whether this hook opens a native question's row or
+// carries the user's answer to one. The client gives up after 1.5 s and never
+// retries (client.go), so saving these must not depend on it still waiting: a
+// dropped answer strands an approval the user already gave (BUG-281).
+//
+// A typed prompt is left out on purpose. It closes whatever question is open
+// when it is saved (ResolveAnsweredInTerminal), so a late save could close one
+// asked after it. The hooks here name the question they belong to.
+func recordsAnswer(ev string, in adapter.HookInput) bool {
+	switch ev {
+	case "PreToolUse", "PostToolUse":
+		return isQuestionTool(in.ToolName)
+	case "UserPromptSubmit":
+		_, ok := parseQuestionReply(in.Prompt)
+		return ok && !runtime.IsDaemonPrompt(in.Prompt)
+	}
+	return false
+}
+
 // AdvisorScanner is the transcript scanner interface for native advisors.
 type AdvisorScanner interface {
 	ScanTranscript(ctx context.Context, sessionID, transcriptPath string) error
@@ -641,7 +664,12 @@ func (h *Handler) touch(ctx context.Context, s *sessionRow, in adapter.HookInput
 // -- an agent going many tool calls with pending mail nobody saw fire --
 // couldn't be told apart from the agent simply not calling anything hook-
 // worthy. This line is the only place that distinction gets recorded.
-func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, sessionID string, stdin []byte) (out []byte, err error) {
+//
+// client is the hook request's context and ends when the hook client hangs up.
+// ctx outlives it for a hook that recordsAnswer, and is client for the rest.
+func (h *Handler) Handle(client context.Context, kind runtime.AgentKind, event, sessionID string, stdin []byte) (out []byte, err error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(client), saveTimeout)
+	defer cancel()
 	start := h.now()
 	agentName := "?"
 	defer func() {
@@ -682,6 +710,9 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 	// reminder tool fires from a child session) before they touch the session
 	if ig, ok := a.(interface{ IgnoreHook(adapter.HookInput) bool }); ok && ig.IgnoreHook(in) {
 		return nil, nil
+	}
+	if !recordsAnswer(ev, in) {
+		ctx = client
 	}
 	if err := h.touch(ctx, s0, in); err != nil {
 		return nil, err
@@ -736,7 +767,7 @@ func (h *Handler) Handle(ctx context.Context, kind runtime.AgentKind, event, ses
 			}
 		}
 	}
-	d, err := h.decide(ctx, kind, a, s, ev, in)
+	d, err := h.decide(ctx, client, kind, a, s, ev, in)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +880,9 @@ func (h *Handler) graphifyHint(ctx context.Context, s *sessionRow) string {
 	return hint
 }
 
-func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.Adapter, s *sessionRow, ev string, in adapter.HookInput) (adapter.HookDecision, error) {
+// decide takes both of Handle's contexts: ctx saves, client is for notices that
+// must stay owed when nobody is left to read them.
+func (h *Handler) decide(ctx, client context.Context, kind runtime.AgentKind, a adapter.Adapter, s *sessionRow, ev string, in adapter.HookInput) (adapter.HookDecision, error) {
 	switch ev {
 	case "SessionStart":
 		if in.Source == "fork" {
@@ -932,12 +965,12 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 		}
 		if s.NeedsCompaction {
 			parts = append(parts, runtime.CompactionNotice())
-			if _, err := h.DB.ExecContext(ctx, `UPDATE sessions SET needs_compaction_notice = 0 WHERE id = ?`, s.ID); err != nil {
+			if _, err := h.DB.ExecContext(client, `UPDATE sessions SET needs_compaction_notice = 0 WHERE id = ?`, s.ID); err != nil {
 				return adapter.HookDecision{}, err
 			}
 		}
 		if s.Pending > 0 && !runtime.IsDaemonPrompt(in.Prompt) {
-			parts = append(parts, h.inboxNoticeOrFallback(ctx, s))
+			parts = append(parts, h.inboxNoticeOrFallback(client, s))
 		}
 		return adapter.HookDecision{Context: strings.Join(parts, " "), SessionTitle: s.AgentName}, nil
 
@@ -1073,7 +1106,7 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 
 		if runtime.StartContextDropped(s.Kind) {
 			// The agent is working: this is where its notices can land.
-			return h.toolHookNotices(ctx, s, nil)
+			return h.toolHookNotices(client, s, nil)
 		}
 		return adapter.HookDecision{}, nil
 
@@ -1113,7 +1146,7 @@ func (h *Handler) decide(ctx context.Context, kind runtime.AgentKind, a adapter.
 			}
 		}
 
-		return h.toolHookNotices(ctx, s, parts)
+		return h.toolHookNotices(client, s, parts)
 
 	case "StopCancelled", "StopFailure":
 		// A cancelled or failed turn cannot be blocked; it only closes the turn.
@@ -1195,13 +1228,17 @@ func grokQuestionDeny(kind runtime.AgentKind, reqID string) (adapter.HookDecisio
 }
 
 // toolHookNotices adds the compaction and pending-inbox notices to parts (a
-// PreToolUse or PostToolUse decision's context) and stamps the rate limit.
-func (h *Handler) toolHookNotices(ctx context.Context, s *sessionRow, parts []string) (adapter.HookDecision, error) {
+// PreToolUse or PostToolUse decision's context) and stamps the rate limit. A
+// client that hung up reads neither, so both stay owed to the next hook.
+func (h *Handler) toolHookNotices(client context.Context, s *sessionRow, parts []string) (adapter.HookDecision, error) {
+	if client.Err() != nil {
+		return adapter.HookDecision{Context: strings.Join(parts, " ")}, nil
+	}
 	gaveNotice := false
 	if s.NeedsCompaction {
 		parts = append(parts, runtime.CompactionNotice())
 		gaveNotice = true
-		if _, err := h.DB.ExecContext(ctx, `UPDATE sessions SET needs_compaction_notice = 0 WHERE id = ?`, s.ID); err != nil {
+		if _, err := h.DB.ExecContext(client, `UPDATE sessions SET needs_compaction_notice = 0 WHERE id = ?`, s.ID); err != nil {
 			return adapter.HookDecision{}, err
 		}
 	}
