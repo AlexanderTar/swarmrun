@@ -1108,7 +1108,13 @@ func (h *Handler) decide(ctx, client context.Context, kind runtime.AgentKind, a 
 				}
 				// Not denied for grok: a daemon approval needs its card, because
 				// only a terminal answer is native_answer evidence.
-				_, _ = h.RT.AskQuestionBoundTo(ctx, s.ID, prompt, options, ref)
+				save := ctx
+				if haveNP && !slices.Equal(options, np.Options) {
+					// The rewrite below only reaches a client still waiting. Without it the
+					// user sees the agent's own labels, so the row must not outlive the client.
+					save = client
+				}
+				_, _ = h.RT.AskQuestionBoundTo(save, s.ID, prompt, options, ref)
 				if haveNP && kind == runtime.Claude && in.ToolName == "AskUserQuestion" {
 					if upd, changed := rewriteClaudeQuestion(in.RawToolInput, np); changed {
 						return adapter.HookDecision{UpdatedInput: upd}, nil

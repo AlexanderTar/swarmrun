@@ -1,6 +1,7 @@
 package hook
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -163,5 +164,21 @@ func TestAChannelWakeIsNotAnAnswer(t *testing.T) {
 	}
 	if err := approve(t, h, ses, ref); err == nil {
 		t.Fatal("a daemon wake let native_answer approve a question the user never answered")
+	}
+}
+
+// A client that hung up never got the rewrite back to the stored options, so
+// the user picked from the agent's own labels. That answer can't be matched to
+// a decision, and must not let the agent forward one.
+func TestAnAbandonedQuestionWithTheAgentsOwnLabelsIsNotEvidence(t *testing.T) {
+	h, ses := seed(t, 0, runtime.Running)
+	ref, question := seedApproval(t, h, "Users table gets id and email.")
+	ownLabels := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("Request changes"), []byte("No, stop")) }
+	handleAbandoned(t, h, runtime.Claude, "PreToolUse", ses, ownLabels(askInput(t, question, "")))
+	if _, err := h.Handle(t.Context(), runtime.Claude, "PostToolUse", ses, ownLabels(claudeAnswer(t, question, "No, stop"))); err != nil {
+		t.Fatal(err)
+	}
+	if err := approve(t, h, ses, ref); err == nil {
+		t.Fatal(`the user picked "No, stop", yet native_answer approved the request`)
 	}
 }
