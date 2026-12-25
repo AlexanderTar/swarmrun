@@ -510,8 +510,8 @@ func (s *Service) checkBaseInBranch(ctx context.Context, in CreateInput) error {
 	}
 	out, err := s.git(ctx, in.RepoPath, "rev-parse", "--verify", "--quiet", in.Base+"^{commit}")
 	if err != nil {
-		return fmt.Errorf("worktree: branch %s already exists at %s, and there is no commit %q in %s to compare it with. %s",
-			in.Branch, strings.TrimSpace(string(tip)), in.Base, in.RepoPath, ways)
+		return fmt.Errorf("worktree: branch %s already exists at %s, and there is no commit %q in %s to compare it with (%w). %s",
+			in.Branch, strings.TrimSpace(string(tip)), in.Base, in.RepoPath, err, ways)
 	}
 	base := strings.TrimSpace(string(out))
 	// Prints a commit only when base has one the branch lacks.
