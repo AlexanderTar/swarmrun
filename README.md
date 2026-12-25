@@ -1,3 +1,5 @@
+Swarm (swarmrun) is an open-source tool that plans and delivers software with a team of coding agents you supervise from your Mac or Linux desktop.
+
 <p align="center">
   <img src="assets/social-preview.png" alt="Swarm: run your coding agents as a team" width="100%">
 </p>
@@ -11,24 +13,30 @@
 [![Platform: macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)](#requirements)
 [![Website](https://img.shields.io/badge/website-swarmrun.dev-7c5cff)](https://swarmrun.dev)
 
-Plan and deliver software with a team of coding agents you supervise from your Mac or Linux desktop.
-
 Swarm is a local tool with three parts:
 
-- **A daemon** (`swarm`) that keeps a board of epics, stories, tasks, bugs and spikes, spawns coding agents in detached tmux sessions, and relays messages and checkpoints between them.
+- **A daemon** (`swarm`) that keeps a board of epics, stories, tasks, bugs, chores and spikes, spawns coding agents in detached tmux sessions, and relays messages and checkpoints between them.
 - **A web board** at http://127.0.0.1:7777 with hierarchy, kanban and dependency-graph views.
 - **A menu bar app** (Swarm.app, macOS only) showing running agents, requests that need you, usage per agent, and notifications. On Linux the board, the CLI and desktop notifications cover the same ground (see [Linux](#linux)).
 
 Supported agents: Claude Code (default), Codex, Antigravity CLI (`agy`), Cursor CLI (`cursor-agent`), Muse and Grok Build (`grok`). Delivery roles are orchestrator, coder, reviewer, UI reviewer, designer, researcher, debugger and mechanical worker.
 
+## Who it's for
+
+Swarm is for developers who already use a coding agent such as Claude Code, Codex, Antigravity, Cursor, Muse or Grok Build and want to run several at once on real work, without giving up review. It suits you if you:
+
+- work on a Mac (macOS 14 or later) or a Linux desktop with a systemd user session;
+- want to approve a spec before a feature is built, and to decide how the finished work is merged;
+- want commits and pull requests under your own name and signature, with no agent attribution;
+- want the board, specs, plans and history to stay on your machine, in `~/.swarm`.
+
 ## How work flows
 
-1. **Start a spike.** From the menu bar (New orchestrator), the board (New spike) or `swarm new`. Give it a name, pick feature or debug, and optionally suggest repositories.
-2. **Confirm repositories.** The spike works out which repositories the work needs, suggests any you missed, and asks you to confirm. Agents only create worktrees in confirmed repositories.
-3. **Research, design and approve.** The spike delegates research questions, uses a designer and UI reviewer for new screens, and asks you to approve each spec section. Approvals happen in the menu bar or on the board.
-4. **Get an epic (or a bug).** The plan assigns a workflow to every task and batches related TDD units into packages. You see plan lint and batching warnings before approval. Materialization creates the approved tree, including its roles, verify commands and dependencies.
-5. **Start delivery.** Press Start orchestrator on the epic. The orchestrator creates worktrees and calls `swarm_workflow start` for each Ready package. One coder executes its units in order; the daemon starts one package review after the units are committed. Story review and root integration follow, then you accept the result.
-6. **Supervise.** Open any agent's terminal from the menu bar or board, pause one agent or everything, and read checkpoints instead of transcripts.
+1. **Start a spike.** From New orchestrator (menu bar or board) or `swarm new`. Describe the request, pick a feature or a debug spike, and optionally suggest repositories. A chore, for maintenance work, is the third choice: it has no spec or plan to approve and goes straight to work.
+2. **Research, design and approve.** The spike delegates research questions, uses a designer and UI reviewer for new screens, and asks you to approve each spec section. Approvals happen in the menu bar or on the board.
+3. **Get an epic (or a bug).** The plan assigns a workflow to every task and batches related TDD units into packages. You see plan lint and batching warnings before approval. Materialization creates the approved tree, including its roles, verify commands and dependencies.
+4. **Start delivery.** Press Start orchestrator on the epic. The orchestrator creates worktrees and calls `swarm_workflow start` for each Ready package. One coder executes its units in order; the daemon starts one package review after the units are committed. Story review and root integration follow, then you accept the result.
+5. **Supervise.** Open any agent's terminal from the menu bar or board, pause one agent or everything, and read checkpoints instead of transcripts.
 
 Specs and plans live in `~/.swarm/specs` and `~/.swarm/plans`, not in your repositories. Commits and PRs are made under your name and signature, with no agent attribution.
 
@@ -41,7 +49,7 @@ These are for macOS. Linux has its own list under [Linux](#linux).
 - Go 1.27+, tmux 3.6+, Node 22 + pnpm 10 (to build the board), Xcode 16+ command line tools (to build the menu bar app)
 - [Ghostty](https://ghostty.org) 1.3+
 - [Ollama](https://ollama.com) with `qwen3-embedding:0.6b` (knowledge base search)
-- At least one agent CLI, signed in: `claude`, `codex`, `agy`, `cursor-agent`
+- At least one agent CLI, signed in: `claude`, `codex`, `agy`, `cursor-agent`, `muse` or `grok`
 - Nothing to install for [superpowers](https://github.com/obra/superpowers): `swarm install` installs the superpowers plugins for every agent it finds (Cursor must be signed in first)
 - graphify 0.9.71 ([Graphify-Labs/graphify](https://github.com/Graphify-Labs/graphify)), installed by swarm install through uv
 - Git commit signing enabled (`commit.gpgsign=true`) in repositories agents work in
@@ -58,7 +66,7 @@ ollama pull qwen3-embedding:0.6b
 curl -fsSL https://swarmrun.dev/install.sh | sh
 ```
 
-This works on macOS and Linux. On Linux, install [Homebrew](https://docs.brew.sh/Homebrew-on-Linux) first; see [Linux](#linux).
+This works on macOS and Linux. Install [Homebrew](https://brew.sh) first ([Homebrew on Linux](https://docs.brew.sh/Homebrew-on-Linux) there). On macOS, also install the Xcode command line tools (`xcode-select --install`). Linux also needs `git` and `make`; see [Linux](#linux). The script installs the other tools.
 
 Or build it by hand on macOS:
 
@@ -206,17 +214,17 @@ Approving the request starts a helper that outlives the daemon restart (a `launc
 - **Agents**: orchestrators with their sub-agents; open a terminal or pause any row, or Pause all.
 - **Usage**: pick an agent to see all its limits (for example Claude 5h, weekly, and per-model weekly).
 - **Notifications**: everything that happened; Read all clears them.
-- **Settings**: enabled agents, default agent/model/effort per role (model and effort lists come from each agent and refresh daily), the advisor model, notification categories, concurrency limits (orchestrators have their own limit), repository discovery.
+- **Settings**: enabled agents, default agent/model/effort per role (model and effort lists come from each agent and refresh daily), the advisor model, notification categories, the limit on agents running at once (orchestrators included, 4 by default), repository discovery.
 
 ## Board
 
 Open http://127.0.0.1:7777 (or Open board in the menu bar).
 
-- **Hierarchy**: epics, bugs and spikes with their children.
+- **Hierarchy**: epics, bugs, chores and spikes with their children.
 - **Kanban**: tasks (or stories, or top-level items) by status, in swimlanes per top-level item. Drag to change status; Swarm refuses moves that break the rules and says why.
 - **Dependencies**: the dependency graph for an item's tree or its neighbourhood.
 - **Needs you**: the same requests as the menu bar, with full spec sections for review.
-- **Start orchestrator**: on any epic, bug or spike, with agent/model defaults you can override.
+- **Start orchestrator**: on any open epic, bug, chore or spike, with agent/model defaults you can override.
 
 ## CLI
 
@@ -239,7 +247,6 @@ swarm approve REQ
 swarm confirm-repos REQ PATH... [--comment TEXT]
 swarm request-changes REQ COMMENT
 swarm items [--type T] [--status S] [-q TEXT]
-swarm open [KEY]                   open the board
 swarm kb search QUERY | kb status
 swarm mcp list | add NAME --url U | add NAME -- CMD... | add-json NAME JSON|- | remove|enable|disable NAME   the MCP servers every new agent loads
 swarm repos [--rescan] | repos add PATH
@@ -252,7 +259,7 @@ swarm uninstall                    remove the daemon service and agent integrati
 
 ## Advisor
 
-Every agent can consult a stronger model before big decisions, when stuck, and before finishing. Claude agents use Claude Code's built-in advisor (set with the Advisor default, e.g. Fable). Codex, Antigravity, Cursor and Grok agents call `swarm_advise`; Swarm runs the advisor model you chose on a condensed copy of the agent's session and returns the answer. Muse can be the advisor too: it runs with writes, shell, web tools and MCP servers switched off, proven by a live write test. Advice shows up in each item's Checkpoints tab.
+Orchestrators can consult a stronger model before big decisions, when stuck, and before finishing. Other agents have no advisor. A Claude orchestrator with a Claude advisor uses Claude Code's built-in advisor (set with the Advisor default, e.g. Fable). Other orchestrators call `swarm_advise`; Swarm runs the advisor model you chose on a condensed copy of the agent's session and returns the answer. Muse can be the advisor too: it runs with writes, shell, web tools and MCP servers switched off, proven by a live write test. Advice shows up in each item's Checkpoints tab.
 
 ## How agents talk to Swarm
 
@@ -268,6 +275,26 @@ Each agent runs `swarm mcp` as an MCP server. Tools: `swarm_sync`, `swarm_checkp
 | `~/.swarm/logs/` | daemon logs |
 | `~/.swarm/tmux.conf` | tmux config for agent sessions |
 | `~/.swarm/specs`, `~/.swarm/plans` | specs and plans written by spikes |
+
+## FAQ
+
+**Which coding agents does Swarm work with?** Claude Code (the default), Codex, Antigravity CLI, Cursor CLI, Muse and Grok Build. Install at least one and sign in, then pick a different agent for each role if you like.
+
+**Which systems does Swarm run on?** macOS 14 or later, and Linux with a systemd user session. The menu bar app is macOS only. On Linux the board, the CLI and desktop notifications cover the same ground.
+
+**Where does Swarm keep its data?** In `~/.swarm` on your machine: the board and agent history in `swarm.db`, a markdown knowledge base and logs. The specs and plans that spikes write are in `~/.swarm/specs` and `~/.swarm/plans`, not in your repositories.
+
+**Whose name goes on the commits?** Yours. Commits and pull requests are made under your name and signature, with no agent attribution. Swarm needs commit signing enabled in the repositories agents work in.
+
+**Is Swarm free and open source?** Yes, under the Apache License 2.0.
+
+**How do I install it?** Run `curl -fsSL https://swarmrun.dev/install.sh | sh` on macOS or Linux, then `swarm doctor`. See [Install](#install).
+
+**Do I approve the plan before any code is written?** Yes, for a feature or a bug fix. You approve the spec one section at a time, or the debug report, in the menu bar or in the Needs you view on the board, and nothing is built before that. A chore starts without one.
+
+**Which repositories can the agents change?** The repositories you suggest are a starting point, not a limit: the orchestrator can work in any local git repository the job needs. Agents write code in separate git worktrees, not in your checkout.
+
+More answers are on the [FAQ page](https://swarmrun.dev/faq.html).
 
 ## Troubleshooting
 
