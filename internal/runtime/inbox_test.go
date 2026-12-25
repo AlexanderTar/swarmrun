@@ -1461,3 +1461,111 @@ func TestPruneNoticeSeenDropsTurnState(t *testing.T) {
 		t.Fatal("ended session's turn entry survived the prune")
 	}
 }
+
+// digestsOf syncs like an agent that acknowledges what it read, until the inbox
+// is empty, and returns the digests it was given.
+func digestsOf(t *testing.T, s *Store, sessionID string) []heldDigest {
+	t.Helper()
+	var out []heldDigest
+	var ack []string
+	for range 50 {
+		res, err := s.Sync(t.Context(), sessionID, ack, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Messages) == 0 {
+			return out
+		}
+		ack = nil
+		for _, m := range res.Messages {
+			ack = append(ack, m.MsgID)
+			if m.Kind != "digest" {
+				continue
+			}
+			if len(m.Payload) > maxDigest {
+				t.Errorf("a digest is %d bytes, want at most %d", len(m.Payload), maxDigest)
+			}
+			var d heldDigest
+			if err := json.Unmarshal(m.Payload, &d); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, d)
+		}
+	}
+	t.Fatal("the inbox never empties")
+	return nil
+}
+
+type heldDigest struct {
+	Lines []string `json:"lines"`
+	More  string   `json:"more"`
+}
+
+// BUG-303: whatever shape a held message has, the digest says what was in it.
+func TestDigestKeepsWhatHeldMessagesSay(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		held  []string
+		lines []string
+	}{
+		{"a digest folded again", []string{
+			`{"lines":["progress_deadlock x1 while claude exhausted: w1","no_ack x2 while claude exhausted: w2"],"suppressed":true}`,
+			`{"event":"progress","agent":"w3","item":"TASK-3","checkpoint":{"summary":"step 3 done"}}`,
+		}, []string{"progress_deadlock x1 while claude exhausted: w1", "no_ack x2 while claude exhausted: w2", "TASK-3 · w3 · step 3 done"}},
+		{"a relay without a checkpoint", []string{`{"event":"failed","agent":"w1","item":"TASK-1","reason":"no such model"}`},
+			[]string{`failed from w1 (TASK-1): "no such model"`}},
+		{"a relay about a checkpoint", []string{`{"event":"progress_deadlock","agent":"w1","item":"TASK-1","checkpoint":{"summary":"half way"}}`},
+			[]string{`progress_deadlock from w1 (TASK-1): "half way"`}},
+		{"a relay too long for a line", []string{`{"event":"failed","agent":"w1","item":"TASK-1","reason":"` + strings.Repeat("x", 600) + `"}`},
+			[]string{`failed from w1 (TASK-1): "` + strings.Repeat("x", 374) + "… (cut)"}},
+		{"a long unknown shape", []string{`{"note":"` + strings.Repeat("x", 200) + `"}`},
+			[]string{`{"note":"` + strings.Repeat("x", 111) + "… (cut)"}},
+		{"an unknown shape", []string{`{"note":"look here"}`}, []string{`{"note":"look here"}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, _, _ := newStore(t)
+			_, w, ses := worker(t, s)
+			if _, err := s.DB.ExecContext(t.Context(), `UPDATE messages SET state = 'acked'`); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range tc.held {
+				enq(t, s, w.ID, w.RootItemID, "digest", p, 1)
+			}
+			got := digestsOf(t, s, ses.ID)
+			if len(got) != 1 || !slices.Equal(got[0].Lines, tc.lines) || got[0].More != "" {
+				t.Fatalf("digests = %+v, want one with %q", got, tc.lines)
+			}
+		})
+	}
+}
+
+// Held messages that do not fit one digest are not dropped: it says how many are
+// left, and they come once it is acknowledged.
+func TestDigestOverflowSaysWhatIsLeftAndDeliversIt(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	_, w, ses := worker(t, s)
+	if _, err := s.DB.ExecContext(t.Context(), `UPDATE messages SET state = 'acked'`); err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i := range 20 {
+		summary := fmt.Sprintf("step %02d %s", i, strings.Repeat("x", 200))
+		enq(t, s, w.ID, w.RootItemID, "digest",
+			fmt.Sprintf(`{"event":"progress","agent":"w","item":"TASK-1","checkpoint":{"summary":%q}}`, summary), 1)
+		want = append(want, "TASK-1 · w · "+summary)
+	}
+	var got []string
+	for _, d := range digestsOf(t, s, ses.ID) {
+		got = append(got, d.Lines...)
+		left := len(want) - len(got)
+		if left == 0 && d.More != "" || left > 0 && !strings.Contains(d.More, fmt.Sprintf("%d more held messages", left)) {
+			t.Errorf("with %d messages left the digest says %q", left, d.More)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%d of %d held messages were shown", len(got), len(want))
+	}
+}

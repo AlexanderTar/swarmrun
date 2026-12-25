@@ -760,11 +760,12 @@ func (s *Store) WakeLoop(ctx context.Context, every time.Duration) {
 	}
 }
 
-// flushSuppressed delivers one digest per agent holding suppressed rows for
-// kind, then deletes the rows. Held outcome relays (wholeRelayEvents) go out first
-// as their own relay messages with the full payload; the digest precedes the reset wake in the same
-// batch, so the parent learns what piled up while it was quota-dead at the
-// cost of one message instead of hundreds.
+// flushSuppressed delivers a digest per agent holding suppressed rows for kind
+// (more than one when a single one would be too long), then deletes the rows.
+// Held outcome relays (wholeRelayEvents) go out first as their own relay
+// messages with the full payload; the digest precedes the reset wake in the same
+// batch, so the parent learns what piled up while it was quota-dead at the cost
+// of a message or two instead of hundreds.
 func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 	type supRow struct {
 		agentID, rootItemID, event, sample string
@@ -810,42 +811,55 @@ func (s *Store) flushSuppressed(ctx context.Context, kind AgentKind) error {
 					sample = string(held[len(held)-1])
 				}
 			}
-			if len(sample) > 120 {
-				sample = sample[:120]
+			if short, cut := truncateRunes(sample, 120); cut {
+				sample = short + cutMark
 			}
 			lines = append(lines, fmt.Sprintf("%s x%d while %s exhausted: %s", g.event, count, kind, sample))
 		}
-		for {
-			body, err := json.Marshal(map[string]any{"lines": lines, "suppressed": true})
-			if err != nil {
-				return err
-			}
-			if len(body) <= maxDigest || len(lines) == 0 {
-				err := s.tx(ctx, func(tx *sql.Tx) error {
-					for _, p := range whole {
-						if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "relay", Origin: "daemon",
-							ToAgentID: id, RootItemID: root, Payload: p}); err != nil {
-							return err
-						}
-					}
-					if len(lines) > 0 {
-						if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
-							ToAgentID: id, RootItemID: root, Payload: body}); err != nil {
-							return err
-						}
-					}
-					_, err := tx.ExecContext(ctx, `DELETE FROM suppressed_relays WHERE agent_id = ?`, id)
-					return err
-				})
-				if err != nil {
+		bodies, err := suppressedDigests(lines)
+		if err != nil {
+			return err
+		}
+		err = s.tx(ctx, func(tx *sql.Tx) error {
+			for _, p := range whole {
+				if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "relay", Origin: "daemon",
+					ToAgentID: id, RootItemID: root, Payload: p}); err != nil {
 					return err
 				}
-				break
 			}
-			lines = lines[:len(lines)-1]
+			for _, body := range bodies {
+				if _, err := s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
+					ToAgentID: id, RootItemID: root, Payload: body}); err != nil {
+					return err
+				}
+			}
+			_, err := tx.ExecContext(ctx, `DELETE FROM suppressed_relays WHERE agent_id = ?`, id)
+			return err
+		})
+		if err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// suppressedDigests renders the lines as digest payloads, one unless they would
+// pass maxDigest: no line is dropped.
+func suppressedDigests(lines []string) ([]json.RawMessage, error) {
+	var out []json.RawMessage
+	for len(lines) > 0 {
+		for n := len(lines); ; n-- {
+			body, err := json.Marshal(map[string]any{"lines": lines[:n], "suppressed": true})
+			if err != nil {
+				return nil, err
+			}
+			if n == 1 || len(body) <= maxDigest-digestRoom {
+				out, lines = append(out, body), lines[n:]
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 // quotaWakePending reports whether a quota-reset wake has anything to give

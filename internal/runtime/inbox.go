@@ -515,45 +515,83 @@ func split(rows []Message) (deferred, immediate []Message) {
 	return deferred, immediate
 }
 
-// digestPayload is one deferred relay's shape, enough to render one digest line.
-type digestPayload struct {
-	Event      string `json:"event"`
-	Agent      string `json:"agent"`
-	Item       string `json:"item"`
-	Checkpoint struct {
-		Summary string `json:"summary"`
-	} `json:"checkpoint"`
+// maxDigestLine is the longest line a digest gives one held relay, in runes; a
+// longer one ends in cutMark.
+const maxDigestLine = 400
+
+// cutMark ends a line that does not show all of its message.
+const cutMark = "… (cut)"
+
+// digestRoom is what foldDigest's note about left-out messages may take of
+// maxDigest, so a digest built below maxDigest-digestRoom still fits with it.
+const digestRoom = 200
+
+// digestLines says what one deferred message holds: the lines of a digest that
+// is folded again, "KEY · agent · summary" for a progress checkpoint, and the
+// event, agent and detail of any other relay.
+func digestLines(payload json.RawMessage) []string {
+	var p struct {
+		Lines      []string `json:"lines"`
+		Event      string   `json:"event"`
+		Agent      string   `json:"agent"`
+		Item       string   `json:"item"`
+		Checkpoint struct {
+			Summary string `json:"summary"`
+		} `json:"checkpoint"`
+	}
+	_ = json.Unmarshal(payload, &p) // an unknown shape is previewed below
+	var line string
+	whole := true
+	switch {
+	case len(p.Lines) > 0:
+		return p.Lines
+	case p.Event == "progress" && p.Checkpoint.Summary != "":
+		line = fmt.Sprintf("%s · %s · %s", p.Item, p.Agent, p.Checkpoint.Summary)
+	case p.Event != "":
+		line, _ = summarizeFor("relay", payload)
+	default:
+		line, whole = summarizeFor("", payload)
+	}
+	line, cut := truncateRunes(line, maxDigestLine)
+	if cut || !whole {
+		line += cutMark
+	}
+	return []string{line}
 }
 
-// foldDigest inserts one digest message whose payload lists "KEY · agent ·
-// summary" per deferred row (capped at 1500 bytes) and acks the folded rows in
-// the same transaction (I19).
+// foldDigest inserts one digest message that says what each deferred row holds
+// (digestLines, about maxDigest bytes) and acks the folded rows in the same
+// transaction (I19). Rows that do not fit stay in the inbox for the sync after
+// this digest is acknowledged, and "more" says how many.
 func (s *Store) foldDigest(ctx context.Context, tx *sql.Tx, a Agent, deferred []Message) (Message, error) {
 	var lines []string
-	for _, m := range deferred {
-		var p digestPayload
-		json.Unmarshal(m.Payload, &p)
-		lines = append(lines, fmt.Sprintf("%s · %s · %s", p.Item, p.Agent, p.Checkpoint.Summary))
-	}
-	for {
-		body, err := json.Marshal(map[string]any{"lines": lines})
+	var body []byte
+	folded := 0
+	for i, m := range deferred {
+		lines = append(lines, digestLines(m.Payload)...)
+		payload := map[string]any{"lines": lines}
+		if left := len(deferred) - i - 1; left > 0 {
+			payload["more"] = fmt.Sprintf("%d more held messages did not fit. Acknowledge this digest, then call swarm_sync again to read them.", left)
+		}
+		b, err := json.Marshal(payload)
 		if err != nil {
 			return Message{}, err
 		}
-		if len(body) <= maxDigest || len(lines) == 0 {
-			for _, m := range deferred {
-				if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ?
-					WHERE id = ?`, db.Millis(s.Now()), m.ID); err != nil {
-					return Message{}, err
-				}
-			}
-			// Ungated on purpose: these rows predate any outage and the digest
-			// compresses them rather than adding load.
-			return s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
-				ToAgentID: a.ID, RootItemID: a.RootItemID, Payload: body})
+		if i > 0 && len(b) > maxDigest {
+			break
 		}
-		lines = lines[:len(lines)-1]
+		body, folded = b, i+1
 	}
+	for _, m := range deferred[:folded] {
+		if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ?
+			WHERE id = ?`, db.Millis(s.Now()), m.ID); err != nil {
+			return Message{}, err
+		}
+	}
+	// Ungated on purpose: these rows predate any outage and the digest
+	// compresses them rather than adding load.
+	return s.enqueueRaw(ctx, tx, Message{Kind: "digest", Origin: "daemon",
+		ToAgentID: a.ID, RootItemID: a.RootItemID, Payload: body})
 }
 
 // envelopes marks each row delivered (delivery_count + 1) and builds its Envelope.
