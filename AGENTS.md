@@ -22,6 +22,8 @@ A finished turn is a hook close (`Store.SessionIdle`, internal/runtime/turn.go),
 
 A worker that ended its turn while its own background command still runs is not stalled on claude, muse or grok: the harness wakes it on exit, so the daemon holds `progress_deadlock` and `agent.stale` while the pane shows the command running (60-minute cap, then the relay carries `background_running`). Cause, the per-kind wake matrix and the `BackgroundWaker` rule: docs/adding-an-agent-kind.md, the BUG-172 notes.
 
+The hook client hangs up after 1.5 s and never retries, so state the daemon must not lose (a user's answer to a native question) is never saved under the hook request's context, and a daemon wake in any wrapper must satisfy `IsDaemonPrompt`, or it counts as the user's answer. Rules, detection (`grep 'hook: resolve question for' ~/.swarm/logs/daemon.err.log`) and guard: docs/adding-an-agent-kind.md, "Answers outlive the hook client".
+
 An adapter that isolates HOME must link the shared swarm folders with `linkSwarmShared` (`internal/adapter/swarmhome.go`); never link `run/` (cycle). Details: docs/adding-an-agent-kind.md section 9, "From isolating HOME".
 
 A grok launch that fails with "Couldn't start agent." usually means macOS `fseventsd` is overloaded (grok's startup waits on it for minutes), not a broken grok or config; the Swarm grok home must never self-update away from the probed build. Cause, detection (`grep '"connect finished"' ~/.swarm/grok/logs/unified.jsonl | tail -5`, `swarm doctor`) and the traps: docs/adding-an-agent-kind.md, the TASK-1438 grok notes.
