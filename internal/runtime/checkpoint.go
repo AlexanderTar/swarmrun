@@ -2075,7 +2075,10 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 		if !ses.State.Live() {
 			return &items.Error{Code: items.CodeConflict, Message: "This session is not live."}
 		}
-		if in.Kind == Handoff {
+		// Root Done leaves an orchestrator running for post-merge work, so one
+		// that is being paused may still save its place (BUG-272): progress and
+		// completed are refused while pausing, and handoff is the only way out.
+		if in.Kind == Handoff && !(a.Role == RoleOrchestrator && ses.State.Pausing()) {
 			done, err := s.rootIsDone(ctx, tx, a.RootItemID)
 			if err != nil {
 				return err
@@ -2500,13 +2503,8 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 			return err
 		}
 
-		// BUG-16: only ack what swarm_sync has delivered; a pending message
-		// seen only in a cut inbox notice stays pending so its body arrives.
-		for _, id := range in.Processed {
-			if _, err := tx.ExecContext(ctx, `UPDATE messages SET state = 'acked', acked_at = ?
-				WHERE id = ? AND to_agent_id = ? AND state = 'delivered'`, db.Millis(s.Now()), id, a.ID); err != nil {
-				return err
-			}
+		if err := s.ackProcessed(ctx, tx, a.ID, in.Processed); err != nil {
+			return err
 		}
 
 		switch in.Kind {
@@ -2756,11 +2754,11 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 	}
 	// P9 (spec B4): a completed or failed checkpoint from a workflow agent
 	// triggers advance after commit -- the engine reads the state this
-	// checkpoint just wrote (workflow_runs.state, verdict/findings).
+	// checkpoint just wrote (workflow_runs.state, verdict/findings). It runs
+	// after the reply: advance starts the next step's agent, which can wait
+	// minutes on plugins.lock, and the MCP client gives up at 60 s (BUG-237).
 	if wfHasRun && (in.Kind == CompletedCkp || in.Kind == FailedCkp) {
-		if err := s.advance(postCommitCtx, wfRun.WorkflowID); err != nil {
-			s.logf("checkpoint: advance %s: %v", wfRun.WorkflowID, err)
-		}
+		s.advanceInBackground(postCommitCtx, wfRun.WorkflowID)
 	}
 	// Batch 2 checkpoint binding: a handoff checkpoint written while
 	// pausing claims preservation is saved. With a pending handoff/recover

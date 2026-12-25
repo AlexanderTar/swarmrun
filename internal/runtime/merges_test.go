@@ -160,6 +160,25 @@ func TestFinishingPRAlreadyMergedIsDone(t *testing.T) {
 	}
 }
 
+// BUG-274: a finishing checkpoint acknowledges its processed ids like any other.
+func TestFinishingAcksItsProcessedMessages(t *testing.T) {
+	t.Parallel()
+	s, a, ses, _, _ := finishFixture(t, "https://github.com/o/proj.git", "auto")
+	fakeGH(s, map[string]execx.Result{prView(prURL): {Out: ghOpenArmed}})
+	id := enq(t, s, a.ID, a.RootItemID, "finding", `{"body":"the build is green"}`, 1).ID
+	if _, err := s.WriteCheckpoint(t.Context(), ses, CheckpointInput{Kind: Finishing, Summary: "PR open",
+		PRs: []FinishPR{{Repo: "proj", URL: prURL}}, Processed: []string{id}}); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT state FROM messages WHERE id = ?`, id).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	if state != "acked" {
+		t.Fatalf("a message in a finishing checkpoint's processed is %s, want acked", state)
+	}
+}
+
 func TestFinishingLocalMerge(t *testing.T) {
 	t.Parallel()
 	s, _, ses, key, _ := finishFixture(t, "", "local")

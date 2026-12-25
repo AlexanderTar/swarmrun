@@ -12,7 +12,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -132,7 +134,7 @@ func (s *Shim) forward(ctx context.Context, line []byte) {
 	body, err := s.post(ctx, line)
 	if err != nil {
 		if len(head.ID) > 0 {
-			s.writeLine(rpcError(head.ID, -32603, "The Swarm daemon is unavailable: "+err.Error()))
+			s.writeLine(rpcError(head.ID, -32603, postErrorText(head.Method, err)))
 		}
 		return
 	}
@@ -143,6 +145,17 @@ func (s *Shim) forward(ctx context.Context, line []byte) {
 		body = addChannelCapability(body)
 	}
 	s.writeLine(body)
+}
+
+// postErrorText is what the agent reads when post fails. Only a connection that
+// was never made proves the daemon did nothing. After that a tool call may have
+// been carried out even though the answer timed out or the connection dropped.
+func postErrorText(method string, err error) string {
+	if op, ok := errors.AsType[*net.OpError](err); method != "tools/call" || ok && op.Op == "dial" {
+		return "The Swarm daemon is unavailable: " + err.Error()
+	}
+	return "The Swarm daemon did not answer: " + err.Error() +
+		". If this call writes, the write may have been saved: check with swarm_read before sending it again."
 }
 
 // post sends one JSON-RPC message to the daemon's stateless streamable-HTTP

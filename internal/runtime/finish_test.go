@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -330,6 +331,75 @@ func TestHandoffRefusedOnceTheRootIsDone(t *testing.T) {
 	}
 	if _, err := s.WriteCheckpoint(ctx, ses, CheckpointInput{Kind: CompletedCkp, Summary: "all done"}); err != nil {
 		t.Fatalf("completed after acceptance: %v", err)
+	}
+}
+
+// BUG-272: root Done leaves the orchestrator running for post-merge work, so
+// pausing it must leave a way to save: handoff is accepted while its session is
+// pausing and parks it resumable. A daemon-written completed from an older
+// binary on the same agent changes nothing.
+func TestPausingOrchestratorOnADoneRootCanHandOff(t *testing.T) {
+	t.Parallel()
+	for _, legacyNote := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacyNote=%v", legacyNote), func(t *testing.T) {
+			t.Parallel()
+			s, tm, at := clockStore(t)
+			ctx := t.Context()
+			orch, _, _ := worker(t, s)
+			ses, err := s.LatestSession(ctx, orch.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			finishRoot(t, s, "EPIC-1")
+			if legacyNote {
+				insertLegacyRootDoneNote(t, s, orch, ses)
+			}
+			if _, err := s.Pause(ctx, orch.Name, "session"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Sync(ctx, ses.ID, nil, 20); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: Handoff,
+				Summary: "the deploy check is still to do", Next: []string{"check the deploy"}}); err != nil {
+				t.Fatalf("handoff while pausing on a Done root: %v", err)
+			}
+
+			tm.env[ses.TmuxName] = map[string]string{"SWARM_SESSION": ses.ID}
+			at.Advance(killAfterHandoff + time.Second)
+			if err := s.TickPause(ctx); err != nil {
+				t.Fatal(err)
+			}
+			panes(tm) // the pane is gone
+			at.Advance(spawnGracePeriod + time.Second)
+			for range 2 { // the first tick may only open the missing-pane grace
+				if err := s.Reconcile(ctx); err != nil {
+					t.Fatal(err)
+				}
+				at.Advance(spawnGracePeriod + time.Second)
+			}
+			got, _ := s.Agent(ctx, orch.Name)
+			if ses, _ = s.LatestSession(ctx, orch.ID); ses.State != Paused || got.State != AgentActive {
+				t.Fatalf("session %s, agent %s; want paused/active (resumable)", ses.State, got.State)
+			}
+		})
+	}
+}
+
+// A worker pausing on a Done root still gets the refusal: root Done finishes
+// workers, so a handoff would only park one that nobody resumes.
+func TestPausingWorkerOnADoneRootCannotHandOff(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	ctx := t.Context()
+	_, w, wSes := worker(t, s)
+	finishRoot(t, s, "EPIC-1")
+	if _, err := s.Pause(ctx, w.Name, "session"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := s.WriteCheckpoint(ctx, wSes.ID, CheckpointInput{Kind: Handoff, Summary: "saving my place"})
+	if ie, ok := errors.AsType[*items.Error](err); !ok || ie.Message != errRootAcceptedHandoff {
+		t.Fatalf("err = %v, want %q", err, errRootAcceptedHandoff)
 	}
 }
 

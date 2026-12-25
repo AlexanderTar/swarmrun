@@ -479,9 +479,12 @@ func serve(ctx context.Context, cfg daemonConfig) error {
 			serveErr = err
 		}
 	}
-	// wait for the loops before the db closes, but never past the grace period
+	// wait for the loops before the db closes, but never past the grace period.
+	// Then for the workflow advances: a checkpoint already answered, or the last
+	// reconcile tick, may still be starting an agent, and neither can add another now.
+	running.Add(1)
 	loopsDone := make(chan struct{})
-	go func() { bg.Wait(); close(loopsDone) }()
+	go func() { bg.Wait(); dm.rt.WaitAdvances(); running.Add(-1); close(loopsDone) }()
 	select {
 	case <-loopsDone:
 	case <-time.After(time.Until(deadline)):

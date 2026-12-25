@@ -96,9 +96,7 @@ func (s *Store) endIfUsageLimited(ctx context.Context, a Agent, ses Session, ad 
 	err := s.DB.QueryRowContext(ctx, `SELECT workflow_id FROM workflow_runs WHERE agent_id = ?
 		ORDER BY round DESC, created_at DESC LIMIT 1`, a.ID).Scan(&workflowID)
 	if err == nil {
-		if err := s.advance(context.WithoutCancel(ctx), workflowID); err != nil {
-			s.logf("usage limit: advance %s: %v", workflowID, err)
-		}
+		s.advanceInBackground(ctx, workflowID)
 	}
 	return true, nil
 }

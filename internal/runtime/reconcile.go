@@ -876,7 +876,12 @@ const spawnGracePeriod = 10 * time.Second
 // workflow's waiting run start (spec B4 Budget/Triggers). Both are
 // best-effort: a failure here is logged, never allowed to break the
 // reconcile tick that already committed its own real state change.
+//
+// A session still inside startSession is not dead: its pane does not exist yet.
 func (s *Store) resolveDead(ctx context.Context, r liveRow, p Pane, paneKnown bool) error {
+	if _, launching := s.launching.Load(r.SessionID); launching {
+		return nil
+	}
 	err := s.resolveDeadInner(ctx, r, p, paneKnown)
 	if err != nil {
 		return err
@@ -1064,9 +1069,7 @@ func (s *Store) resolveDeadInner(ctx context.Context, r liveRow, p Pane, paneKno
 			return nil
 		})
 		if err == nil && hasRun {
-			if aerr := s.advance(context.WithoutCancel(ctx), run.WorkflowID); aerr != nil {
-				s.logf("reconcile: advance %s: %v", run.WorkflowID, aerr)
-			}
+			s.advanceInBackground(ctx, run.WorkflowID)
 		}
 		return err
 	}

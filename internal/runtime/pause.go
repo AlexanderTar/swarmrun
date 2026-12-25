@@ -309,6 +309,9 @@ func (s *Store) TickPause(ctx context.Context) error {
 		return err
 	}
 	for _, r := range rows {
+		if _, launching := s.launching.Load(r.SessionID); launching {
+			continue // no pane to send keys to yet; the deadline applies once there is
+		}
 		switch {
 		case r.State == Stopping && !r.HandoffAt.IsZero() && s.Now().Sub(r.HandoffAt) >= killAfterHandoff:
 			if err := s.killIfOurs(ctx, r); err != nil {

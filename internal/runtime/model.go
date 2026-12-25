@@ -405,9 +405,11 @@ type UsageReader interface {
 // Task 12 adds Tmux/Adapters/Worktree/Notify/Bin/DaemonURL/OSEnv/BaseEnv/After;
 // Task 26 adds Advisor.
 type Store struct {
-	mcp         mcpTrackers // the MCP add detector (mcpdetect.go)
-	reqHandlers reqHandlers // item-less request kinds' decision handlers (requesthandlers.go)
-	pluginHolds pluginHolds // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
+	mcp         mcpTrackers  // the MCP add detector (mcpdetect.go)
+	reqHandlers reqHandlers  // item-less request kinds' decision handlers (requesthandlers.go)
+	advances    atomic.Int32 // background workflow advances still running (advanceInBackground)
+	launching   sync.Map     // ids of sessions inside startSession: no pane yet, not crashed (resolveDead, TickPause)
+	pluginHolds pluginHolds  // plugins.lock holds of launches that have not seen their first hook (pluginlock.go)
 
 	DB       *db.DB
 	Events   *events.Store

@@ -1624,6 +1624,11 @@ func (s *Store) startSession(ctx context.Context, a Agent, attempt, generation i
 		StartedAt:  s.now(),
 	}
 
+	// Until this returns the session has a row but no pane, for as long as
+	// holdPluginsForLaunch waits; reconcile must not take that for a crash. In
+	// memory only, so a daemon that dies here leaves a session reconcile clears.
+	s.launching.Store(ses.ID, true)
+	defer s.launching.Delete(ses.ID)
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO sessions
 			(id, agent_id, attempt, generation, provider_session_id, token_hash, tmux_name, cwd, cwd_kind, state, started_at, pending_name)
@@ -1903,7 +1908,7 @@ func (s *Store) failSessionWith(ctx context.Context, a Agent, ses Session, paneT
 	// A workflow run whose launch failed otherwise waits for the next workflow
 	// tick before it auto-retries or escalates (TASK-1438, BUG-127: a failed
 	// launch sat "active" for ~15 s). Advance now, like the crashed path does.
-	s.advanceAgentWorkflow(ctx, a.ID, "failSession")
+	s.advanceAgentWorkflow(ctx, a.ID)
 	return nil
 }
 
@@ -1911,24 +1916,20 @@ func (s *Store) failSessionWith(ctx context.Context, a Agent, ses Session, paneT
 // row, if any, so a session that just ended (failed launch, cancel) is
 // auto-retried or escalated now instead of at the next 30 s stall scan.
 // A caller already inside advance (startSession's synchronous error path) or
-// CancelWorkflow tearing the workflow down holds its lock, so the TryLock
+// CancelWorkflow tearing the workflow down holds its lock, so the advanceRunning
 // guard skips instead of deadlocking; a workflow that is no longer 'running'
 // makes advance a no-op, so a cancelled workflow never escalates here.
-func (s *Store) advanceAgentWorkflow(ctx context.Context, agentID, caller string) {
+func (s *Store) advanceAgentWorkflow(ctx context.Context, agentID string) {
 	var workflowID string
 	err := s.DB.QueryRowContext(ctx, `SELECT workflow_id FROM workflow_runs WHERE agent_id = ?
 		ORDER BY round DESC, created_at DESC LIMIT 1`, agentID).Scan(&workflowID)
 	if err != nil {
 		return
 	}
-	lock := lockForWorkflow(workflowID)
-	if !lock.TryLock() {
+	if advanceRunning(workflowID) {
 		return
 	}
-	lock.Unlock()
-	if aerr := s.advance(context.WithoutCancel(ctx), workflowID); aerr != nil {
-		s.logf("%s: advance %s: %v", caller, workflowID, aerr)
-	}
+	s.advanceInBackground(ctx, workflowID)
 }
 
 // stripANSI strips terminal escape sequences before a StartupDialogs regex
@@ -2247,7 +2248,7 @@ func (s *Store) Cancel(ctx context.Context, name, sessionID, requestID string) (
 	}
 	// A step agent's cancel ends its run: escalate the workflow now (BUG-173,
 	// BUG-174) rather than leaving it 'running' for the stall scan.
-	s.advanceAgentWorkflow(ctx, a.ID, "cancel")
+	s.advanceAgentWorkflow(ctx, a.ID)
 	return out, nil
 }
 
