@@ -114,3 +114,67 @@ func TestSpawnWaitingForAPluginUpdateIsNeitherCrashedNorSilent(t *testing.T) {
 		}
 	}
 }
+
+// A handoff asked for while the agent's launch still waits must not take the
+// missing pane for a dead predecessor: the launch would start its pane beside
+// the successor's, under the same tmux name. It waits for the launch, lets the
+// agent save its work, and only then replaces it.
+func TestHandoffWaitsForAnAgentThatIsStillLaunching(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []ReplacementMode{ModeHandoff, ModeRecover} {
+		s, b, orch, _ := launchWaitStore(t)
+		started := len(b.tm.started)
+		waiting := startPluginUpdate(t, &b)
+		ctx, spawned := t.Context(), make(chan error, 1)
+		go func() {
+			_, _, err := s.Spawn(ctx, SpawnInput{ItemKey: "TASK-1", Role: RoleReviewer, Kind: Fake, Model: "fake-1",
+				ParentAgentID: orch.ID, Brief: BriefInput{Objective: "review it"}})
+			spawned <- err
+		}()
+		waitFor(t, waiting, "no launch waited for the plugin update")
+		reviewer := roleAgent(t, s, "reviewer")
+		first := mustSessionID(t, s, reviewer.ID)
+
+		asked := make(chan error, 1)
+		go func() {
+			_, err := s.RequestReplacement(ctx, reviewer.ID, mode, "replace", "")
+			asked <- err
+		}()
+		select {
+		case err := <-asked:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: the request waited for a launch", mode)
+		}
+		untouched := func() {
+			t.Helper()
+			if n := roleSessions(t, s, "reviewer"); n != 1 {
+				t.Fatalf("%s: %d reviewer sessions while the first one still launches, want 1", mode, n)
+			}
+			if ses, _ := s.LatestSession(ctx, reviewer.ID); !ses.State.Live() {
+				t.Fatalf("%s: the launching session was marked %s", mode, ses.State)
+			}
+		}
+		untouched()
+		b.tick(t, time.Hour) // past the pause deadline: there is nothing to stop yet
+		untouched()
+
+		b.release()
+		if err := <-spawned; err != nil {
+			t.Fatal(err)
+		}
+		if n := len(b.tm.started) - started; n != 1 {
+			t.Fatalf("%s: %d panes after the launch, want the first session's only", mode, n)
+		}
+		b.tm.onKill = func() { b.tm.env[reviewer.Name] = nil } // the pane ends with its kill
+		for range 3 {
+			b.tick(t, 5*time.Second)
+		}
+		ses, _ := s.LatestSession(ctx, reviewer.ID)
+		if got := b.tm.env[reviewer.Name]["SWARM_SESSION"]; ses.ID == first || !ses.State.Live() || got != ses.ID || len(b.tm.started)-started != 2 {
+			t.Fatalf("%s: latest session %s is %s and the pane runs %s; want the live successor of %s", mode, ses.ID, ses.State, got, first)
+		}
+	}
+}
