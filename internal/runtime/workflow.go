@@ -1142,18 +1142,14 @@ func (s *Store) artifactContextLines(ctx context.Context, itemID string) ([]stri
 	return out, rows.Err()
 }
 
-// roundFindingLines renders a fresh (round > 1) build step spawn's most
-// recent fix-round findings into brief Context lines (fix round 2, finding
-// 4). A normal fix loop always retries the SAME builder agent
-// (applyRetryFix's Retry() call, which delivers findings as an
-// assignment_update message) -- a fresh spawn at round > 1 is only reached
-// via ResumeWorkflow's own resumeBumpsRound bumping the round after a
-// crashed/stale escalation, and that agent has no prior brief to update and
-// no session to message: its first brief is the only chance these findings
-// have to ever reach it. Reuses the tdd gate's lookup
-// (findFixStepsFor/fixRoundFindings): the latest review round before this
-// run, not exactly round-1, so a cancelled build in between does not hide
-// the findings.
+// roundFindingLines renders the latest fix-round findings as brief Context
+// lines for a build step at round > 1. Two paths reach it through stepBrief:
+// nextRoundBrief, when the same builder starts its next round (applyRetryFix
+// also sends it the findings as a message), and a fresh spawn after
+// ResumeWorkflow bumped the round, whose first brief is the only place it can
+// see them. Reuses the tdd gate's lookup (findFixStepsFor/fixRoundFindings):
+// the latest review round before this run, not exactly round-1, so a cancelled
+// build in between does not hide the findings.
 func (s *Store) roundFindingLines(ctx context.Context, workflowID string, spec *workflow.Spec, buildStepID string, round int) ([]string, error) {
 	var findings []workflow.Finding
 	for _, fixStep := range findFixStepsFor(spec, buildStepID) {
@@ -1506,8 +1502,9 @@ func (s *Store) applyRetryFix(ctx context.Context, wf wfRow, it items.Item, acti
 // nextRoundBrief renders builder a's brief for action's round the way a fresh
 // spawn would, under a's own name and parent. contextText is the full Context as an
 // update when the cap cut it out of the brief, else "". Text the user added at a
-// restart or handoff is in the item's description too (appendTaskDescription),
-// so it survives.
+// restart or handoff survives because appendTaskDescription also adds it to the
+// item's description. The exception: when that write failed (it is logged), the
+// text is only in the stored brief, and this rebuild drops it.
 func (s *Store) nextRoundBrief(ctx context.Context, wf wfRow, it items.Item, action workflow.Action, role string, a Agent) (brief, contextText string, err error) {
 	in, _, err := s.stepBrief(ctx, wf, it, wfRunRow{StepID: action.StepID, Role: role, Round: action.Round})
 	if err != nil {
