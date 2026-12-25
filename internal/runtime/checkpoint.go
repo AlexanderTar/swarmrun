@@ -2754,11 +2754,11 @@ func (s *Store) WriteCheckpoint(ctx context.Context, sessionID string, in Checkp
 	}
 	// P9 (spec B4): a completed or failed checkpoint from a workflow agent
 	// triggers advance after commit -- the engine reads the state this
-	// checkpoint just wrote (workflow_runs.state, verdict/findings).
+	// checkpoint just wrote (workflow_runs.state, verdict/findings). It runs
+	// after the reply: advance starts the next step's agent, which can wait
+	// minutes on plugins.lock, and the MCP client gives up at 60 s (BUG-237).
 	if wfHasRun && (in.Kind == CompletedCkp || in.Kind == FailedCkp) {
-		if err := s.advance(postCommitCtx, wfRun.WorkflowID); err != nil {
-			s.logf("checkpoint: advance %s: %v", wfRun.WorkflowID, err)
-		}
+		s.advanceAfterReply(postCommitCtx, wfRun.WorkflowID)
 	}
 	// Batch 2 checkpoint binding: a handoff checkpoint written while
 	// pausing claims preservation is saved. With a pending handoff/recover

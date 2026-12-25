@@ -772,6 +772,34 @@ func (s *Store) advance(ctx context.Context, workflowID string) error {
 	return nil
 }
 
+// advanceAfterReply advances workflowID in the background, for a caller that
+// must answer its request first. advance's per-workflow lock and guarded
+// claims keep it exactly-once against every other trigger, and if the daemon
+// dies before it ran, recoverWorkflows picks the workflow up from its rows.
+func (s *Store) advanceAfterReply(ctx context.Context, workflowID string) {
+	s.advances.Add(1)
+	s.go_(func() {
+		defer s.advances.Done()
+		if err := s.advance(ctx, workflowID); err != nil {
+			s.logf("advance %s: %v", workflowID, err)
+		}
+	})
+}
+
+// WaitAdvances blocks until no background advance is running. The daemon calls
+// it on shutdown, within its grace period, before the database closes.
+func (s *Store) WaitAdvances() { s.advances.Wait() }
+
+// advanceRunning reports that some goroutine is inside advance for workflowID.
+func advanceRunning(workflowID string) bool {
+	lock := lockForWorkflow(workflowID)
+	if !lock.TryLock() {
+		return true
+	}
+	lock.Unlock()
+	return false
+}
+
 // healStrandedActiveRuns marks an 'active' run 'failed' or 'cancelled' when
 // its own agent's latest session is no longer live (Opus review, fix round
 // 2, finding 1): a startup failure via watchStartup->failSession, a direct
@@ -1879,6 +1907,11 @@ func (s *Store) recoverWorkflows(ctx context.Context) error {
 		return err
 	}
 	for _, id := range ids {
+		if advanceRunning(id) {
+			// Not stalled: its advance may be waiting minutes to launch the next
+			// agent, and the whole reconcile tick would wait with it.
+			continue
+		}
 		if err := s.advance(ctx, id); err != nil {
 			s.logf("reconcile: recover workflow %s: %v", id, err)
 		}

@@ -328,10 +328,52 @@ func TestToolCallWithTheDaemonDownReturnsAnError(t *testing.T) {
 		} `json:"error"`
 	}
 	json.Unmarshal([]byte(strings.TrimSpace(out.String())), &resp)
-	if resp.ID != 7 || resp.Error.Message == "" {
+	if resp.ID != 7 || !strings.Contains(resp.Error.Message, "unavailable") || strings.Contains(resp.Error.Message, "saved") {
 		t.Fatalf("response = %q", out.String())
 	}
 	pw.Close()
+}
+
+// BUG-237: when the daemon took the request but the answer never came, the
+// write may be in: the caller must check before sending it again, not read the
+// error as a failed write.
+func TestToolCallWithNoAnswerSaysTheWriteMayBeSaved(t *testing.T) {
+	for name, handler := range map[string]func(release chan struct{}) http.HandlerFunc{
+		"timeout": func(release chan struct{}) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { io.Copy(io.Discard, r.Body); <-release }
+		},
+		"connection dropped": func(chan struct{}) http.HandlerFunc {
+			return func(w http.ResponseWriter, r *http.Request) { panic(http.ErrAbortHandler) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			release := make(chan struct{})
+			srv := httptest.NewServer(handler(release))
+			defer srv.Close()
+			defer close(release)
+			var out safeBuffer
+			s := &Shim{In: strings.NewReader(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"swarm_checkpoint"}}` + "\n"),
+				Out: &out, Err: io.Discard, URL: srv.URL, Token: "t", AgentKind: "codex",
+				HTTP: &http.Client{Timeout: 200 * time.Millisecond}, Log: func(string, ...any) {}}
+			if err := s.Run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			var resp struct {
+				Error struct{ Message string }
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(out.String())), &resp); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range []string{"may have been saved", "swarm_read"} {
+				if !strings.Contains(resp.Error.Message, want) {
+					t.Errorf("message = %q, want it to say %q", resp.Error.Message, want)
+				}
+			}
+			if strings.Contains(resp.Error.Message, "unavailable") {
+				t.Errorf("message = %q reads as a write that never happened", resp.Error.Message)
+			}
+		})
+	}
 }
 
 // A notification (no id) gets no response line.

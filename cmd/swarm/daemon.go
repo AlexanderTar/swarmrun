@@ -479,6 +479,10 @@ func serve(ctx context.Context, cfg daemonConfig) error {
 			serveErr = err
 		}
 	}
+	// A checkpoint already answered may still be starting its workflow's next
+	// agent; no handler can add one more now that the server has shut down.
+	running.Add(1)
+	bg.Go(func() { defer running.Add(-1); dm.rt.WaitAdvances() })
 	// wait for the loops before the db closes, but never past the grace period
 	loopsDone := make(chan struct{})
 	go func() { bg.Wait(); close(loopsDone) }()

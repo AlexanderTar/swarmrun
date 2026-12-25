@@ -1911,7 +1911,7 @@ func (s *Store) failSessionWith(ctx context.Context, a Agent, ses Session, paneT
 // row, if any, so a session that just ended (failed launch, cancel) is
 // auto-retried or escalated now instead of at the next 30 s stall scan.
 // A caller already inside advance (startSession's synchronous error path) or
-// CancelWorkflow tearing the workflow down holds its lock, so the TryLock
+// CancelWorkflow tearing the workflow down holds its lock, so the advanceRunning
 // guard skips instead of deadlocking; a workflow that is no longer 'running'
 // makes advance a no-op, so a cancelled workflow never escalates here.
 func (s *Store) advanceAgentWorkflow(ctx context.Context, agentID, caller string) {
@@ -1921,11 +1921,9 @@ func (s *Store) advanceAgentWorkflow(ctx context.Context, agentID, caller string
 	if err != nil {
 		return
 	}
-	lock := lockForWorkflow(workflowID)
-	if !lock.TryLock() {
+	if advanceRunning(workflowID) {
 		return
 	}
-	lock.Unlock()
 	if aerr := s.advance(context.WithoutCancel(ctx), workflowID); aerr != nil {
 		s.logf("%s: advance %s: %v", caller, workflowID, aerr)
 	}
