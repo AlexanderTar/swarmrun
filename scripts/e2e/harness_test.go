@@ -611,6 +611,7 @@ func (h *harness) killPane(t *testing.T, agentName string) {
 	if socket == "" {
 		t.Fatal("SWARM_TMUX_SOCKET is not set")
 	}
+	waitForPane(t, socket, agentName)
 	out, err := exec.Command("tmux", "-L", socket, "display-message", "-p", "-t", agentName, "#{pane_pid}").CombinedOutput()
 	if err == nil {
 		pid := strings.TrimSpace(string(out))
@@ -659,6 +660,19 @@ func (h *harness) hookPost(t *testing.T, agentName, event string, toolInput map[
 	return out
 }
 
+// waitForPane waits until agentName's tmux session exists: spawn, start, retry
+// and resume reply first and start the pane afterwards.
+func waitForPane(t *testing.T, socket, agentName string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for exec.Command("tmux", "-L", socket, "has-session", "-t", "="+agentName).Run() != nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s has no tmux session 10 s after it was started", agentName)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
 // paneEnv reads one environment variable straight off the real tmux pane the
 // daemon spawned for agentName (R10): a value asserted here was proven to
 // have reached the pane, as opposed to merely being set in the Go test
@@ -669,6 +683,7 @@ func (h *harness) paneEnv(t *testing.T, agentName, key string) string {
 	if socket == "" {
 		t.Fatal("SWARM_TMUX_SOCKET is not set")
 	}
+	waitForPane(t, socket, agentName)
 	out, err := exec.Command("tmux", "-L", socket, "show-environment", "-t", agentName, key).CombinedOutput()
 	if err != nil {
 		t.Fatalf("tmux show-environment %s %s: %v: %s", agentName, key, err, out)
