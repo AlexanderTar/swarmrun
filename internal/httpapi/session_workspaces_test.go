@@ -48,6 +48,9 @@ func TestSessionWorkspacesListsLatestSessionsWithoutPerAgentWork(t *testing.T) {
 	session("done-codex", 1, "completed", "/h/work/4")
 	agent("live-codex", "codex", runtime.AgentActive) // its cwd is still in use
 	session("live-codex", 1, "running", "/h/work/5")
+	agent("live-claude", "claude", runtime.AgentActive)
+	session("live-claude", 1, "crashed", "/h/work/6")
+	session("live-claude", 2, "running", "/h/work/7")
 	agent("queued-claude", "claude", runtime.AgentQueued) // no session yet
 
 	rec := s.get(t, "/api/sessions/workspaces")
@@ -69,6 +72,7 @@ func TestSessionWorkspacesListsLatestSessionsWithoutPerAgentWork(t *testing.T) {
 	want := []string{
 		"acked-claude claude acknowledged completed /h/work/3",
 		"done-claude claude finished completed /h/work/2",
+		"live-claude claude active running /h/work/7",
 		"live-codex codex active running /h/work/5",
 	}
 	if !slices.Equal(rows, want) {

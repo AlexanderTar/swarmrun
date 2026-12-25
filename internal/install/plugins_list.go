@@ -44,6 +44,9 @@ func ParseCodexPluginList(out []byte) []InstalledPlugin {
 	return got
 }
 
+// The JSON parsers below skip an entry without a name, so a listing whose name
+// field was renamed counts as empty and listedNone reports it.
+
 // ParseMusePluginList reads `muse plugins list --json`: a record per plugin
 // with the version and where it was installed from.
 func ParseMusePluginList(out []byte) ([]InstalledPlugin, error) {
@@ -65,6 +68,9 @@ func ParseMusePluginList(out []byte) ([]InstalledPlugin, error) {
 	var got []InstalledPlugin
 	for _, pl := range f.Plugins {
 		r := pl.Record
+		if r.ID == "" {
+			continue
+		}
 		got = append(got, InstalledPlugin{Name: r.ID, Version: r.Version, Provenance: r.Source.Provenance, SourcePath: r.Source.Path})
 	}
 	return got, nil
@@ -80,6 +86,9 @@ func ParseClaudePluginList(out []byte) ([]InstalledPlugin, error) {
 	var got []InstalledPlugin
 	for _, pl := range list {
 		name, marketplace, _ := strings.Cut(pl.ID, "@")
+		if name == "" {
+			continue
+		}
 		got = append(got, InstalledPlugin{Name: name, Marketplace: marketplace, Version: pl.Version})
 	}
 	return got, nil
@@ -94,6 +103,9 @@ func ParseAgyPluginList(out []byte) ([]InstalledPlugin, error) {
 	}
 	var got []InstalledPlugin
 	for _, pl := range list {
+		if pl.Name == "" {
+			continue
+		}
 		got = append(got, InstalledPlugin{Name: pl.Name, Version: pl.Version})
 	}
 	return got, nil

@@ -184,24 +184,26 @@ func TestVersionsReadsAgysRealPluginList(t *testing.T) {
 
 // BUG-228: a listing that names no plugin while superpowers is on disk means
 // Swarm can't read the list, so the pass is a failure, not a success with
-// nothing to do. With nothing on disk it is a plain success.
+// nothing to do. With nothing on disk it is a plain success. Entries without a
+// readable name (the kind renamed the field) count as naming no plugin.
 func TestUpdateFailsAKindWhoseListIsEmptyWhileSuperpowersIsInstalled(t *testing.T) {
 	for _, tc := range []struct {
 		kind      install.Kind
 		cmd, none string
+		nameless  string
 		file      func(install.Config) string
 		body      string
 	}{
-		{install.KindAgy, "agy plugin list --json", "[]",
+		{install.KindAgy, "agy plugin list --json", "[]", `[{"plugin":"superpowers","version":"7.0.1"}]`,
 			func(c install.Config) string { return c.Gemini("config", "plugins", "superpowers", "package.json") }, `{"version":"7.0.1"}`},
-		{install.KindClaude, "claude plugin list --json", "[]",
+		{install.KindClaude, "claude plugin list --json", "[]", `[{"plugin":"superpowers@superpowers-marketplace","version":"7.0.1"}]`,
 			func(c install.Config) string { return c.Claude("plugins", "installed_plugins.json") },
 			`{"plugins":{"superpowers@superpowers-marketplace":[{"version":"7.0.1"}]}}`},
-		{install.KindCodex, "codex plugin list", "no tables here\n",
+		{install.KindCodex, "codex plugin list", "no tables here\n", "@superpowers-marketplace  installed, enabled  7.0.1\n",
 			func(c install.Config) string {
 				return c.Codex("plugins", "cache", "superpowers-marketplace", "superpowers", "7.0.1", "x")
 			}, ""},
-		{install.KindMuse, "muse plugins list --json", `{"plugins":[]}`,
+		{install.KindMuse, "muse plugins list --json", `{"plugins":[]}`, `{"plugins":[{"record":{"plugin":"superpowers","version":"7.0.1"}}]}`,
 			func(c install.Config) string {
 				return c.MuseData("plugins", "cache", "m", "superpowers", "1", "package", "package.json")
 			}, `{"version":"7.0.1"}`},
@@ -217,9 +219,12 @@ func TestUpdateFailsAKindWhoseListIsEmptyWhileSuperpowersIsInstalled(t *testing.
 			if err := os.WriteFile(tc.file(c), []byte(tc.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			got := p.Update(t.Context(), []install.Kind{tc.kind}, never)
-			if len(got) != 1 || got[0].Kind != tc.kind || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "superpowers 7.0.1") {
-				t.Fatalf("superpowers 7.0.1 on disk: results = %+v, want one failure that names it", got)
+			for _, listing := range []string{tc.none, tc.nameless} {
+				f.Responses[tc.cmd] = execx.Result{Out: listing}
+				got := p.Update(t.Context(), []install.Kind{tc.kind}, never)
+				if len(got) != 1 || got[0].Kind != tc.kind || got[0].Err == nil || !strings.Contains(got[0].Err.Error(), "superpowers 7.0.1") {
+					t.Errorf("superpowers 7.0.1 on disk, listing %q: results = %+v, want one failure that names it", listing, got)
+				}
 			}
 		})
 	}
