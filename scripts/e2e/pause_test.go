@@ -240,6 +240,11 @@ func TestScenario08PauseAllAndResume(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("old-generation token on /mcp = %d, want 401", resp.StatusCode)
 	}
+	// The child its pause took down comes back too, after the reply. Unwaited, it
+	// takes a slot in the middle of the next scenario.
+	if !h.waitForSessionState(t, child1, "running", 5*time.Second) {
+		t.Fatalf("%s session = %s, want running: its orchestrator was resumed", child1, h.sessionState(t, child1))
+	}
 }
 
 // Scenario 8's missing assertion (Fix R-1, final review): a queued spawn
