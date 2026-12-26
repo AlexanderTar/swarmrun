@@ -876,7 +876,7 @@ func (s *Store) setStatus(ctx context.Context, tx *sql.Tx, it *Item, to Status) 
 
 // ReopenDoneRootTx moves a Done top-level epic, bug or chore back to In progress because new work was
 // integrated after its finish or a follow-up task started under it (BUG-183). It does nothing for
-// any other item, for a root another root resolved, or for a root that isn't Done. Reconcile then
+// any other item, for a root another root resolved or closed (closeOutsideTx), or for a root that isn't Done. Reconcile then
 // opens the new finish request from a new integrated checkpoint. Only write paths call it: reconcile
 // never reopens a Done root, so rows an older binary wrote stay Done.
 func (s *Store) ReopenDoneRootTx(ctx context.Context, tx *sql.Tx, key string) error {
@@ -888,7 +888,7 @@ func (s *Store) ReopenDoneRootTx(ctx context.Context, tx *sql.Tx, key string) er
 }
 
 func (s *Store) reopenDoneRoot(ctx context.Context, tx *sql.Tx, it Item) error {
-	if it.Status != Done || it.ID != it.RootID || !isAcceptRoot(it.Type) || it.ResolvedBy != "" {
+	if it.Status != Done || it.ID != it.RootID || !isAcceptRoot(it.Type) || it.ResolvedBy != "" || it.Override != nil {
 		return nil
 	}
 	return s.setStatus(ctx, tx, &it, InProgress)
@@ -1309,16 +1309,23 @@ func (s *Store) closeOutsideTx(ctx context.Context, tx *sql.Tx, it Item, p Patch
 			return Item{}, err
 		}
 	}
-	to := *p.Status
+	from, to := it.Status, *p.Status
 	if to == Done {
 		if err := s.cancelWorkflowsTx(ctx, tx, it.ID); err != nil {
 			return Item{}, err
+		}
+		// A story or task Done this way skipped its gates, so its root's finish question counts it.
+		if it.ID != it.RootID {
+			if _, err := s.Events.Append(ctx, tx, events.ItemOverridden, map[string]string{"key": it.Key, "root_key": it.RootKey,
+				"from": string(from), "status": string(to), "reason": reason, "agent": by.AgentID}); err != nil {
+				return Item{}, err
+			}
 		}
 	}
 	if err := s.setStatus(ctx, tx, &it, to); err != nil {
 		return Item{}, err
 	}
-	if err := s.setOverrideTx(ctx, tx, it.ID, Override{Status: to, Reason: reason, Agent: by.AgentID, At: s.Now()}); err != nil {
+	if err := s.setOverrideTx(ctx, tx, it.ID, Override{Status: to, Reason: reason, Agent: by.AgentID, At: s.Now(), Outside: true}); err != nil {
 		return Item{}, err
 	}
 	if err := s.cancelDescendants(ctx, tx, it.ID); err != nil {

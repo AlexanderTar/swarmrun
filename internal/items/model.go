@@ -113,6 +113,8 @@ type Override struct {
 	Reason string    `json:"reason"`
 	Agent  string    `json:"agent"`
 	At     time.Time `json:"at"`
+	// Outside marks a close by another root's orchestrator (closeOutsideTx): it ends all work under the item.
+	Outside bool `json:"outside,omitempty"`
 }
 
 type Item struct {

@@ -475,6 +475,32 @@ func TestFinishPromptDisclosesWaiversAndOverrides(t *testing.T) {
 	}
 }
 
+// A task another orchestrator closed as Done skipped its gates, so the finish question counts it too.
+func TestFinishPromptDisclosesAnOutsideClose(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _, _ := newStore(t)
+	ep := seedEpicWithTask(t, s)
+	plain := promptFor(t, s, KindAcceptEpic, ep.ID, gitOne)
+	other, err := s.Items.Create(ctx, items.CreateInput{Type: items.Chore, Title: "Other"}, items.User("board"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.Items.Get(ctx, "TASK-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := items.Done
+	if _, err := s.Items.Update(ctx, task.Key, items.Patch{Status: &done, CloseReason: "already on main", StopAgents: true,
+		Revision: task.Revision}, items.Orchestrator("agt_other", other.ID)); err != nil {
+		t.Fatal(err)
+	}
+	got := promptFor(t, s, KindAcceptEpic, ep.ID, gitOne)
+	if want := plain.Question + " Waived/overridden: 1 (see board)."; got.Question != want {
+		t.Fatalf("question = %q, want %q", got.Question, want)
+	}
+}
+
 func finishOptionsFixture(t *testing.T, opts []FinishOption) (*Store, string, error) {
 	t.Helper()
 	s, _, _ := newStore(t)

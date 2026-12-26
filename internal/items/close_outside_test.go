@@ -76,7 +76,7 @@ func TestCloseOutsideStoryAndTask(t *testing.T) {
 	}
 }
 
-// The board's activity list shows who closed the item, from where and why.
+// The item's audit event names who closed it, from which root, and why.
 func TestCloseOutsideIsAudited(t *testing.T) {
 	s, foreign, _, orch := crossRootFixture(t, items.Ready)
 	if err := closeOutside(t, s, foreign.Key, items.Cancelled, orch, nil); err != nil {
@@ -110,6 +110,20 @@ func TestReopenAfterCloseOutside(t *testing.T) {
 	}
 	if got := mustGet(t, s, foreign.Key); got.Status != items.Ready || got.Override != nil {
 		t.Fatalf("reopened = %s %+v", got.Status, got.Override)
+	}
+}
+
+// The closed root's own orchestrator may still integrate before it is stopped; that must not undo the close.
+func TestCloseOutsideAsDoneIsNotReopenedByNewWork(t *testing.T) {
+	s, foreign, _, orch := crossRootFixture(t, items.InProgress)
+	if err := closeOutside(t, s, foreign.Key, items.Done, orch, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := reopen(s, foreign.Key); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustGet(t, s, foreign.Key); got.Status != items.Done || got.Override == nil {
+		t.Fatalf("closed root = %s %+v", got.Status, got.Override)
 	}
 }
 

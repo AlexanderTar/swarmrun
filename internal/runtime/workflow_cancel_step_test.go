@@ -119,14 +119,23 @@ func TestForcedDoneDoesNotEscalate(t *testing.T) {
 }
 
 // Another root's orchestrator closing this one with stop_agents ends everything at work under it, its
-// orchestrator included, whether the root ends up Done or Cancelled.
+// orchestrator included, whether the root ends up Done or Cancelled and even on a task already Done.
 func TestCloseFromAnotherRootStopsItsAgents(t *testing.T) {
 	t.Parallel()
-	for _, to := range []items.Status{items.Cancelled, items.Done} {
-		t.Run(string(to), func(t *testing.T) {
+	for _, c := range []struct {
+		to       items.Status
+		taskDone bool
+	}{{items.Cancelled, false}, {items.Done, false}, {items.Cancelled, true}, {items.Done, true}} {
+		to := c.to
+		t.Run(fmt.Sprintf("%s, task done %v", to, c.taskDone), func(t *testing.T) {
 			t.Parallel()
 			s, orch, taskKey, wfID, coder := startCancelFixture(t)
+			s.Items.RootDone = s.OnRootDone
 			ctx := context.Background()
+			if c.taskDone {
+				mustExec(t, s.DB, `UPDATE items SET status = 'done' WHERE key = ?`, taskKey)
+				mustExec(t, s.DB, `UPDATE workflows SET state = 'cancelled' WHERE id = ?`, wfID)
+			}
 			other, err := s.Items.Create(ctx, items.CreateInput{Type: items.Chore, Title: "Bigger one"}, items.User("board"))
 			if err != nil {
 				t.Fatal(err)
