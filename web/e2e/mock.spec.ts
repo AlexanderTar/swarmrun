@@ -1839,6 +1839,7 @@ for (const [motion, expected] of [
 // and stops at the window (the body then scrolls). Measured on the real boxes; jsdom has no layout.
 async function grantsOf(page: Page, n: number) {
   const count = { n };
+  const created = Date.now() - 86_400_000; // one time for every row: the sheet lists the newest first
   await page.route("**/api/auth/grants", (route) =>
     route.fulfill({
       json: {
@@ -1848,7 +1849,7 @@ async function grantsOf(page: Page, n: number) {
           kind: "oauth",
           client_name: `Assistant ${i}`,
           scopes: ["read", "write"],
-          created_at: Date.now() - 86_400_000,
+          created_at: created,
           last_used_at: null,
           expires_at: null,
           last_redirect_host: "claude.ai",
