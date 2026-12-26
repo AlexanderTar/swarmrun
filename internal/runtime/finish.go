@@ -145,8 +145,8 @@ func (s *Store) OnRootDone(ctx context.Context, tx *sql.Tx, rootID string) error
 // task an orchestrator forced to Done (CHORE-18), whose workflow was already
 // cancelled in that same transaction. An item closed from outside its root
 // (CHORE-334) also ends the agents on everything under it, finished items
-// included. One failure is
-// logged, never returned, so it cannot stall the rest of Reconcile.
+// included. One failure is logged, never returned, so it cannot stall the rest
+// of Reconcile.
 func (s *Store) cancelWorkOnCancelledItems(ctx context.Context) error {
 	rows, err := s.DB.QueryContext(ctx, `SELECT i.key, i.root_id, w.id FROM workflows w JOIN items i ON i.id = w.item_id
 		WHERE i.status = 'cancelled' AND w.state IN ('running', 'escalated')
