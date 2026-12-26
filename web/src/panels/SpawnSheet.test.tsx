@@ -377,7 +377,7 @@ describe("SpawnSheet (§16.10)", () => {
         "The attachments are too large to send over remote access. Remove some and try again.",
       ),
     );
-    expect(top).toBe(0);
+    await waitFor(() => expect(top).toBe(0));
     const retry = within(sheet).getByRole("button", { name: "Try again" });
     await waitFor(() => expect(retry).toHaveFocus());
     expect(request).toHaveValue("Look");
@@ -411,7 +411,7 @@ describe("SpawnSheet (§16.10)", () => {
       "Started, but the attachments could not be saved. Share them with the orchestrator another way.",
     );
     expect(alert.closest('[role="alert"]')).toBeInTheDocument();
-    expect(top).toBe(0);
+    await waitFor(() => expect(top).toBe(0));
     expect(onClose).not.toHaveBeenCalled();
     const done = within(sheet).getByRole("button", { name: "Done" });
     expect(done).toHaveFocus();

@@ -284,7 +284,7 @@ describe("NewSpikeSheet request images: submit", () => {
       "Started, but the attachments could not be saved. Share them with the orchestrator another way.",
     );
     expect(alert.closest('[role="alert"]')).toBeInTheDocument();
-    expect(top).toBe(0);
+    await waitFor(() => expect(top).toBe(0));
     expect(onCreated).not.toHaveBeenCalled();
     const done = within(sheet).getByRole("button", { name: "Done" });
     expect(done).toHaveFocus();
@@ -381,7 +381,7 @@ describe("NewSpikeSheet request images: submit", () => {
     });
     await user.click(start(sheet));
     await within(sheet).findByText("Couldn't start orchestrator. Your entries are saved.");
-    expect(top).toBe(0);
+    await waitFor(() => expect(top).toBe(0));
   });
 
   it("lays the failure banner out like the not-saved alert: icon plus one text block", async () => {
