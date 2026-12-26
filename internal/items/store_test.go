@@ -968,7 +968,7 @@ func TestWaiveRefusals(t *testing.T) {
 		"unknown gate": {orch, st, "lint", "x", "Unknown gate lint; waivable gates: " + strings.Join(items.WaivableGates, ", ") + "."},
 		"empty reason": {orch, st, "tdd", "", "Give a reason (1–300 characters)."},
 		"long reason":  {orch, st, "tdd", strings.Repeat("x", 301), "Give a reason (1–300 characters)."},
-		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "; from outside its root only title, brief and acceptance can change, and this call also sets waive. Leave those to the orchestrator of that root, or put them in its brief."},
+		"outside tree": {orch, otherStory, "tdd", "x", otherStory.Key + " is outside " + ch.Key + "; from outside its root only title, brief and acceptance can change, and this call also sets waive. Leave those to the orchestrator of that root, or put them in its brief. To close the item, set status done or cancelled with a close_reason."},
 	} {
 		_, err := s.Update(ctx, c.it.Key, waivePatch(c.it, c.gate, c.why), c.by)
 		if err == nil || err.Error() != c.want || code(err) != items.CodeBadRequest {
