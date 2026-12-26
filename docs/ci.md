@@ -118,10 +118,11 @@ These passed on a developer Mac and failed on GitHub until their cause was found
 
 ### Go test helpers: shared state and fake timers (Linux `go test -race`, the 30 m suite timeout)
 
-Two test-only bugs failed CI or hung the runtime suite. Both are timing-dependent, so one green run proves nothing.
+Three test-only bugs failed test runs or hung the runtime suite. All are timing-dependent, so one green run proves nothing.
 
 - **Symptom 1:** `go test -race` reports `WARNING: DATA RACE` in `TestClientResetsBackoffAfterAStableSession` (`internal/tunnel/client_test.go`): the dial callback appended to `ends` under `mu` on the client goroutine, while the test body read `ends[0]` without `mu`.
 - **Symptom 2:** `internal/runtime` hits the 30 m timeout, with `TestReconcileLoopMeasuresThePeriodFromTheTickStart` running for most of it. The `s.After` stub sent every wait into a buffered channel (cap 8) and returned an already-fired tick. `select` picks randomly among ready cases, so after `cancel()` the loop could keep ticking (it also evaluates `s.after(wait)` before every select), the ninth send blocked forever, and the test's `<-done` never returned.
+- **Symptom 3:** `go test -race` blames several unrelated `internal/runtime` tests at once (the detector fails every parallel test running at that moment), with `adapter.(*Fake).Launch` on both sides of the report: workflow launches run side by side through one `Fake`, which stored `LastSpec` without a lock. A field a `Fake` method writes is written under a lock, and read only once the launches are over. Reproduce: `go test -race -run TestFakeLaunchesSideBySide ./internal/adapter/`. Read the stack in the report, not the names of the failed tests, to find the cause.
 - **Rules:**
   - Any state a test shares with a callback that runs on another goroutine (a dial or handler stub, a fake `After`, a fake clock) is read under the same lock the callback writes it under, on every read, including `ends[0]` after an `eventually` that already locked. Write a small locked accessor (`end := func(i int) net.Conn { mu.Lock(); defer mu.Unlock(); ... }`) instead of locking at some of the call sites. Use `sync/atomic` for plain counters. A callback that only runs on the test's own goroutine (a synchronous `Run`) needs no lock.
   - A fake-timer or `After` stub never blocks: send into its channel with `select { case ch <- v: default: }` (or give it a capacity the test cannot exceed), and honour `ctx` if it has one. A stub that returns an already-fired tick makes the loop under test spin as fast as it can.

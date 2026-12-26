@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -157,5 +158,23 @@ func TestFakeParseHookAcceptsEmptyStdin(t *testing.T) {
 	}
 	if in.Event != "Stop" || in.ProviderSessionID != "" {
 		t.Fatalf("parsed = %+v", in)
+	}
+}
+
+// Agents launch side by side, all through one Fake; run with -race.
+func TestFakeLaunchesSideBySide(t *testing.T) {
+	f := NewFake(Deps{})
+	var wg sync.WaitGroup
+	for _, name := range []string{"reviewer", "ui-reviewer"} {
+		wg.Go(func() {
+			l, err := f.Launch(Spec{AgentName: name})
+			if err != nil || l.Env["SWARM_FAKE_SCENARIO"] != name {
+				t.Errorf("launch %s = %v, %v", name, l.Env, err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := f.LastSpec.AgentName; n != "reviewer" && n != "ui-reviewer" {
+		t.Errorf("LastSpec names %q", n)
 	}
 }

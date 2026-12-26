@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/AlexanderTar/swarmrun/internal/catalog"
@@ -25,6 +26,7 @@ type Fake struct {
 	Dialogs        []Dialog
 	PromptMatchers []PromptMatcher
 	LastSpec       Spec       // test observability: the Spec most recently passed to Launch/Resume
+	specMu         sync.Mutex // agents launch side by side through one Fake; read LastSpec once they are over
 	LastWakeTarget WakeTarget // test observability: the WakeTarget most recently passed to Wake
 
 	// DiscoverSessionResult/DiscoverSessionOK let a test opt this kind into
@@ -85,7 +87,9 @@ func (f *Fake) argv(s Spec) []string {
 // 37/38) names each spike/orchestrator/child it spawns to match the scenario
 // file it wants that agent to run.
 func (f *Fake) Launch(s Spec) (Launch, error) {
+	f.specMu.Lock()
 	f.LastSpec = s
+	f.specMu.Unlock()
 	return Launch{Argv: f.argv(s), Env: map[string]string{"SWARM_FAKE_SCENARIO": s.AgentName}}, nil
 }
 func (f *Fake) Resume(s Spec) (Launch, error) {
