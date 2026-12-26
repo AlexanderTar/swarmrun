@@ -118,6 +118,49 @@ func TestForcedDoneDoesNotEscalate(t *testing.T) {
 	}
 }
 
+// Another root's orchestrator closing this one with stop_agents ends everything at work under it, its
+// orchestrator included, whether the root ends up Done or Cancelled.
+func TestCloseFromAnotherRootStopsItsAgents(t *testing.T) {
+	t.Parallel()
+	for _, to := range []items.Status{items.Cancelled, items.Done} {
+		t.Run(string(to), func(t *testing.T) {
+			t.Parallel()
+			s, orch, taskKey, wfID, coder := startCancelFixture(t)
+			ctx := context.Background()
+			other, err := s.Items.Create(ctx, items.CreateInput{Type: items.Chore, Title: "Bigger one"}, items.User("board"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			task, err := s.Items.Get(ctx, taskKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			root, err := s.Items.Get(ctx, task.RootKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Items.Update(ctx, root.Key, items.Patch{Status: &to, CloseReason: "Folded into " + other.Key,
+				StopAgents: true, Revision: root.Revision}, items.Orchestrator("agt_other", other.ID)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{orch.Name, coder.Name} {
+				if got, _ := s.Agent(ctx, name); got.State != AgentFinished {
+					t.Errorf("%s = %s, want finished", name, got.State)
+				}
+			}
+			if got := workflowStateOf(t, s, wfID); got != "cancelled" {
+				t.Errorf("workflow state = %s, want cancelled", got)
+			}
+			if got, _ := s.Items.Get(ctx, root.Key); got.Status != to {
+				t.Errorf("root = %s, want %s", got.Status, to)
+			}
+		})
+	}
+}
+
 // Cancelling the task's item cancels the workflow first, then the agents.
 func TestItemCancelDoesNotEscalate(t *testing.T) {
 	t.Parallel()

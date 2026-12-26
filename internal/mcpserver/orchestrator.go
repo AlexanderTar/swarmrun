@@ -165,10 +165,10 @@ func parseItemRevision(raw json.RawMessage) (int, error) {
 func itemsTool(s *Server) ToolDef {
 	return ToolDef{
 		Name: "swarm_items",
-		Description: "Create or update an item, or link/unlink a dependency, inside your own top-level item's " +
-			"tree. Omitting \"parent\" on create proposes a new top-level item (epic/bug/chore/spike); only a " +
-			"top-level orchestrator may, and it starts Draft. Update refuses repos, parent, type, intent and " +
-			"role_hint (only at create; root repos: swarm_repos) and blocked_by (use op link / op unlink).",
+		Description: "Create or update an item, or link/unlink a dependency, in your own top-level item's tree. " +
+			"Omitting \"parent\" on create proposes a new top-level item (epic/bug/chore/spike), starting Draft; " +
+			"top-level orchestrators only, as is closing an item outside your tree (close_reason). Update refuses " +
+			"repos (use swarm_repos), parent, type, intent, role_hint and blocked_by (use op link/unlink).",
 		Roles: orchestratorRole,
 		Schema: objSchemaRequired(`"op":{"type":"string","enum":["create","update","link","unlink"]},
 			"key":{"type":"string"},"parent":{"type":"string"},"type":{"type":"string"},
@@ -180,6 +180,8 @@ func itemsTool(s *Server) ToolDef {
 			"repos":{"type":"array"},"revision":{"type":"integer"},"status":{"type":"string"},
 			"blocked_by":{"type":"string"},"request_id":{"type":"string"},
 			"override_reason":{"type":"string"},"resolved_by":{"type":"string"},"abandon_unmerged":{"type":"boolean"},
+			"close_reason":{"type":"string","description":"1–300 characters, e.g. the item you folded the work into. Closes any open item outside your tree; needs status done or cancelled"},
+			"stop_agents":{"type":"boolean","description":"With close_reason: close it although agents still work on it, and stop them"},
 			"waive":{"type":"array","items":{"type":"object","properties":{"gate":{"type":"string"},"reason":{"type":"string"}}}}`,
 			[]string{"op"}),
 		Handler: func(ctx context.Context, c Caller, args json.RawMessage) (any, error) {
@@ -218,7 +220,11 @@ func itemsTool(s *Server) ToolDef {
 				ResolvedBy string `json:"resolved_by"`
 				// AbandonUnmerged acknowledges a resolved_by close whose integrated code never landed.
 				AbandonUnmerged bool `json:"abandon_unmerged"`
-				Waive           []struct {
+				// CloseReason closes an item outside the caller's tree (needs status done or cancelled);
+				// StopAgents acknowledges that this stops the agents still on it.
+				CloseReason string `json:"close_reason"`
+				StopAgents  bool   `json:"stop_agents"`
+				Waive       []struct {
 					Gate   string `json:"gate"`
 					Reason string `json:"reason"`
 				} `json:"waive"`
@@ -373,6 +379,10 @@ func itemsTool(s *Server) ToolDef {
 					p.ResolvedBy = &in.ResolvedBy
 					p.AbandonUnmerged = in.AbandonUnmerged
 				}
+				if in.CloseReason != "" {
+					p.AbandonUnmerged = in.AbandonUnmerged
+				}
+				p.CloseReason, p.StopAgents = in.CloseReason, in.StopAgents
 				for _, w := range in.Waive {
 					p.Waive = append(p.Waive, items.WaiveInput{Gate: w.Gate, Reason: w.Reason})
 				}

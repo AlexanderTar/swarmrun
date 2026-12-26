@@ -110,7 +110,11 @@ type Patch struct {
 	// OverrideReason forces Status past the normal rules (orchestrator only); a
 	// Status the normal check allows still moves plainly, with no override recorded.
 	OverrideReason string
-	Revision       int
+	// CloseReason closes an item outside the orchestrator's own tree as Done or Cancelled (closeOutsideTx).
+	CloseReason string
+	// StopAgents acknowledges that a CloseReason close stops the agents still working on the item.
+	StopAgents bool
+	Revision   int
 }
 
 // fieldNames lists the fields p sets, by the names an orchestrator passes them
@@ -127,6 +131,7 @@ func (p Patch) fieldNames() []string {
 		{"units", p.Units != nil}, {"solo", p.Solo != nil}, {"verify", p.Verify != nil}, {"status", p.Status != nil},
 		{"resolved_by", p.ResolvedBy != nil}, {"abandon_unmerged", p.AbandonUnmerged},
 		{"waive", len(p.Waive) > 0}, {"override_reason", p.OverrideReason != ""},
+		{"close_reason", p.CloseReason != ""}, {"stop_agents", p.StopAgents},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -679,7 +684,7 @@ func (s *Store) orchestratorScopeOrCrossRoot(ctx context.Context, tx *sql.Tx, by
 		if len(refused) == 0 || by.Child {
 			return scopeErr
 		}
-		return errf(CodeBadRequest, "%s; from outside its root only title, brief and acceptance can change, and this call also sets %s. Leave those to the orchestrator of that root, or put them in its brief.",
+		return errf(CodeBadRequest, "%s; from outside its root only title, brief and acceptance can change, and this call also sets %s. Leave those to the orchestrator of that root, or put them in its brief. To close the item, set status done or cancelled with a close_reason.",
 			strings.TrimSuffix(scopeErr.Error(), "."), strings.Join(refused, ", "))
 	}
 	if by.Child {
@@ -753,8 +758,9 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 	if err != nil {
 		return Item{}, err
 	}
-	// A resolved-by close is the one change an orchestrator may make outside its own tree.
-	if p.ResolvedBy == nil {
+	// Closing an item, resolved by another or with a reason, is the one status change an orchestrator may
+	// make outside its own tree; resolveTx and closeOutsideTx check who may.
+	if p.ResolvedBy == nil && p.CloseReason == "" {
 		textOnly := p.Title != nil || p.Brief != nil || p.Acceptance != nil
 		rest := p
 		rest.Title, rest.Brief, rest.Acceptance, rest.Revision = nil, nil, nil, 0
@@ -767,6 +773,12 @@ func (s *Store) UpdateTx(ctx context.Context, tx *sql.Tx, key string, p Patch, b
 	}
 	if p.ResolvedBy != nil {
 		return s.resolveTx(ctx, tx, it, p, by)
+	}
+	if p.CloseReason != "" {
+		return s.closeOutsideTx(ctx, tx, it, p, by)
+	}
+	if p.StopAgents {
+		return Item{}, errf(CodeBadRequest, "stop_agents needs a close_reason.")
 	}
 	if len(p.Waive) > 0 {
 		if err := s.waiveTx(ctx, tx, &it, p.Waive, by); err != nil {

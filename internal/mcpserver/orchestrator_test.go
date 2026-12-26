@@ -3138,6 +3138,44 @@ func TestItemsToolUpdateResolvedBy(t *testing.T) {
 	}
 }
 
+// A top-level orchestrator closes another root with a reason; its own child orchestrator can't.
+func TestItemsToolCloseReason(t *testing.T) {
+	s, seed := newOrchestratorServer(t)
+	ctx := context.Background()
+	other := seedOtherRoot(t, s)
+	args := `{"op":"update","key":"` + other + `","status":"cancelled","close_reason":"Folded into ` + seed.RootKey + `","revision":1}`
+	if _, err := s.RT.Items.DB.Exec(`UPDATE agents SET parent_agent_id = id WHERE id = ?`, seed.Caller.AgentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.call(ctx, seed.Caller, "swarm_items", args); err == nil || !strings.Contains(err.Error(), "top-level orchestrator") {
+		t.Fatalf("child err = %v", err)
+	}
+	if _, err := s.RT.Items.DB.Exec(`UPDATE agents SET parent_agent_id = NULL WHERE id = ?`, seed.Caller.AgentID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RT.Items.DB.Exec(`INSERT INTO agents (id, name, kind, model, role, item_id, root_item_id, brief, state, created_at)
+		SELECT 'agt_live', 'live-orch', 'fake', 'm', 'orchestrator', id, id, 'b', 'active', 1 FROM items WHERE key = ?`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.call(ctx, seed.Caller, "swarm_items", args); err == nil || !strings.Contains(err.Error(), "live-orch") {
+		t.Fatalf("live agents err = %v", err)
+	}
+	out, err := s.call(ctx, seed.Caller, "swarm_items", strings.TrimSuffix(args, "}")+`,"stop_agents":true}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var it struct {
+		Status   string `json:"status"`
+		Override struct {
+			Reason string `json:"reason"`
+		} `json:"override"`
+	}
+	json.Unmarshal(mustJSON(out), &it)
+	if it.Status != "cancelled" || it.Override.Reason != "Folded into "+seed.RootKey {
+		t.Fatalf("item = %+v", it)
+	}
+}
+
 // BUG-46/47/48: an orchestrator spawned on another top-level root starts
 // top-level — no parent, no relays back to the caller.
 func TestSpawnOrchestratorOnOtherRootStartsTopLevel(t *testing.T) {

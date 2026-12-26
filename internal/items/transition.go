@@ -801,13 +801,7 @@ func (s *Store) forceStatusTx(ctx context.Context, tx *sql.Tx, key string, to St
 	}
 	from, now := it.Status, s.Now()
 	if to == Done {
-		if _, err := tx.ExecContext(ctx, `UPDATE workflows SET state = 'cancelled', updated_at = ?
-			WHERE item_id = ? AND state IN ('running', 'escalated')`, db.Millis(now), it.ID); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET state = 'cancelled', ended_at = ?
-			WHERE state IN ('active', 'waiting') AND workflow_id IN
-			(SELECT id FROM workflows WHERE item_id = ? AND state = 'cancelled')`, db.Millis(now), it.ID); err != nil {
+		if err := s.cancelWorkflowsTx(ctx, tx, it.ID); err != nil {
 			return err
 		}
 	}
@@ -819,11 +813,7 @@ func (s *Store) forceStatusTx(ctx context.Context, tx *sql.Tx, key string, to St
 			return err
 		}
 	}
-	raw, err := json.Marshal(Override{Status: to, Reason: reason, Agent: by.AgentID, At: now})
-	if err != nil {
-		return err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE items SET override_json = ? WHERE id = ?`, string(raw), it.ID); err != nil {
+	if err := s.setOverrideTx(ctx, tx, it.ID, Override{Status: to, Reason: reason, Agent: by.AgentID, At: now}); err != nil {
 		return err
 	}
 	if _, err := s.Events.Append(ctx, tx, events.ItemOverridden, map[string]string{"key": it.Key,
@@ -831,6 +821,28 @@ func (s *Store) forceStatusTx(ctx context.Context, tx *sql.Tx, key string, to St
 		return err
 	}
 	return s.ReconcileTx(ctx, tx, it.Key)
+}
+
+// cancelWorkflowsTx cancels an item's live workflow and its runs, for a Done the workflow didn't reach.
+func (s *Store) cancelWorkflowsTx(ctx context.Context, tx *sql.Tx, itemID string) error {
+	now := db.Millis(s.Now())
+	if _, err := tx.ExecContext(ctx, `UPDATE workflows SET state = 'cancelled', updated_at = ?
+		WHERE item_id = ? AND state IN ('running', 'escalated')`, now, itemID); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET state = 'cancelled', ended_at = ?
+		WHERE state IN ('active', 'waiting') AND workflow_id IN
+		(SELECT id FROM workflows WHERE item_id = ? AND state = 'cancelled')`, now, itemID)
+	return err
+}
+
+func (s *Store) setOverrideTx(ctx context.Context, tx *sql.Tx, itemID string, o Override) error {
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE items SET override_json = ? WHERE id = ?`, string(raw), itemID)
+	return err
 }
 
 func (s *Store) setStatus(ctx context.Context, tx *sql.Tx, it *Item, to Status) error {
@@ -1224,15 +1236,9 @@ func (s *Store) resolveTx(ctx context.Context, tx *sql.Tx, it Item, p Patch, by 
 	case target.Status != Done:
 		return Item{}, deny("%s must be Done before it can resolve %s; it is %s.", target.Key, it.Key, StatusLabel(target.Status))
 	}
-	if s.CheckLanded != nil && !p.AbandonUnmerged {
-		st, err := s.rootState(ctx, tx, it)
-		if err != nil {
+	if !p.AbandonUnmerged {
+		if err := s.checkLandedTx(ctx, tx, it); err != nil {
 			return Item{}, err
-		}
-		if st.ckpID != "" && !gitRefsEmpty(st.ckpGit) {
-			if err := s.CheckLanded(ctx, tx, it, []byte(st.ckpGit)); err != nil {
-				return Item{}, err
-			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE items SET resolved_by_id = ? WHERE id = ?`, target.ID, it.ID); err != nil {
@@ -1263,6 +1269,112 @@ func (s *Store) resolveTx(ctx context.Context, tx *sql.Tx, it Item, p Patch, by 
 		return Item{}, err
 	}
 	return s.getByID(ctx, tx, it.ID)
+}
+
+// closeOutsideTx closes an open item in another top-level item's tree as Done or Cancelled, for a top-level
+// orchestrator that gave a reason, such as the item it folded the work into (CHORE-334). Like resolveTx it
+// is a deliberate, audited exception to the normal rules, with cancel's side effects. The reason is kept as
+// the item's override: the board shows it, reopening clears it, and Reconcile stops the agents of an item
+// that is Done with one.
+func (s *Store) closeOutsideTx(ctx context.Context, tx *sql.Tx, it Item, p Patch, by Actor) (Item, error) {
+	rest := p
+	rest.Status, rest.CloseReason, rest.Revision, rest.AbandonUnmerged, rest.StopAgents = nil, "", 0, false, false
+	reason := strings.TrimSpace(p.CloseReason)
+	switch {
+	case !reflect.DeepEqual(rest, Patch{}):
+		return Item{}, errf(CodeBadRequest, "close_reason can't be combined with other changes.")
+	case p.Status == nil || (*p.Status != Done && *p.Status != Cancelled):
+		return Item{}, errf(CodeBadRequest, "close_reason needs status done or cancelled.")
+	case !validReason(reason):
+		return Item{}, errf(CodeBadRequest, "Give a reason (1–300 characters).")
+	case !by.isOrchestrator() || by.Child:
+		return Item{}, deny("Only a top-level orchestrator can close %s with a close_reason.", it.Key)
+	case it.RootID == by.RootID:
+		return Item{}, deny("%s is in your own top-level item; close_reason is for items outside it. Finish or cancel your own the usual way.", it.Key)
+	case it.Status == Done || it.Status == Cancelled:
+		return Item{}, deny("Only an open item can be closed; %s is %s.", it.Key, StatusLabel(it.Status))
+	}
+	if !p.StopAgents {
+		names, err := s.agentsAtWork(ctx, tx, it)
+		if err != nil {
+			return Item{}, err
+		}
+		if len(names) > 0 {
+			return Item{}, deny("%s still has agents at work: %s. Message its orchestrator first, or set stop_agents to close it anyway; that stops every agent on %s and anything under it.",
+				it.Key, strings.Join(names, ", "), it.Key)
+		}
+	}
+	if it.ID == it.RootID && !p.AbandonUnmerged {
+		if err := s.checkLandedTx(ctx, tx, it); err != nil {
+			return Item{}, err
+		}
+	}
+	to := *p.Status
+	if to == Done {
+		if err := s.cancelWorkflowsTx(ctx, tx, it.ID); err != nil {
+			return Item{}, err
+		}
+	}
+	if err := s.setStatus(ctx, tx, &it, to); err != nil {
+		return Item{}, err
+	}
+	if err := s.setOverrideTx(ctx, tx, it.ID, Override{Status: to, Reason: reason, Agent: by.AgentID, At: s.Now()}); err != nil {
+		return Item{}, err
+	}
+	if err := s.cancelDescendants(ctx, tx, it.ID); err != nil {
+		return Item{}, err
+	}
+	if err := s.staleAccepts(ctx, tx, it); err != nil {
+		return Item{}, err
+	}
+	payload := map[string]string{"key": it.Key, "root_key": it.RootKey, "status": string(to), "reason": reason,
+		"actor": by.AgentID, "actor_root": s.keyOf(ctx, tx, by.RootID)}
+	if p.AbandonUnmerged {
+		payload["abandon_unmerged"] = "true"
+	}
+	if _, err := s.Events.Append(ctx, tx, events.ItemResolved, payload); err != nil {
+		return Item{}, err
+	}
+	if err := s.ReconcileTx(ctx, tx, it.Key); err != nil {
+		return Item{}, err
+	}
+	return s.getByID(ctx, tx, it.ID)
+}
+
+// agentsAtWork names the queued and active agents on it, on anything under it, and on its root.
+func (s *Store) agentsAtWork(ctx context.Context, tx *sql.Tx, it Item) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `WITH RECURSIVE d(id) AS (
+			SELECT ?1 UNION ALL SELECT i.id FROM items i JOIN d ON i.parent_id = d.id)
+		SELECT name FROM agents WHERE state IN ('queued', 'active')
+		AND (item_id = ?2 OR item_id IN (SELECT id FROM d)) ORDER BY name`, it.ID, it.RootID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
+}
+
+// checkLandedTx refuses closing a root whose newest integrated code never reached its default branch.
+func (s *Store) checkLandedTx(ctx context.Context, tx *sql.Tx, it Item) error {
+	if s.CheckLanded == nil {
+		return nil
+	}
+	st, err := s.rootState(ctx, tx, it)
+	if err != nil {
+		return err
+	}
+	if st.ckpID == "" || gitRefsEmpty(st.ckpGit) {
+		return nil
+	}
+	return s.CheckLanded(ctx, tx, it, []byte(st.ckpGit))
 }
 
 // gitRefsEmpty reports whether an integrated checkpoint's git_json lists no refs.
