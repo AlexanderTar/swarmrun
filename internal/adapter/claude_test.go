@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1640,5 +1642,98 @@ func TestClaudeSkipsBypassPermissionsPromptOnLaunchAndResume(t *testing.T) {
 		if v := skip(l); v == nil || !*v {
 			t.Errorf("Resume role %q: skipDangerousModePermissionPrompt = %v, want true", role, v)
 		}
+	}
+}
+
+// Claude Code leaves remoteControlAtStartup unhonoured when the resumed
+// conversation belongs to another account (four orchestrators, 2026-12-25), so
+// orchestrators also ask for Remote Control on argv, under the agent's name.
+func TestClaudeOrchestratorPassesNamedRemoteControlFlag(t *testing.T) {
+	d := testDeps(t)
+	c := newClaude(d)
+	for _, tc := range []struct {
+		role string
+		want bool
+	}{{"orchestrator", true}, {"coder", false}} {
+		s := claudeSpec(t, d)
+		s.Role = tc.role
+		s.ProviderSessionID = "11111111-2222-4333-8444-555555555555"
+		for name, start := range map[string]func(Spec) (Launch, error){"Launch": c.Launch, "Resume": c.Resume} {
+			l, err := start(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			i := slices.Index(l.Argv, "--remote-control")
+			if (i >= 0) != tc.want {
+				t.Errorf("%s role %q: --remote-control present = %v, want %v", name, tc.role, i >= 0, tc.want)
+			}
+			if i >= 0 && l.Argv[i+1] != s.AgentName {
+				t.Errorf("%s: remote control name = %q, want %q", name, l.Argv[i+1], s.AgentName)
+			}
+		}
+	}
+}
+
+// Resuming a conversation another login started raises Claude Code's
+// "Continue this session as ...?" dialog unless ~/.claude.json already holds
+// the approval; Resume stores it so the pane never waits on it.
+func TestClaudeResumeApprovesAccountMove(t *testing.T) {
+	const (
+		current = `"oauthAccount":{"accountUuid":"acct-b","organizationUuid":"org-b"}`
+		owner   = `{"type":"session-owner","accountUuid":"acct-a","organizationUuid":"org-a","via":"login","sessionId":"x"}`
+		ab      = "login:acct-a:org-a>login:acct-b:org-b"
+		ba      = "login:acct-b:org-b>login:acct-a:org-a"
+		kept    = "login:p:p>login:q:q"
+	)
+	turn := `{"type":"user","message":{"content":"hi"}}`
+	for _, tc := range []struct {
+		name, config, transcript string
+		want                     map[string]bool
+	}{
+		{"other account", `{"numStartups":3,` + current + `}`, owner + "\n" + turn, map[string]bool{ab: true, ba: true}},
+		{"keeps earlier approvals", `{` + current + `,"approvedAccountMoves":{"` + kept + `":true}}`, owner,
+			map[string]bool{kept: true, ab: true, ba: true}},
+		{"last owner wins", `{` + current + `}`,
+			strings.ReplaceAll(owner, "-a", "-old") + "\n" + owner + "\n" + turn, map[string]bool{ab: true, ba: true}},
+		{"same account", `{` + current + `}`, strings.ReplaceAll(owner, "-a", "-b"), nil},
+		{"started with an API key", `{` + current + `}`, strings.Replace(owner, `"login"`, `"api-key"`, 1), nil},
+		{"no owner recorded", `{` + current + `}`, turn, nil},
+		{"signed out", `{"numStartups":3}`, owner, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := testDeps(t)
+			s := claudeSpec(t, d)
+			s.ProviderSessionID = "11111111-2222-4333-8444-555555555555"
+			cfg := filepath.Join(d.UserHome, ".claude.json")
+			transcript := ClaudeTranscriptPath(d.UserHome, s.Cwd, s.ProviderSessionID)
+			if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			for path, body := range map[string]string{cfg: tc.config, transcript: tc.transcript + "\n"} {
+				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := newClaude(d).Resume(s); err != nil {
+				t.Fatal(err)
+			}
+			b, err := os.ReadFile(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var doc struct {
+				Moves        map[string]bool `json:"approvedAccountMoves"`
+				OAuthAccount json.RawMessage `json:"oauthAccount"`
+			}
+			if err := json.Unmarshal(b, &doc); err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(doc.Moves, tc.want) {
+				t.Errorf("approvedAccountMoves = %v, want %v", doc.Moves, tc.want)
+			}
+			if strings.Contains(tc.config, "oauthAccount") && !strings.Contains(current, string(doc.OAuthAccount)) {
+				t.Errorf("oauthAccount changed: %s", doc.OAuthAccount)
+			}
+		})
 	}
 }

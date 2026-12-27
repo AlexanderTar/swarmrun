@@ -144,6 +144,13 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 // be rewritten as {"projects":...}, wiping oauthAccount, mcpServers and
 // everything else Claude keeps there.
 func EditClaudeProjects(userHome string, edit func(projects map[string]json.RawMessage) (bool, error)) error {
+	return EditClaudeConfigMap(userHome, "projects", edit)
+}
+
+// EditClaudeConfigMap is EditClaudeProjects for any top-level object of
+// ~/.claude.json, named by key. A missing or null object reaches edit as an
+// empty map.
+func EditClaudeConfigMap(userHome, key string, edit func(m map[string]json.RawMessage) (bool, error)) error {
 	return WithClaudeConfigLock(userHome, func() error {
 		path := ClaudeJSONPath(Config{UserHome: userHome})
 		for attempt := 0; attempt < 3; attempt++ {
@@ -171,24 +178,24 @@ func EditClaudeProjects(userHome string, edit func(projects map[string]json.RawM
 			if doc == nil {
 				return fmt.Errorf("claude.json is null; not rewriting it")
 			}
-			var projects map[string]json.RawMessage
-			if p := strings.TrimSpace(string(doc["projects"])); p != "" && p != "null" {
-				if err := json.Unmarshal(doc["projects"], &projects); err != nil {
-					return fmt.Errorf("claude.json projects does not parse: %w", err)
+			var m map[string]json.RawMessage
+			if v := strings.TrimSpace(string(doc[key])); v != "" && v != "null" {
+				if err := json.Unmarshal(doc[key], &m); err != nil {
+					return fmt.Errorf("claude.json %s does not parse: %w", key, err)
 				}
 			}
-			if projects == nil {
-				projects = map[string]json.RawMessage{}
+			if m == nil {
+				m = map[string]json.RawMessage{}
 			}
-			changed, err := edit(projects)
+			changed, err := edit(m)
 			if err != nil || !changed {
 				return err
 			}
-			pb, err := json.Marshal(projects)
+			mb, err := json.Marshal(m)
 			if err != nil {
 				return err
 			}
-			doc["projects"] = pb
+			doc[key] = mb
 			out, err := json.Marshal(doc)
 			if err != nil {
 				return err

@@ -1,6 +1,7 @@
 package adapter
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -110,6 +112,10 @@ func (c *Claude) settingsJSON(s Spec) ([]byte, error) {
 //     (plus any Spec.PluginDirs), so superpowers:* skills load despite the
 //     excluded user scope.
 //   - --append-system-prompt-file <path>: the role's instructions, when set.
+//   - --remote-control <name> (orchestrators only): asks for Remote Control
+//     explicitly, titled with the agent's name. remoteControlAtStartup alone
+//     brought no link up at startup when the resumed conversation belonged to
+//     another account (seen on 2.1.358, 2026-12-25).
 //   - --dangerously-load-development-channels server:swarm: required for the
 //     swarm MCP server's own channel/notification bridge (Wake).
 //   - --session-id <uuid> (Launch only): a fresh v4 UUID, so this session's
@@ -176,6 +182,9 @@ func (c *Claude) flags(s Spec) ([]string, error) {
 			return nil, err
 		}
 		a = append(a, "--append-system-prompt-file", instrPath)
+	}
+	if s.Role == "orchestrator" {
+		a = append(a, "--remote-control", s.AgentName)
 	}
 	return append(a, "--dangerously-load-development-channels", "server:swarm"), nil
 }
@@ -356,12 +365,90 @@ func (c *Claude) Resume(s Spec) (Launch, error) {
 	if err := trustClaudeWorkspace(c.d.UserHome, s.Cwd); err != nil {
 		c.d.Log("claude: pre-trust %s: %v", s.Cwd, err)
 	}
+	if err := approveAccountMove(c.d.UserHome, ClaudeTranscriptPath(c.d.UserHome, s.Cwd, s.ProviderSessionID)); err != nil {
+		c.d.Log("claude: approve account move for %s: %v", s.AgentName, err)
+	}
 	f, err := c.flags(s)
 	if err != nil {
 		return Launch{}, err
 	}
 	argv := append([]string{"claude", "--resume", s.ProviderSessionID}, f...)
 	return Launch{Argv: append(argv, "--", s.Kickoff), Env: claudeEnv()}, nil
+}
+
+// claudeLogin is an account and organization as Claude Code records them, both
+// in ~/.claude.json's oauthAccount and in a transcript's session-owner line.
+type claudeLogin struct {
+	AccountUUID      string `json:"accountUuid"`
+	OrganizationUUID string `json:"organizationUuid"`
+}
+
+// approveAccountMove lets the signed-in account continue the conversation in
+// transcript when another login started it. Claude Code otherwise asks
+// "Continue this session as ...?" at startup, and nobody is in the pane to
+// answer. It stores the same answer that dialog's "don't ask again" does: an
+// approvedAccountMoves entry keyed "login:<account>:<org>>login:<account>:<org>".
+// Both directions are stored, because users switch back. Conversations started
+// with an API key, or with no recorded owner, are left to Claude Code.
+func approveAccountMove(userHome, transcript string) error {
+	if userHome == "" {
+		return nil
+	}
+	type ownerLine struct {
+		Type string `json:"type"`
+		Via  string `json:"via"`
+		claudeLogin
+	}
+	var owner ownerLine
+	isOwner := func(line []byte) bool {
+		var l ownerLine
+		if !bytes.Contains(line, []byte(`"session-owner"`)) || json.Unmarshal(line, &l) != nil || l.Type != "session-owner" {
+			return false
+		}
+		owner = l
+		return true
+	}
+	lines, err := readTranscriptTailLines(transcript, isOwner)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, line := range slices.Backward(lines) {
+		if isOwner(line) {
+			break
+		}
+	}
+	if owner.Via != "login" || owner.AccountUUID == "" || owner.OrganizationUUID == "" {
+		return nil
+	}
+	b, err := os.ReadFile(install.ClaudeJSONPath(install.Config{UserHome: userHome}))
+	if err != nil {
+		return err
+	}
+	var cfg struct {
+		OAuthAccount claudeLogin `json:"oauthAccount"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		return err
+	}
+	current := cfg.OAuthAccount
+	if current.AccountUUID == "" || current.OrganizationUUID == "" || current == owner.claudeLogin {
+		return nil
+	}
+	from := "login:" + owner.AccountUUID + ":" + owner.OrganizationUUID
+	to := "login:" + current.AccountUUID + ":" + current.OrganizationUUID
+	return install.EditClaudeConfigMap(userHome, "approvedAccountMoves", func(moves map[string]json.RawMessage) (bool, error) {
+		changed := false
+		for _, k := range []string{from + ">" + to, to + ">" + from} {
+			if string(moves[k]) != "true" {
+				moves[k] = json.RawMessage("true")
+				changed = true
+			}
+		}
+		return changed, nil
+	})
 }
 
 // trustClaudeWorkspace marks cwd (and its realpath, if it differs) trusted
