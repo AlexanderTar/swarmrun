@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1645,9 +1644,9 @@ func TestClaudeSkipsBypassPermissionsPromptOnLaunchAndResume(t *testing.T) {
 	}
 }
 
-// Claude Code leaves remoteControlAtStartup unhonoured when the resumed
-// conversation belongs to another account (four orchestrators, 2026-12-25), so
-// orchestrators also ask for Remote Control on argv, under the agent's name.
+// Four orchestrators resumed under another account on 2026-12-25 had no remote
+// link at startup although remoteControlAtStartup was set, so orchestrators
+// also ask for Remote Control on argv, under the agent's name.
 func TestClaudeOrchestratorPassesNamedRemoteControlFlag(t *testing.T) {
 	d := testDeps(t)
 	c := newClaude(d)
@@ -1699,6 +1698,8 @@ func TestClaudeResumeApprovesAccountMove(t *testing.T) {
 		{"started with an API key", `{` + current + `}`, strings.Replace(owner, `"login"`, `"api-key"`, 1), nil},
 		{"no owner recorded", `{` + current + `}`, turn, nil},
 		{"signed out", `{"numStartups":3}`, owner, nil},
+		// The approval can't be stored; Resume must still launch.
+		{"unreadable approvals", `{` + current + `,"approvedAccountMoves":[]}`, owner, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := testDeps(t)
@@ -1721,18 +1722,21 @@ func TestClaudeResumeApprovesAccountMove(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var doc struct {
-				Moves        map[string]bool `json:"approvedAccountMoves"`
-				OAuthAccount json.RawMessage `json:"oauthAccount"`
-			}
-			if err := json.Unmarshal(b, &doc); err != nil {
+			var before, after map[string]any
+			if err := errors.Join(json.Unmarshal([]byte(tc.config), &before), json.Unmarshal(b, &after)); err != nil {
 				t.Fatal(err)
 			}
-			if !maps.Equal(doc.Moves, tc.want) {
-				t.Errorf("approvedAccountMoves = %v, want %v", doc.Moves, tc.want)
+			if tc.want != nil {
+				moves := map[string]any{}
+				for k, v := range tc.want {
+					moves[k] = v
+				}
+				before["approvedAccountMoves"] = moves
 			}
-			if strings.Contains(tc.config, "oauthAccount") && !strings.Contains(current, string(doc.OAuthAccount)) {
-				t.Errorf("oauthAccount changed: %s", doc.OAuthAccount)
+			// Resume also trusts the folder; everything else must be as it was.
+			delete(after, "projects")
+			if !reflect.DeepEqual(after, before) {
+				t.Errorf("claude.json = %v, want %v", after, before)
 			}
 		})
 	}
