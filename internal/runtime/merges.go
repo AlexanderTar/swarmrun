@@ -21,6 +21,7 @@ import (
 	"github.com/AlexanderTar/swarmrun/internal/execx"
 	"github.com/AlexanderTar/swarmrun/internal/ids"
 	"github.com/AlexanderTar/swarmrun/internal/items"
+	"github.com/AlexanderTar/swarmrun/internal/worktree"
 )
 
 // FinishPR is one PR a finishing checkpoint reports.
@@ -55,12 +56,23 @@ type MergeProgress struct {
 	Total  int `json:"total"` // distinct repos in the integrated checkpoint's git
 }
 
+// finishPlace is where an integrated sha sits, judged from local refs only.
+// finishUnpushed is also the answer when git cannot say.
+type finishPlace int
+
+const (
+	finishUnpushed finishPlace = iota
+	finishPushed
+	finishLanded
+)
+
 // finishRepo is one integrated repo resolved against the catalog.
 type finishRepo struct {
 	Ref                                  GitRef // Repo is the catalog name once resolved
 	Key                                  string // the ref's own spelling (id or name)
 	RepoID, Path, RemoteURL, Owner, Base string
 	GitHub                               bool
+	Place                                finishPlace
 }
 
 // ghPR is the subset of `gh pr view --json <prFields>` the daemon reads.
@@ -606,15 +618,53 @@ func (s *Store) mergeMethod(ctx context.Context, owner, name string) string {
 func (s *Store) verifyLocal(ctx context.Context, r finishRepo, sha string) error {
 	run := s.runner()
 	for _, pair := range [][2]string{{r.Ref.SHA, sha}, {sha, r.Base}} {
-		if _, err := run(ctx, "git", "-C", r.Path, "merge-base", "--is-ancestor", pair[0], pair[1]); err != nil {
-			short := r.Ref.SHA
-			if len(short) > 7 {
-				short = short[:7]
-			}
-			return badRequest("%s is not on %s's %s; merge the integrated branch first.", short, r.Ref.Repo, r.Base)
+		if gitAncestor(ctx, run, r.Path, pair[0], pair[1]) {
+			continue
 		}
+		short := r.Ref.SHA
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		return badRequest("%s is not on %s's %s; merge the integrated branch first.", short, r.Ref.Repo, r.Base)
 	}
 	return nil
+}
+
+// gitAncestor reports whether commit is an ancestor of ref, or the same commit, in dir.
+// A git error, including a missing ref, is not an ancestor.
+func gitAncestor(ctx context.Context, run execx.Runner, dir, commit, ref string) bool {
+	_, err := run(ctx, "git", "-C", dir, "merge-base", "--is-ancestor", commit, ref)
+	return err == nil
+}
+
+// setFinishPlaces fills Place from local refs. It never fetches and never calls gh.
+func (s *Store) setFinishPlaces(ctx context.Context, repos []finishRepo) {
+	run := s.runner()
+	for i := range repos {
+		repos[i].Place = finishPlaceOf(ctx, run, repos[i])
+	}
+}
+
+// finishPlaceOf reports landed when sha is contained in the remote default
+// branch, or the local one when the repo has no remote, including a squash
+// whose content is already there. Pushed means the sha is on its remote
+// branch and not on that default branch. A git error, an unknown repo or an
+// empty base is unpushed.
+func finishPlaceOf(ctx context.Context, run execx.Runner, r finishRepo) finishPlace {
+	if r.RepoID == "" || r.Base == "" || r.Ref.SHA == "" {
+		return finishUnpushed
+	}
+	baseRef := r.Base
+	if r.RemoteURL != "" {
+		baseRef = "refs/remotes/origin/" + r.Base
+	}
+	if gitAncestor(ctx, run, r.Path, r.Ref.SHA, baseRef) || worktree.ContentAlreadyOn(ctx, run, r.Path, r.Ref.SHA, baseRef) {
+		return finishLanded
+	}
+	if r.RemoteURL != "" && r.Ref.Branch != "" && gitAncestor(ctx, run, r.Path, r.Ref.SHA, "refs/remotes/origin/"+r.Ref.Branch) {
+		return finishPushed
+	}
+	return finishUnpushed
 }
 
 func repoNames(ps []FinishPR) []string {
@@ -871,13 +921,10 @@ func (s *Store) CheckLanded(ctx context.Context, tx *sql.Tx, root items.Item, gi
 		if r.RepoID == "" || r.Base == "" {
 			continue
 		}
-		landed := false
-		for _, branch := range []string{r.Base, "origin/" + r.Base} {
-			if _, err := run(ctx, "git", "-C", r.Path, "merge-base", "--is-ancestor", r.Ref.SHA, branch); err == nil {
-				landed = true
-				break
-			}
-		}
+		// Local base still counts: a resolved-by close accepts a sha that is
+		// only on the checkout's default branch. The finish question does not.
+		landed := gitAncestor(ctx, run, r.Path, r.Ref.SHA, r.Base) ||
+			gitAncestor(ctx, run, r.Path, r.Ref.SHA, "origin/"+r.Base)
 		if !landed {
 			short := r.Ref.SHA
 			if len(short) > 7 {

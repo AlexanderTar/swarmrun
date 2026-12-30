@@ -340,6 +340,7 @@ func (s *Store) nativePromptFor(ctx context.Context, tx *sql.Tx, req Request, se
 		if err != nil {
 			return NativePrompt{}, err
 		}
+		s.setFinishPlaces(ctx, repos)
 		w, o, err := s.waiverHistoryTx(ctx, tx, req.ItemID)
 		if err != nil {
 			return NativePrompt{}, err
@@ -398,25 +399,15 @@ func withAgentOptions(req Request, np NativePrompt) NativePrompt {
 }
 
 // finishPrompt is the finish question's copy (2026-09-29-finish-with-pr): three PR options, or two
-// when no repo has a GitHub remote. An empty repo list (a fixture's "git":[]) reads "Not pushed."
-// and keeps the PR options; a repo with no catalog row counts as local with no base.
+// when no repo has a GitHub remote. Place on each repo says whether that sha is already on the
+// default branch, only pushed, or not pushed. When none are landed or pushed, the wording matches
+// the old "not pushed" text, including an empty repo list. A repo with no catalog row counts as
+// local with no base.
 //
 // waived is how many gate waivers and status overrides the root's tree carries; any at all adds a
 // disclosure line the user sees before accepting (CHORE-18).
 func finishPrompt(header, key, title string, repos []finishRepo, waived int) NativePrompt {
-	q := fmt.Sprintf("Finish %s %q?", key, title)
-	switch len(repos) {
-	case 0:
-		q += " Not pushed."
-	case 1:
-		q += fmt.Sprintf(" Branch %s at %s, not pushed.", repos[0].Ref.Branch, shortSHA(repos[0].Ref.SHA))
-	default:
-		parts := make([]string, len(repos))
-		for i, r := range repos {
-			parts[i] = fmt.Sprintf("%s %s at %s", r.Ref.Repo, r.Ref.Branch, shortSHA(r.Ref.SHA))
-		}
-		q += " Not pushed: " + strings.Join(parts, ", ") + "."
-	}
+	q := fmt.Sprintf("Finish %s %q?%s", key, title, finishStatusText(repos))
 	base, github := "", false
 	var local []string
 	for _, r := range repos {
@@ -458,6 +449,76 @@ func finishPrompt(header, key, title string, repos []finishRepo, waived int) Nat
 		changes,
 	}
 	return np
+}
+
+// finishStatusText is the clause after the question mark. When nothing is
+// landed or pushed it is today's "not pushed" sentence, byte for byte.
+func finishStatusText(repos []finishRepo) string {
+	if len(repos) == 0 || allUnpushed(repos) {
+		switch len(repos) {
+		case 0:
+			return " Not pushed."
+		case 1:
+			r := repos[0]
+			return fmt.Sprintf(" Branch %s at %s, not pushed.", r.Ref.Branch, shortSHA(r.Ref.SHA))
+		default:
+			parts := make([]string, len(repos))
+			for i, r := range repos {
+				parts[i] = fmt.Sprintf("%s %s at %s", r.Ref.Repo, r.Ref.Branch, shortSHA(r.Ref.SHA))
+			}
+			return " Not pushed: " + strings.Join(parts, ", ") + "."
+		}
+	}
+	if len(repos) == 1 {
+		return singleFinishStatus(repos[0])
+	}
+	var b strings.Builder
+	for _, g := range []struct {
+		place finishPlace
+		label string
+	}{
+		{finishLanded, "Already on the default branch"},
+		{finishPushed, "Pushed"},
+		{finishUnpushed, "Not pushed"},
+	} {
+		var parts []string
+		for _, r := range repos {
+			if r.Place != g.place {
+				continue
+			}
+			parts = append(parts, fmt.Sprintf("%s %s at %s", r.Ref.Repo, r.Ref.Branch, shortSHA(r.Ref.SHA)))
+		}
+		if len(parts) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, " %s: %s.", g.label, strings.Join(parts, ", "))
+	}
+	return b.String()
+}
+
+func allUnpushed(repos []finishRepo) bool {
+	for _, r := range repos {
+		if r.Place != finishUnpushed {
+			return false
+		}
+	}
+	return true
+}
+
+func singleFinishStatus(r finishRepo) string {
+	branch, sha := r.Ref.Branch, shortSHA(r.Ref.SHA)
+	switch r.Place {
+	case finishLanded:
+		on := r.Base
+		if r.RemoteURL != "" {
+			on = "origin/" + r.Base
+		}
+		return fmt.Sprintf(" Branch %s at %s, already on %s.", branch, sha, on)
+	case finishPushed:
+		return fmt.Sprintf(" Branch %s at %s, pushed.", branch, sha)
+	default:
+		return fmt.Sprintf(" Branch %s at %s, not pushed.", branch, sha)
+	}
 }
 
 // ChatBlockInput is everything ApprovalChatBlock formats

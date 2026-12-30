@@ -105,8 +105,14 @@ option set. Picking a PR option is the acceptance, but the item only becomes Don
    integrated checkpoint is refused, and a new integration starts a new round. After
    `pr_checks_failed` the orchestrator pushes to the same PR and sends no new checkpoint.
 8. **No pushing before the user picks.** The skill forbids `git push` and `gh pr create` before
-   the finish answer, so the question's "not pushed" is a stated contract. The daemon does not
-   check it.
+   the finish answer. The question is built from local refs only (never fetch, never `gh`). A sha
+   that is an ancestor of `refs/remotes/origin/<base>`, or whose content is already there as a
+   squash, reads "already on origin/<base>". With no remote, local `<base>` counts the same way.
+   A sha only on local main of a repo that has a remote is not landed. A sha that is an ancestor
+   of `refs/remotes/origin/<branch>` reads "pushed", and never "not merged", because local refs
+   can be behind. Anything else, including a git error, an unknown repo or an empty base, keeps
+   today's "not pushed". When nothing landed or was pushed, the wording is byte-identical to the
+   old text. A frozen question is replayed as written.
 9. **`gh` runs outside transactions**, like the Muse session-log scan in `nativeAnswer`. The
    finishing pre-pass and each watcher tick call `gh`/`git` first, then write in a short tx that
    re-checks state.
@@ -518,6 +524,11 @@ endurio: swarm/epic-14 at 81d0e44
       Say what to change; I'll re-integrate and ask again.
 ```
 
+The screen above is the unpushed case, which is also what a git error, an unknown repo or an
+empty base still produces. When local refs say otherwise the same question reads
+`Branch swarm/epic-14 at 3f9c2ab, already on origin/main.` (`already on main.` with no remote)
+or `Branch swarm/epic-14 at 3f9c2ab, pushed.` It never says "not merged".
+
 - **All-local** variant: two options, `1. Merge into main locally` and `2. Request changes`.
 - Not shown: reviewers, labels, draft toggle, merge-method picker.
 
@@ -564,9 +575,19 @@ Awaiting merge
 
 **Native prompt:**
 - Headers: `Finish epic` (epic), `Finish fix` (bug), `Finish chore` (chore).
-- Question, single repo: `Finish EPIC-14 "<title>"? Branch <branch> at <sha7>, not pushed.`
-- Question, several repos:
+- Question, single repo, nothing landed or pushed (also a git error, an unknown repo or an
+  empty base): `Finish EPIC-14 "<title>"? Branch <branch> at <sha7>, not pushed.`
+- Question, single repo, sha already on the default branch:
+  `Finish EPIC-14 "<title>"? Branch <branch> at <sha7>, already on origin/<base>.`
+  With no remote: `already on <base>.`
+- Question, single repo, sha on the remote branch and not the default branch:
+  `Finish EPIC-14 "<title>"? Branch <branch> at <sha7>, pushed.`
+- Question, several repos, nothing landed or pushed:
   `Finish EPIC-14 "<title>"? Not pushed: <repo> <branch> at <sha7>, <repo> <branch> at <sha7>.`
+- Question, several repos, mixed: one sentence per non-empty group, in this order:
+  `Already on the default branch: <repo> <branch> at <sha7>, ….`
+  `Pushed: ….` `Not pushed: ….`. Empty groups are left out.
+- No repos: `Finish EPIC-14 "<title>"? Not pushed.`
 - `<base>` is the shared default branch when all involved repos agree, else
   `each repo's default branch`.
 - Option labels and descriptions:
@@ -652,7 +673,7 @@ Never push or open a PR before the user answers the finish question (see below).
 Replace the line-54 bullet with:
 
 ```
-- Merge in dependency order, run the plan's verification, then write `integrated` with the merged sha per repo and the verification results; its summary states each repo's branch and that nothing is pushed yet. The daemon then opens the finish request (`accept_epic`, or `accept_fix` for a bug or a chore) and sends you a `request_open` relay with `native_prompt` (options with descriptions), `chat_block` and `next`. Print `chat_block` exactly, show `native_prompt` with your native question tool (options and descriptions verbatim), and forward the answer with `swarm_ask kind: "native_answer"`, `ref` = the relay's `request_id`, `decision` = `auto_merge`, `manual_merge`, `merge_locally` or `request_changes`.
+- Merge in dependency order, run the plan's verification, then write `integrated` with the merged sha per repo and the verification results; its summary states each repo's branch and says truthfully what is and isn't pushed or merged. The daemon then opens the finish request (`accept_epic`, or `accept_fix` for a bug or a chore) and sends you a `request_open` relay with `native_prompt` (options with descriptions), `chat_block` and `next`. Print `chat_block` exactly, show `native_prompt` with your native question tool (options and descriptions verbatim), and forward the answer with `swarm_ask kind: "native_answer"`, `ref` = the relay's `request_id`, `decision` = `auto_merge`, `manual_merge`, `merge_locally` or `request_changes`.
 - On `approval_result` `approved`, read its `merge`. For each repo in the integrated checkpoint: if it has a GitHub remote, `git push -u origin <branch>`, then `gh pr create --base <default branch> --head <branch> --title "<item title>" --body "<integrated summary>"`; for `merge: "auto"` also read the repo's merge method (`gh api repos/{owner}/{repo}`: squash if `allow_squash_merge`, else merge if `allow_merge_commit`, else rebase) and run `gh pr merge <url> --auto --<method>`. If that command fails, merge it yourself: wait with `gh pr checks <url> --watch --fail-fast` (run it again if your shell times out); on any failing check, read `gh run view <run-id> --log-failed`, fix it on the branch, push, and write `swarm_checkpoint kind: "progress"` naming the failing checks and the fix commit, then wait again, until every check is green; then `gh pr merge <url> --<method>`. Write the finishing checkpoint for that repo's PR only once it is merged. If it has no GitHub remote, merge the branch into its default branch in the repo's checkout. Then write one `swarm_checkpoint kind: "finishing"` with `prs: [{repo, url}]` and `merged: [{repo, sha}]` covering every repo. If Swarm refuses it, fix what the error names and send it again.
 - The item stays in review until every PR and local merge is merged; then Swarm moves it to done and ends your session about a minute later: post a short final summary and stop. Never write `handoff` after that; Swarm refuses it (`Root accepted; write completed.`). Don't poll PRs; the daemon watches them and wakes you.
 - On `pr_checks_failed`: fix the failing checks in the integration worktree, commit and push to the same branch. Never disable, skip or weaken a check. Don't send another `finishing`.
@@ -871,8 +892,14 @@ unchanged.
 10. **`notify.Render` expands `Title`**, because the approved title `Finish {KEY}: create PR?`
     has a placeholder and titles were static. The accept notification bodies are new copy: the
     design gave titles only.
-11. **"not pushed" in the question** is guaranteed by a skill rule (never push before the finish
-    answer), not checked by the daemon.
+11. **Where the code sits** is read from local refs when the question is first built. An ancestor
+    of `refs/remotes/origin/<base>`, or the same tree via `git merge-tree`, counts as already on
+    the default branch. An ancestor of `refs/remotes/origin/<branch>` counts as pushed. The daemon
+    does not fetch and does not call `gh`. A sha only on local main of a repo with a remote still
+    reads "not pushed". When nothing landed or was pushed, including git errors, the old
+    "not pushed" wording is unchanged. The skill still forbids pushing before the answer, and
+    tells the orchestrator to say truthfully what is and isn't pushed or merged. A frozen
+    question is replayed as written.
 12. **The web needs `finish_local`** on `RequestWire` to know the all-local footer. The CLI gains
     `--merge`, because Approve now requires it for accept kinds.
 13. **`gh pr view` fields:** one field list serves both verification and the watcher, which adds

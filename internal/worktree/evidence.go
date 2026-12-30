@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/AlexanderTar/swarmrun/internal/execx"
 )
 
 // MergeEvidence reports extra evidence that wt's HEAD (head) is merged, beyond
@@ -92,13 +94,13 @@ func (s *Service) mergedElsewhere(ctx context.Context, wt Worktree, head string)
 	return s.Evidence != nil && s.Evidence.Merged(ctx, wt, repoPath, head)
 }
 
-// contentAlreadyOn reports whether merging head into ref changes nothing:
+// ContentAlreadyOn reports whether merging head into ref changes nothing:
 // `git merge-tree --write-tree` (git >= 2.38) exits 0 and its tree equals
 // ref^{tree}. A conflict, a different tree, or any error — including
 // --write-tree missing on older git — is not evidence. A conflict is
-// unmerged, never merged.
-func (s *Service) contentAlreadyOn(ctx context.Context, dir, head, ref string) bool {
-	out, err := s.git(ctx, dir, "merge-tree", "--write-tree", ref, head)
+// unmerged, never merged. run must not fetch; the check reads local objects.
+func ContentAlreadyOn(ctx context.Context, run execx.Runner, dir, head, ref string) bool {
+	out, err := run(ctx, "git", "-C", dir, "merge-tree", "--write-tree", ref, head)
 	if err != nil {
 		return false
 	}
@@ -106,8 +108,12 @@ func (s *Service) contentAlreadyOn(ctx context.Context, dir, head, ref string) b
 	if i := strings.IndexByte(got, '\n'); i >= 0 {
 		got = got[:i]
 	}
-	want, err := s.git(ctx, dir, "rev-parse", ref+"^{tree}")
+	want, err := run(ctx, "git", "-C", dir, "rev-parse", ref+"^{tree}")
 	return err == nil && got != "" && got == strings.TrimSpace(string(want))
+}
+
+func (s *Service) contentAlreadyOn(ctx context.Context, dir, head, ref string) bool {
+	return ContentAlreadyOn(ctx, s.Run, dir, head, ref)
 }
 
 func (s *Service) headSHA(ctx context.Context, wt Worktree) (string, bool) {
