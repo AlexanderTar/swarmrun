@@ -1015,6 +1015,27 @@ func (s *Store) applySpawn(ctx context.Context, wf wfRow, it items.Item, action 
 		// unset; spawnRunAgent already treats that as "nothing to share".
 		return nil
 	}
+	// One review tree per rw tree the build recorded, shared by every role
+	// at (step, round). A row written before that list existed (no JSON)
+	// still gets the single tree in review_worktree_id.
+	sources, err := s.sourceTrees(ctx, wf.ID, step.Of, action.Round)
+	if err != nil {
+		return err
+	}
+	if len(sources) > 0 {
+		pending, err := s.rolesMissingReviewTrees(ctx, wf.ID, action.StepID, action.Round, sources)
+		if err != nil {
+			return err
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+		trees, err := s.ensureReviewTrees(ctx, wf, action.StepID, action.Round, sources)
+		if err != nil {
+			return err
+		}
+		return s.storeReviewTrees(ctx, wf.ID, action.StepID, action.Round, trees)
+	}
 	// Attach the shared review worktree to every row at (step, round) that
 	// doesn't have one yet -- not just whichever roles THIS call happened
 	// to insert (fix round 2, finding 3): a crash between insertWaitingRun
@@ -1122,6 +1143,187 @@ func (s *Store) reviewWorktreeFor(ctx context.Context, wf wfRow, stepID string, 
 		return "", err
 	}
 	return wt.ID, nil
+}
+
+// sourceTrees is every tree the reviewed step recorded. Empty means that row
+// was written before the list existed: sha alone is the whole record.
+func (s *Store) sourceTrees(ctx context.Context, workflowID, ofStep string, round int) ([]runTree, error) {
+	if ofStep == "" {
+		return nil, nil
+	}
+	var raw string
+	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(trees_json, '') FROM workflow_runs
+		WHERE workflow_id = ? AND step_id = ? AND round = ? AND state = 'completed'
+		ORDER BY created_at LIMIT 1`, workflowID, ofStep, round).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []runTree
+	for _, tree := range (wfRunRow{TreesJSON: raw}).trees() {
+		if tree.WorktreeID == "" || tree.SHA == "" {
+			continue
+		}
+		out = append(out, runTree{WorktreeID: tree.WorktreeID, SHA: tree.SHA})
+	}
+	return out, nil
+}
+
+// rolesMissingReviewTrees reports roles at (step, round) that do not yet have
+// a live review worktree for every source. A role whose row lists one is not
+// pending, so a replay does not create a second checkout.
+func (s *Store) rolesMissingReviewTrees(ctx context.Context, workflowID, stepID string, round int, sources []runTree) ([]string, error) {
+	runs, err := s.loadWorkflowRuns(ctx, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	var pending []string
+	for _, run := range runs {
+		if run.StepID != stepID || run.Round != round {
+			continue
+		}
+		if !s.reviewTreesReady(ctx, run, sources) {
+			pending = append(pending, run.Role)
+		}
+	}
+	return pending, nil
+}
+
+func (s *Store) reviewTreesReady(ctx context.Context, run wfRunRow, sources []runTree) bool {
+	have := map[string]string{}
+	for _, tree := range run.trees() {
+		if tree.ReviewWorktreeID != "" {
+			have[tree.WorktreeID] = tree.ReviewWorktreeID
+		}
+	}
+	for _, src := range sources {
+		if !s.reusableReview(ctx, have[src.WorktreeID], src.SHA) {
+			return false
+		}
+	}
+	return len(sources) > 0
+}
+
+// ensureReviewTrees returns sources with a live review worktree id each.
+// It reuses one a sibling row already recorded, then an active detached
+// checkout at that sha left behind by a crash, and only then creates one.
+func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, round int, sources []runTree) ([]runTree, error) {
+	runs, err := s.loadWorkflowRuns(ctx, wf.ID)
+	if err != nil {
+		return nil, err
+	}
+	recorded := map[string]string{}
+	for _, run := range runs {
+		if run.StepID != stepID || run.Round != round {
+			continue
+		}
+		for _, tree := range run.trees() {
+			if s.reusableReview(ctx, tree.ReviewWorktreeID, tree.SHA) {
+				recorded[tree.WorktreeID] = tree.ReviewWorktreeID
+			}
+		}
+	}
+	out := make([]runTree, len(sources))
+	for i, src := range sources {
+		id := recorded[src.WorktreeID]
+		if !s.reusableReview(ctx, id, src.SHA) {
+			var ferr error
+			id, ferr = s.findReviewCheckout(ctx, wf, src)
+			if ferr != nil {
+				return nil, ferr
+			}
+		}
+		if id == "" {
+			var repoID, repoPath string
+			err := s.DB.QueryRowContext(ctx, `SELECT r.id, r.path FROM worktrees wt
+				JOIN repos r ON r.id = wt.repo_id WHERE wt.id = ?`, src.WorktreeID).Scan(&repoID, &repoPath)
+			if err != nil {
+				return nil, err
+			}
+			wt, err := s.Worktree.Review(ctx, worktree.CreateInput{RepoID: repoID, RepoPath: repoPath,
+				OwnerAgentID: wf.OwnerAgentID, RootItemID: wf.RootItemID}, src.SHA)
+			if err != nil {
+				return nil, err
+			}
+			id = wt.ID
+		}
+		out[i] = runTree{WorktreeID: src.WorktreeID, SHA: src.SHA, ReviewWorktreeID: id}
+		recorded[src.WorktreeID] = id
+	}
+	return out, nil
+}
+
+func (s *Store) reusableReview(ctx context.Context, id, sha string) bool {
+	if id == "" || sha == "" {
+		return false
+	}
+	if _, err := s.liveWorktreePath(ctx, id); err != nil {
+		return false
+	}
+	var detached string
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(detached_sha, '') FROM worktrees WHERE id = ?`, id).Scan(&detached); err != nil {
+		return false
+	}
+	return detached == sha
+}
+
+// findReviewCheckout finds an active detached worktree already checked out at
+// src's sha in src's repo. Review does not notice one created before the row
+// was updated, so a replay would otherwise add a second copy.
+func (s *Store) findReviewCheckout(ctx context.Context, wf wfRow, src runTree) (string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT w.id FROM worktrees w
+		JOIN worktrees src ON src.repo_id = w.repo_id
+		WHERE src.id = ? AND w.id != src.id AND w.detached_sha = ? AND w.state = 'active'
+			AND w.root_item_id = ?`, src.WorktreeID, src.SHA, wf.RootItemID)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return "", err
+		}
+		if s.reusableReview(ctx, id, src.SHA) {
+			return id, nil
+		}
+	}
+	return "", rows.Err()
+}
+
+// storeReviewTrees writes the shared review set onto every row at (step,
+// round). review_worktree_id stays the first tree.
+func (s *Store) storeReviewTrees(ctx context.Context, workflowID, stepID string, round int, trees []runTree) error {
+	if len(trees) == 0 || trees[0].ReviewWorktreeID == "" {
+		return fmt.Errorf("advance: review step %q has no review tree", stepID)
+	}
+	raw, err := json.Marshal(trees)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE workflow_runs SET review_worktree_id = ?, trees_json = ?
+		WHERE workflow_id = ? AND step_id = ? AND round = ?`,
+		trees[0].ReviewWorktreeID, string(raw), workflowID, stepID, round)
+	return err
+}
+
+func reviewTreeIDs(run wfRunRow) []string {
+	var ids []string
+	seen := map[string]bool{}
+	for _, tree := range run.trees() {
+		id := tree.ReviewWorktreeID
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 && run.ReviewWorktreeID != "" {
+		ids = append(ids, run.ReviewWorktreeID)
+	}
+	return ids
 }
 
 // oldestWaitingRun returns workflowID's oldest 'waiting' run, or ok=false if
@@ -1300,6 +1502,26 @@ func (s *Store) stepBrief(ctx context.Context, wf wfRow, it items.Item, run wfRu
 			return BriefInput{}, nil, err
 		}
 		brief.Worktrees = wts
+	} else if trees := run.trees(); len(trees) > 0 && trees[0].ReviewWorktreeID != "" {
+		var list []WorkflowWorktree
+		var src []runTree
+		for _, tree := range trees {
+			if tree.ReviewWorktreeID == "" {
+				continue
+			}
+			list = append(list, WorkflowWorktree{WorktreeID: tree.ReviewWorktreeID, Mode: "ro"})
+			src = append(src, tree)
+		}
+		wts, err := s.BriefWorktrees(ctx, list)
+		if err != nil {
+			return BriefInput{}, nil, err
+		}
+		for i := range wts {
+			if base, ok := s.sourceBase(ctx, src[i].WorktreeID, wts[i].HeadSHA7); ok {
+				wts[i].BaseSHA7 = base
+			}
+		}
+		brief.Worktrees = wts
 	} else if run.ReviewWorktreeID != "" {
 		wts, err := s.BriefWorktrees(ctx, []WorkflowWorktree{{WorktreeID: run.ReviewWorktreeID, Mode: "ro"}})
 		if err != nil {
@@ -1308,6 +1530,7 @@ func (s *Store) stepBrief(ctx context.Context, wf wfRow, it items.Item, run wfRu
 		// The review tree's own base_sha is the reviewed HEAD (Review
 		// stores BaseSHA=head); the honest base is the rw worktree's, in
 		// the same repo. Only a base differing from the head is shown.
+		// A row with no tree list still has just this one tree.
 		if base, ok := s.rwBaseForReview(ctx, wf, run.ReviewWorktreeID); ok {
 			for i := range wts {
 				wts[i].BaseSHA7 = base
@@ -1346,22 +1569,41 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 	if !ok {
 		return false, fmt.Errorf("advance: workflow step %q not found on %s", run.StepID, it.Key)
 	}
-	// A retried review run keeps its review_worktree_id; if the tree was
-	// reclaimed meanwhile, swap in a fresh one rather than brief a dead path.
+	// A retried review run keeps its review trees; a dead one is swapped on
+	// its own, and the live siblings stay. A row with no tree list still
+	// has the single review_worktree_id.
 	if step.Run == "" && run.SHA != "" {
-		stale := run.ReviewWorktreeID
-		if _, lerr := s.liveWorktreePath(ctx, stale); stale == "" || lerr != nil {
-			wtID, err := s.reviewWorktreeFor(ctx, wf, run.StepID, run.Round, run.SHA)
+		if sources := sourceOnly(run.trees()); len(sources) > 0 {
+			trees, err := s.ensureReviewTrees(ctx, wf, run.StepID, run.Round, sources)
 			if err != nil {
 				return false, err
 			}
-			if _, err := s.DB.ExecContext(ctx, `UPDATE workflow_runs SET review_worktree_id = ?
-				WHERE workflow_id = ? AND step_id = ? AND round = ?
-				AND (review_worktree_id IS NULL OR review_worktree_id = ?)`,
-				wtID, wf.ID, run.StepID, run.Round, stale); err != nil {
+			raw, err := json.Marshal(trees)
+			if err != nil {
 				return false, err
 			}
-			run.ReviewWorktreeID = wtID
+			if string(raw) != run.TreesJSON || run.ReviewWorktreeID != trees[0].ReviewWorktreeID {
+				if err := s.storeReviewTrees(ctx, wf.ID, run.StepID, run.Round, trees); err != nil {
+					return false, err
+				}
+			}
+			run.TreesJSON = string(raw)
+			run.ReviewWorktreeID = trees[0].ReviewWorktreeID
+		} else {
+			stale := run.ReviewWorktreeID
+			if _, lerr := s.liveWorktreePath(ctx, stale); stale == "" || lerr != nil {
+				wtID, err := s.reviewWorktreeFor(ctx, wf, run.StepID, run.Round, run.SHA)
+				if err != nil {
+					return false, err
+				}
+				if _, err := s.DB.ExecContext(ctx, `UPDATE workflow_runs SET review_worktree_id = ?
+				WHERE workflow_id = ? AND step_id = ? AND round = ?
+				AND (review_worktree_id IS NULL OR review_worktree_id = ?)`,
+					wtID, wf.ID, run.StepID, run.Round, stale); err != nil {
+					return false, err
+				}
+				run.ReviewWorktreeID = wtID
+			}
 		}
 	}
 	brief, shared, err := s.stepBrief(ctx, wf, it, run)
@@ -1427,9 +1669,11 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 			s.logf("advance: share %s with %s: %v", w.WorktreeID, a.Name, err)
 		}
 	}
-	if step.Run == "" && run.ReviewWorktreeID != "" {
-		if err := s.Worktree.Share(ctx, run.ReviewWorktreeID, a.ID, "ro"); err != nil {
-			s.logf("advance: share %s with %s: %v", run.ReviewWorktreeID, a.Name, err)
+	if step.Run == "" {
+		for _, id := range reviewTreeIDs(run) {
+			if err := s.Worktree.Share(ctx, id, a.ID, "ro"); err != nil {
+				s.logf("advance: share %s with %s: %v", id, a.Name, err)
+			}
 		}
 	}
 	// BUG-23: the brief cap collapsed Context (resume notes, previous
@@ -2098,6 +2342,31 @@ func (s *Store) BriefWorktrees(ctx context.Context, wts []WorkflowWorktree) ([]B
 			HeadSHA7: workflow.SHA7(head), Mode: w.Mode})
 	}
 	return out, nil
+}
+
+// sourceBase is the base of the rw worktree a review tree was checked out
+// from, when it differs from the reviewed head. The review tree's own base
+// is that head.
+func (s *Store) sourceBase(ctx context.Context, sourceID, head7 string) (string, bool) {
+	var base string
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(base_sha, '') FROM worktrees WHERE id = ?`, sourceID).Scan(&base); err != nil || base == "" {
+		return "", false
+	}
+	if b7 := workflow.SHA7(base); b7 != head7 {
+		return b7, true
+	}
+	return "", false
+}
+
+func sourceOnly(trees []runTree) []runTree {
+	out := make([]runTree, 0, len(trees))
+	for _, tree := range trees {
+		if tree.WorktreeID == "" || tree.SHA == "" {
+			continue
+		}
+		out = append(out, runTree{WorktreeID: tree.WorktreeID, SHA: tree.SHA})
+	}
+	return out
 }
 
 // rwBaseForReview returns the base_sha7 of the workflow's rw worktree in
