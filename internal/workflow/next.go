@@ -415,14 +415,15 @@ func completedRun(runs []Run) (Run, bool) {
 }
 
 // HeadsMatch reports whether a review still matches the build it reviewed.
-// When both sides recorded every head, every head must match. A row written
+// The sha must match and, when both sides recorded every head, so must every
+// head. A row written
 // before that list existed (no heads) matches on its single sha, so a live
 // workflow keeps working across the upgrade.
 func HeadsMatch(review, built Run) bool {
-	if len(review.Heads) > 0 && len(built.Heads) > 0 {
-		return slices.Equal(review.Heads, built.Heads)
+	if review.SHA != built.SHA {
+		return false
 	}
-	return review.SHA == built.SHA
+	return len(review.Heads) == 0 || len(built.Heads) == 0 || slices.Equal(review.Heads, built.Heads)
 }
 
 // driftedHead is the first head that differs, so a user-facing message can

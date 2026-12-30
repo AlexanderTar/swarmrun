@@ -162,10 +162,7 @@ func TestResumeRetryBumpCancelsTheOldRoundsActiveReviewer(t *testing.T) {
 	if _, err := s.Cancel(ctx, uiReviewer.Name, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	// The sha column is the pre-list signal. A row that lists every head is
-	// stale only when a head changes, so the list's first sha moves too.
-	if _, err := s.DB.ExecContext(ctx, `UPDATE workflow_runs
-		SET sha = 'deadbeef', trees_json = json_replace(trees_json, '$[0].sha', 'deadbeef')
+	if _, err := s.DB.ExecContext(ctx, `UPDATE workflow_runs SET sha = 'deadbeef'
 		WHERE workflow_id = ? AND step_id = 'review' AND role = 'reviewer'`, f.wfID); err != nil {
 		t.Fatal(err)
 	}
