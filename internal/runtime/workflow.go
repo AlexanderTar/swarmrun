@@ -140,14 +140,9 @@ func (r wfRunRow) heads() []string {
 	return out
 }
 
-// headsEqual reports whether two runs recorded the same heads. Rows from
-// before trees_json compare on the single sha column.
+// headsEqual reports whether two runs recorded the same heads.
 func headsEqual(a, b wfRunRow) bool {
-	ah, bh := a.heads(), b.heads()
-	if len(ah) > 0 && len(bh) > 0 {
-		return slices.Equal(ah, bh)
-	}
-	return a.SHA != "" && a.SHA == b.SHA
+	return workflow.HeadsMatch(a.toRun(), b.toRun())
 }
 
 func (r wfRunRow) toRun() workflow.Run {
@@ -1207,8 +1202,10 @@ func (s *Store) reviewTreesReady(ctx context.Context, run wfRunRow, sources []ru
 }
 
 // ensureReviewTrees returns sources with a live review worktree id each.
-// It reuses one a sibling row already recorded, then an active detached
-// checkout at that sha left behind by a crash, and only then creates one.
+// It reuses one this step already recorded, and otherwise creates a new
+// checkout. A detached tree this step did not record is left alone: an
+// orchestrator's own review checkout, or another workflow's, is not this
+// step's to remove.
 func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, round int, sources []runTree) ([]runTree, error) {
 	runs, err := s.loadWorkflowRuns(ctx, wf.ID)
 	if err != nil {
@@ -1229,11 +1226,7 @@ func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, 
 	for i, src := range sources {
 		id := recorded[src.WorktreeID]
 		if !s.reusableReview(ctx, id, src.SHA) {
-			var ferr error
-			id, ferr = s.findReviewCheckout(ctx, wf, src)
-			if ferr != nil {
-				return nil, ferr
-			}
+			id = ""
 		}
 		if id == "" {
 			var repoID, repoPath string
@@ -1267,30 +1260,6 @@ func (s *Store) reusableReview(ctx context.Context, id, sha string) bool {
 		return false
 	}
 	return detached == sha
-}
-
-// findReviewCheckout finds an active detached worktree already checked out at
-// src's sha in src's repo. Review does not notice one created before the row
-// was updated, so a replay would otherwise add a second copy.
-func (s *Store) findReviewCheckout(ctx context.Context, wf wfRow, src runTree) (string, error) {
-	rows, err := s.DB.QueryContext(ctx, `SELECT w.id FROM worktrees w
-		JOIN worktrees src ON src.repo_id = w.repo_id
-		WHERE src.id = ? AND w.id != src.id AND w.detached_sha = ? AND w.state = 'active'
-			AND w.root_item_id = ?`, src.WorktreeID, src.SHA, wf.RootItemID)
-	if err != nil {
-		return "", err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return "", err
-		}
-		if s.reusableReview(ctx, id, src.SHA) {
-			return id, nil
-		}
-	}
-	return "", rows.Err()
 }
 
 // storeReviewTrees writes the shared review set onto every row at (step,
@@ -1570,10 +1539,19 @@ func (s *Store) spawnRunAgent(ctx context.Context, wf wfRow, it items.Item, run 
 		return false, fmt.Errorf("advance: workflow step %q not found on %s", run.StepID, it.Key)
 	}
 	// A retried review run keeps its review trees; a dead one is swapped on
-	// its own, and the live siblings stay. A row with no tree list still
-	// has the single review_worktree_id.
+	// its own, and the live siblings stay. A row that never stored its list
+	// (the daemon died after inserting it) reads the sources from the
+	// reviewed step. The single review_worktree_id is only for a build row
+	// that has no list either.
 	if step.Run == "" && run.SHA != "" {
-		if sources := sourceOnly(run.trees()); len(sources) > 0 {
+		sources := sourceOnly(run.trees())
+		if len(sources) == 0 {
+			sources, err = s.sourceTrees(ctx, wf.ID, step.Of, run.Round)
+			if err != nil {
+				return false, err
+			}
+		}
+		if len(sources) > 0 {
 			trees, err := s.ensureReviewTrees(ctx, wf, run.StepID, run.Round, sources)
 			if err != nil {
 				return false, err

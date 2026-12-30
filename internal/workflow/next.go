@@ -146,7 +146,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 			// dropped if it's carried forward from an earlier one).
 			if len(step.Review) > 0 {
 				if ofIdx := stepIndex(s, step.Of); ofIdx != -1 {
-					if built, ok := completedRun(currentRuns(ofIdx, step.Of)); ok && run.SHA != "" && !headsMatch(run, built) {
+					if built, ok := completedRun(currentRuns(ofIdx, step.Of)); ok && run.SHA != "" && !HeadsMatch(run, built) {
 						continue
 					}
 				}
@@ -334,7 +334,7 @@ func pinFromFailed(s Spec, runs []Run, prevRound int) int {
 				continue
 			}
 			if len(step.Review) > 0 {
-				if built, ok := completedRun(runsFor(runs, step.Of, prevRound)); ok && run.SHA != "" && !headsMatch(run, built) {
+				if built, ok := completedRun(runsFor(runs, step.Of, prevRound)); ok && run.SHA != "" && !HeadsMatch(run, built) {
 					continue // stale: not real crash evidence for this step
 				}
 			}
@@ -389,7 +389,7 @@ func pinFromStale(s Spec, runs []Run, prevRound int, fixIdx func(Step) int) int 
 		}
 		stale := false
 		for _, run := range runsFor(runs, step.ID, prevRound) {
-			if run.SHA != "" && !headsMatch(run, built) {
+			if run.SHA != "" && !HeadsMatch(run, built) {
 				stale = true
 				break
 			}
@@ -414,11 +414,11 @@ func completedRun(runs []Run) (Run, bool) {
 	return Run{}, false
 }
 
-// headsMatch reports whether a review still matches the build it reviewed.
+// HeadsMatch reports whether a review still matches the build it reviewed.
 // When both sides recorded every head, every head must match. A row written
 // before that list existed (no heads) matches on its single sha, so a live
 // workflow keeps working across the upgrade.
-func headsMatch(review, built Run) bool {
+func HeadsMatch(review, built Run) bool {
 	if len(review.Heads) > 0 && len(built.Heads) > 0 {
 		return slices.Equal(review.Heads, built.Heads)
 	}
@@ -509,7 +509,7 @@ func staleReviews(step Step, runs []Run, built Run, round int) ([]Run, *Action) 
 	var fresh []Run
 	var escalate *Action
 	for _, run := range runs {
-		if run.SHA == "" || headsMatch(run, built) {
+		if run.SHA == "" || HeadsMatch(run, built) {
 			fresh = append(fresh, run)
 			continue
 		}

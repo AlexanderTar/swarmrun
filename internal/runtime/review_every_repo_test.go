@@ -344,9 +344,160 @@ func TestDeadReviewTreeIsReplacedWithoutRecreatingItsSibling(t *testing.T) {
 	assertRO(t, s, live.ID, runs[0].AgentID)
 }
 
-// A crash created the second review tree and recorded only the first. Replay
-// adopts the existing second tree instead of checking it out again.
-func TestReplayAdoptsAnUnrecordedReviewTree(t *testing.T) {
+// The review row was inserted and the daemon died before any review tree was
+// stored. The build already recorded both repos. Restarting must check out
+// both, not only the repo that sorts first.
+func TestWaitingReviewWithoutATreeListUsesTheBuild(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	orch, key := seedWorkflowTask(t, s, buildReviewSpec(t))
+	app := seedOwnedNamedRepo(t, s, orch, "app")
+	chat := seedOwnedNamedRepo(t, s, orch, "chat")
+	wf := startWith(t, s, orch, key, []WorkflowWorktree{
+		{WorktreeID: chat.id, Mode: "rw"},
+		{WorktreeID: app.id, Mode: "rw"},
+	})
+	markBuildDone(t, s, wf.ID, app.head, []runTree{
+		{WorktreeID: app.id, SHA: app.head},
+		{WorktreeID: chat.id, SHA: chat.head},
+	})
+	if _, err := s.insertWaitingRun(ctx, wf.ID, "review", 1, "reviewer", app.head); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advance(ctx, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	chatN := countActiveAt(t, s, chat.repoID, chat.head)
+	runs := reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 || runs[0].State != "active" {
+		t.Fatalf("review runs = %+v, want one active reviewer", runs)
+	}
+	got := runs[0].trees()
+	if chatN != 1 || len(got) != 2 || got[1].SHA != chat.head || got[1].ReviewWorktreeID == "" {
+		t.Fatalf("second repo has %d review trees and the row lists %+v; a waiting review with no tree list must take both heads from the build", chatN, got)
+	}
+	appReview := activeReviewAt(t, s, app.repoID, app.head)
+	if got[0].ReviewWorktreeID != appReview || got[0].SHA != app.head {
+		t.Fatalf("trees = %+v, want app %s at %s then chat", got, appReview, app.head)
+	}
+	a, err := s.agentByID(ctx, runs[0].AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBriefHas(t, a.Brief, detachedLine(app.head, app.base), detachedLine(chat.head, chat.base))
+	assertRO(t, s, appReview, runs[0].AgentID)
+	assertRO(t, s, got[1].ReviewWorktreeID, runs[0].AgentID)
+}
+
+// Two rw checkouts of one repo at the same sha still get two review trees,
+// each with its own base. Sharing one checkout would list that path twice.
+func TestTwoTreesOfOneRepoAtTheSameShaAreBothReviewed(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	orch, key := seedWorkflowTask(t, s, buildReviewSpec(t))
+	dir := gitRepoNoSigning(t)
+	commitFile(t, dir, "a.txt", "base-a")
+	baseA := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
+	commitFile(t, dir, "b.txt", "base-b")
+	baseB := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
+	commitFile(t, dir, "c.txt", "shared")
+	head := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
+	dir2 := detachCheckout(t, dir, head)
+	repoID := ids.New("repo")
+	if _, err := s.DB.ExecContext(ctx, `INSERT INTO repos (id, path, name, default_branch, source, created_at, updated_at)
+		VALUES (?, ?, 'proj', 'main', 'manual', 1, 1)`, repoID, dir); err != nil {
+		t.Fatal(err)
+	}
+	first := seedRWWorktreeAt(t, s, repoID, orch.ID, orch.RootItemID, dir)
+	second := seedRWWorktreeAt(t, s, repoID, orch.ID, orch.RootItemID, dir2)
+	if _, err := s.DB.ExecContext(ctx, `UPDATE worktrees SET base_sha = ? WHERE id = ?`, baseA, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.DB.ExecContext(ctx, `UPDATE worktrees SET base_sha = ? WHERE id = ?`, baseB, second); err != nil {
+		t.Fatal(err)
+	}
+	wf := startWith(t, s, orch, key, []WorkflowWorktree{
+		{WorktreeID: second, Mode: "rw"},
+		{WorktreeID: first, Mode: "rw"},
+	})
+	markBuildDone(t, s, wf.ID, head, []runTree{
+		{WorktreeID: first, SHA: head},
+		{WorktreeID: second, SHA: head},
+	})
+	if err := s.advance(ctx, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if n := countActiveAt(t, s, repoID, head); n != 2 {
+		t.Fatalf("active review trees at %s = %d, want 2 (one per rw tree)", workflow.SHA7(head), n)
+	}
+	runs := reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 {
+		t.Fatalf("review runs = %d, want 1", len(runs))
+	}
+	got := runs[0].trees()
+	if len(got) != 2 || got[0].ReviewWorktreeID == "" || got[0].ReviewWorktreeID == got[1].ReviewWorktreeID {
+		t.Fatalf("trees = %+v, want two different review trees at %s", got, head)
+	}
+	a, err := s.agentByID(ctx, runs[0].AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBriefHas(t, a.Brief, detachedLine(head, baseA), detachedLine(head, baseB))
+	var path0, path1 string
+	if err := s.DB.QueryRowContext(ctx, `SELECT path FROM worktrees WHERE id = ?`, got[0].ReviewWorktreeID).Scan(&path0); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.QueryRowContext(ctx, `SELECT path FROM worktrees WHERE id = ?`, got[1].ReviewWorktreeID).Scan(&path1); err != nil {
+		t.Fatal(err)
+	}
+	if path0 == path1 || !strings.Contains(a.Brief, path0) || !strings.Contains(a.Brief, path1) {
+		t.Fatalf("brief lists one checkout path twice:\n%s", a.Brief)
+	}
+	assertRO(t, s, got[0].ReviewWorktreeID, runs[0].AgentID)
+	assertRO(t, s, got[1].ReviewWorktreeID, runs[0].AgentID)
+}
+
+// A review checkout the orchestrator made itself, at the sha this step will
+// review, is not this workflow's tree. Cancelling must leave it in place.
+func TestForeignReviewCheckoutSurvivesCancel(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	orch, key := seedWorkflowTask(t, s, buildReviewSpec(t))
+	app := seedOwnedNamedRepo(t, s, orch, "app")
+	foreign, err := s.Worktree.Review(ctx, reviewInput(orch, app), app.head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := startWith(t, s, orch, key, []WorkflowWorktree{{WorktreeID: app.id, Mode: "rw"}})
+	markBuildDone(t, s, wf.ID, app.head, []runTree{{WorktreeID: app.id, SHA: app.head}})
+	if err := s.advance(ctx, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	runs := reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 || runs[0].ReviewWorktreeID == "" {
+		t.Fatalf("review runs = %+v, want one row with its own review tree", runs)
+	}
+	if runs[0].ReviewWorktreeID == foreign.ID {
+		t.Fatalf("review row adopted the foreign checkout %s", foreign.ID)
+	}
+	if _, err := s.CancelWorkflow(ctx, orch, key, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	wantTreeState(t, s, foreign.ID, "active")
+	wantTreeState(t, s, runs[0].ReviewWorktreeID, "removed")
+}
+
+// A half-written review row recorded the first tree and left a checkout at
+// the second sha that this step never stored. Replay reuses the recorded
+// tree, checks out a new one for the missing source, and leaves the other
+// checkout alone.
+func TestReplayLeavesAnUnrecordedReviewTreeAlone(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s, _, _ := newStore(t)
@@ -396,14 +547,15 @@ func TestReplayAdoptsAnUnrecordedReviewTree(t *testing.T) {
 		t.Fatalf("review runs = %d, want 1", len(runs))
 	}
 	got := runs[0].trees()
-	if len(got) != 2 || got[0].ReviewWorktreeID != appRev.ID || got[1].ReviewWorktreeID != chatRev.ID {
-		t.Fatalf("replay left the trees as %+v, want the existing %s then %s", got, appRev.ID, chatRev.ID)
+	if len(got) != 2 || got[0].ReviewWorktreeID != appRev.ID || got[1].ReviewWorktreeID == "" || got[1].ReviewWorktreeID == chatRev.ID {
+		t.Fatalf("replay left the trees as %+v, want the recorded %s and a new checkout, not %s", got, appRev.ID, chatRev.ID)
 	}
+	wantTreeState(t, s, chatRev.ID, "active")
 	if n := countActiveAt(t, s, app.repoID, app.head); n != 1 {
 		t.Fatalf("active review trees at the first sha = %d, want 1", n)
 	}
-	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 1 {
-		t.Fatalf("active review trees at the second sha = %d, want 1", n)
+	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 2 {
+		t.Fatalf("active review trees at the second sha = %d, want the unrecorded checkout and a new one", n)
 	}
 }
 

@@ -541,6 +541,7 @@ func (s *Store) recordHead(ctx context.Context, tx *sql.Tx, a Agent, run workflo
 			if i == 0 {
 				return nil
 			}
+			s.logf("recordHead: skipped worktree %s (%s): %v", wt.ID, wt.Path, err)
 			continue
 		}
 		heads[i] = head
