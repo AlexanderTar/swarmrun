@@ -1834,9 +1834,11 @@ const reclaimGateWhere = `w WHERE w.state IN ('active', 'retained')
 // reviewTreeGate is the gate for a detached review tree (branch empty,
 // detached_sha set). Its owner is the root orchestrator, which outlives every
 // reviewer, so owner state is irrelevant: the tree is reclaimable once no
-// reviewer holds it, the last one let go over a grace ago, and no queued
-// workflow run still points at it (a queued reviewer has no reservation yet).
-// ?1 is the cutoff.
+// reviewer holds it, the last one let go over a grace ago, and no waiting or
+// active run still points at it (a queued reviewer has no reservation yet).
+// The pointer is review_worktree_id, or a review_worktree_id inside trees_json.
+// NULL or invalid JSON matches nothing, so a row from before that column still
+// protects its one tree through the column. ?1 is the cutoff.
 const reviewTreeGate = `COALESCE(w.branch, '') = '' AND COALESCE(w.detached_sha, '') <> ''
 	AND w.created_at <= ?1
 	AND NOT EXISTS (
@@ -1852,7 +1854,11 @@ const reviewTreeGate = `COALESCE(w.branch, '') = '' AND COALESCE(w.detached_sha,
 		  AND COALESCE(r.released_at, (SELECT h.finished_at FROM agents h WHERE h.id = r.agent_id), 9223372036854775807) > ?1)
 	AND NOT EXISTS (
 		SELECT 1 FROM workflow_runs wr
-		WHERE wr.review_worktree_id = w.id AND wr.state IN ('waiting', 'active'))`
+		WHERE wr.state IN ('waiting', 'active')
+		  AND (wr.review_worktree_id = w.id
+		    OR EXISTS (
+		      SELECT 1 FROM json_each(CASE WHEN json_valid(wr.trees_json) THEN wr.trees_json ELSE '[]' END) e
+		      WHERE json_extract(e.value, '$.review_worktree_id') = w.id)))`
 
 // ReleaseStaleReservations releases wtID's unreleased reservations held by
 // finished agents with no live session, so the worktree's own removal guard

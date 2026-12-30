@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 )
 
@@ -38,13 +39,16 @@ type Finding struct {
 
 // Run is one agent's attempt at a workflow step.
 type Run struct {
-	StepID      string
-	Round       int
-	Role        string
-	State       RunState // waiting|active|completed|failed|cancelled
-	Verdict     Verdict  // ""|pass|changes_requested|blocked
-	Findings    []Finding
-	SHA         string
+	StepID   string
+	Round    int
+	Role     string
+	State    RunState // waiting|active|completed|failed|cancelled
+	Verdict  Verdict  // ""|pass|changes_requested|blocked
+	Findings []Finding
+	SHA      string
+	// Heads is every recorded head, in the same order as SHA's tree first.
+	// Empty means the row was written before trees were stored: compare SHA only.
+	Heads       []string
 	AutoRetries int
 	Error       string // why a spawn failed, when recorded
 	Fatal       bool   // the failure is deterministic: auto-retry cannot fix it
@@ -142,7 +146,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 			// dropped if it's carried forward from an earlier one).
 			if len(step.Review) > 0 {
 				if ofIdx := stepIndex(s, step.Of); ofIdx != -1 {
-					if want := completedSHA(currentRuns(ofIdx, step.Of)); want != "" && run.SHA != "" && run.SHA != want {
+					if built, ok := completedRun(currentRuns(ofIdx, step.Of)); ok && run.SHA != "" && !HeadsMatch(run, built) {
 						continue
 					}
 				}
@@ -167,7 +171,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 		}
 	}
 
-	shas := map[string]string{}
+	builtAt := map[string]Run{}
 	for i, step := range s.Steps {
 		stepRuns := currentRuns(i, step.ID)
 		last := i == len(s.Steps)-1
@@ -183,7 +187,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 			if hasGate(step.Gates, GateCommit) && run.SHA == "" {
 				return Action{Kind: ActionEscalate, Reason: fmt.Sprintf("%s completed without a sha", step.ID)}
 			}
-			shas[step.ID] = run.SHA
+			builtAt[step.ID] = run
 			if last {
 				return Action{Kind: ActionSucceed, SHA: run.SHA}
 			}
@@ -204,8 +208,8 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 		// which case that's the more urgent, more informative signal and
 		// wins (a stale row isn't real evidence of anything; a fresh
 		// blocked verdict is).
-		if want := shas[step.Of]; want != "" {
-			fresh, staleEscalate := staleReviews(step, stepRuns, want, round)
+		if built := builtAt[step.Of]; built.SHA != "" {
+			fresh, staleEscalate := staleReviews(step, stepRuns, built, round)
 			if staleEscalate != nil {
 				if reason, ok := blockedReason(fresh); ok {
 					return Action{Kind: ActionEscalate, Reason: reason}
@@ -223,7 +227,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 
 		missing := missingRoles(step.Review, stepRuns)
 		if len(missing) > 0 {
-			return Action{Kind: ActionSpawn, StepID: step.ID, Roles: missing, Round: round, SHA: shas[step.Of]}
+			return Action{Kind: ActionSpawn, StepID: step.ID, Roles: missing, Round: round, SHA: builtAt[step.Of].SHA}
 		}
 		for _, run := range stepRuns {
 			if run.State != RunStateCompleted {
@@ -250,7 +254,7 @@ func Next(s Spec, runs []Run, round, extraRounds int) Action {
 
 		// Every reviewer passed.
 		if last {
-			return Action{Kind: ActionSucceed, SHA: shas[step.Of]}
+			return Action{Kind: ActionSucceed, SHA: builtAt[step.Of].SHA}
 		}
 	}
 
@@ -330,8 +334,7 @@ func pinFromFailed(s Spec, runs []Run, prevRound int) int {
 				continue
 			}
 			if len(step.Review) > 0 {
-				ofSHA := completedSHA(runsFor(runs, step.Of, prevRound))
-				if ofSHA != "" && run.SHA != "" && run.SHA != ofSHA {
+				if built, ok := completedRun(runsFor(runs, step.Of, prevRound)); ok && run.SHA != "" && !HeadsMatch(run, built) {
 					continue // stale: not real crash evidence for this step
 				}
 			}
@@ -380,13 +383,13 @@ func pinFromStale(s Spec, runs []Run, prevRound int, fixIdx func(Step) int) int 
 		if len(step.Review) == 0 {
 			continue
 		}
-		ofSHA := completedSHA(runsFor(runs, step.Of, prevRound))
-		if ofSHA == "" {
+		built, ok := completedRun(runsFor(runs, step.Of, prevRound))
+		if !ok || built.SHA == "" {
 			continue
 		}
 		stale := false
 		for _, run := range runsFor(runs, step.ID, prevRound) {
-			if run.SHA != "" && run.SHA != ofSHA {
+			if run.SHA != "" && !HeadsMatch(run, built) {
 				stale = true
 				break
 			}
@@ -401,15 +404,45 @@ func pinFromStale(s Spec, runs []Run, prevRound int, fixIdx func(Step) int) int 
 	return best
 }
 
-// completedSHA returns the sha of the first completed run in runs, or "" if
-// none completed.
-func completedSHA(runs []Run) string {
+// completedRun returns the first completed run in runs.
+func completedRun(runs []Run) (Run, bool) {
 	for _, run := range runs {
 		if run.State == RunStateCompleted {
-			return run.SHA
+			return run, true
 		}
 	}
-	return ""
+	return Run{}, false
+}
+
+// HeadsMatch reports whether a review still matches the build it reviewed.
+// When both sides recorded every head, every head must match. A row written
+// before that list existed (no heads) matches on its single sha, so a live
+// workflow keeps working across the upgrade.
+func HeadsMatch(review, built Run) bool {
+	if len(review.Heads) > 0 && len(built.Heads) > 0 {
+		return slices.Equal(review.Heads, built.Heads)
+	}
+	return review.SHA == built.SHA
+}
+
+// driftedHead is the first head that differs, so a user-facing message can
+// name one short sha. A row with no head list differs on its single sha.
+func driftedHead(review, built Run) (was, now string) {
+	if len(review.Heads) > 0 && len(built.Heads) > 0 {
+		n := min(len(review.Heads), len(built.Heads))
+		for i := range n {
+			if review.Heads[i] != built.Heads[i] {
+				return review.Heads[i], built.Heads[i]
+			}
+		}
+		if len(built.Heads) > n {
+			return review.SHA, built.Heads[n]
+		}
+		if len(review.Heads) > n {
+			return review.Heads[n], built.SHA
+		}
+	}
+	return review.SHA, built.SHA
 }
 
 func stepIndex(s Spec, id string) int {
@@ -461,8 +494,8 @@ func latestRunsFor(runs []Run, stepID string, upTo int) []Run {
 	return runsFor(runs, stepID, best)
 }
 
-// staleReviews splits stepRuns into the ones that are still fresh (sha
-// matches want, or carries no sha at all - never considered stale) and, if
+// staleReviews splits stepRuns into the ones that are still fresh (heads
+// match built, or the row carries no sha at all - never considered stale) and, if
 // any stale row belongs to the CURRENT round, also returns the escalate
 // Action for it: that (step, round, role) key already has a row, so a Spawn
 // for it would be a no-op against the UNIQUE(workflow_id, step_id, round,
@@ -472,16 +505,17 @@ func latestRunsFor(runs []Run, stepID string, upTo int) []Run {
 // alongside the escalate Action (never discarded), so a caller can still
 // check it for a fresh, more urgent signal - a blocked verdict - before
 // committing to the stale escalation.
-func staleReviews(step Step, runs []Run, want string, round int) ([]Run, *Action) {
+func staleReviews(step Step, runs []Run, built Run, round int) ([]Run, *Action) {
 	var fresh []Run
 	var escalate *Action
 	for _, run := range runs {
-		if run.SHA == "" || run.SHA == want {
+		if run.SHA == "" || HeadsMatch(run, built) {
 			fresh = append(fresh, run)
 			continue
 		}
 		if run.Round == round && escalate == nil {
-			reason := fmt.Sprintf("%s reviewed %s, but %s is now at %s", run.Role, SHA7(run.SHA), step.Of, SHA7(want))
+			was, now := driftedHead(run, built)
+			reason := fmt.Sprintf("%s reviewed %s, but %s is now at %s", run.Role, SHA7(was), step.Of, SHA7(now))
 			escalate = &Action{Kind: ActionEscalate, Reason: reason}
 			continue
 		}

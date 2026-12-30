@@ -534,12 +534,19 @@ func (s *Store) recordHead(ctx context.Context, tx *sql.Tx, a Agent, run workflo
 	if err != nil || len(wts) == 0 {
 		return err
 	}
-	head, err := s.gitHead(ctx, wts[0].Path)
-	if err != nil || head == "" {
-		return nil
+	heads := make([]string, len(wts))
+	for i, wt := range wts {
+		head, err := s.gitHead(ctx, wt.Path)
+		if err != nil || head == "" {
+			if i == 0 {
+				return nil
+			}
+			s.logf("recordHead: skipped worktree %s (%s): %v", wt.ID, wt.Path, err)
+			continue
+		}
+		heads[i] = head
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE workflow_runs SET sha = ? WHERE id = ?`, head, run.ID)
-	return err
+	return s.storeRunHeads(ctx, tx, run.ID, wts, heads)
 }
 
 // verifySince collects every verification entry agentID recorded at or
@@ -1499,14 +1506,14 @@ func (s *Store) verifyGate(ctx context.Context, tx *sql.Tx, it items.Item, run w
 }
 
 // rwWorktree is one read-write worktree share the commit gate checks.
-type rwWorktree struct{ Repo, Path, Branch string }
+type rwWorktree struct{ ID, Repo, Path, Branch string }
 
 // rwWorktreesFor returns every currently-held 'rw' worktree reservation for
 // agentID, repo name, worktree path and branch, ordered by repo name then
 // share order for deterministic sha selection when a task shares more than
 // one tree.
 func (s *Store) rwWorktreesFor(ctx context.Context, tx *sql.Tx, agentID string) ([]rwWorktree, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT r.name, w.path, COALESCE(w.branch, '') FROM worktree_reservations wr
+	rows, err := tx.QueryContext(ctx, `SELECT w.id, r.name, w.path, COALESCE(w.branch, '') FROM worktree_reservations wr
 		JOIN worktrees w ON w.id = wr.worktree_id
 		JOIN repos r ON r.id = w.repo_id
 		WHERE wr.agent_id = ? AND wr.mode = 'rw' AND wr.released_at IS NULL
@@ -1518,7 +1525,7 @@ func (s *Store) rwWorktreesFor(ctx context.Context, tx *sql.Tx, agentID string) 
 	var out []rwWorktree
 	for rows.Next() {
 		var w rwWorktree
-		if err := rows.Scan(&w.Repo, &w.Path, &w.Branch); err != nil {
+		if err := rows.Scan(&w.ID, &w.Repo, &w.Path, &w.Branch); err != nil {
 			return nil, err
 		}
 		out = append(out, w)
@@ -1581,7 +1588,6 @@ func (s *Store) commitGate(ctx context.Context, tx *sql.Tx, a Agent, in Checkpoi
 			return err
 		}
 	}
-	var sha string
 	for i, wt := range wts {
 		head := heads[i]
 		g, ok, own := gitEntryFor(in.Git, wts, heads, i)
@@ -1599,16 +1605,34 @@ func (s *Store) commitGate(ctx context.Context, tx *sql.Tx, a Agent, in Checkpoi
 				"Commit your work before completing: %s HEAD is %s, checkpoint says %s. Pass the full sha of your committed HEAD.",
 				wt.Repo, head, g.SHA)}
 		}
-		if sha == "" {
-			sha = head
-		}
 	}
-	if sha != "" {
-		if _, err := tx.ExecContext(ctx, `UPDATE workflow_runs SET sha = ? WHERE id = ?`, sha, run.ID); err != nil {
-			return err
+	return s.storeRunHeads(ctx, tx, run.ID, wts, heads)
+}
+
+// storeRunHeads writes every rw tree's head onto the run. sha stays the first
+// tree's head (repo name, then share order) so a single-repo row looks as it
+// always has. An empty head is skipped; with no head at all nothing is written.
+func (s *Store) storeRunHeads(ctx context.Context, tx *sql.Tx, runID string, wts []rwWorktree, heads []string) error {
+	var trees []runTree
+	var first string
+	for i, wt := range wts {
+		if i >= len(heads) || heads[i] == "" {
+			continue
 		}
+		if first == "" {
+			first = heads[i]
+		}
+		trees = append(trees, runTree{WorktreeID: wt.ID, SHA: heads[i]})
 	}
-	return nil
+	if first == "" {
+		return nil
+	}
+	raw, err := json.Marshal(trees)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE workflow_runs SET sha = ?, trees_json = ? WHERE id = ?`, first, string(raw), runID)
+	return err
 }
 
 // gitEntryFor picks wts[i]'s own git entry (BUG-63): two rw trees of one

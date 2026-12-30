@@ -3,9 +3,11 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/AlexanderTar/swarmrun/internal/items"
@@ -96,6 +98,82 @@ func TestWaivedCommitGateStillRecordsHead(t *testing.T) {
 	if stored != head {
 		t.Fatalf("workflow_runs.sha = %q, want HEAD %q", stored, head)
 	}
+}
+
+// A waived commit gate stores every readable head. One repo in
+// TestWaivedCommitGateStillRecordsHead would still pass if only the first
+// head were written.
+func TestWaivedCommitGateRecordsBothHeads(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	coder, ses, workflowID := buildOnly(t, s, workflow.GateCommit)
+	appID, appDir, appHead := seedNamedRepo(t, s, coder, "app")
+	chatID, _, chatHead := seedNamedRepo(t, s, coder, "chat")
+	if err := os.WriteFile(filepath.Join(appDir, "dirty.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seedWaiver(t, s, "TASK-1", "commit")
+	if _, err := s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done"}); err != nil {
+		t.Fatalf("waived commit gate should pass: %v", err)
+	}
+	var sha, raw string
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(sha, ''), COALESCE(trees_json, '') FROM workflow_runs WHERE workflow_id = ?`,
+		workflowID).Scan(&sha, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if sha != appHead {
+		t.Fatalf("workflow_runs.sha = %q, want the first repo's HEAD %q", sha, appHead)
+	}
+	var trees []runTree
+	if err := json.Unmarshal([]byte(raw), &trees); err != nil {
+		t.Fatalf("trees_json %q: %v", raw, err)
+	}
+	if len(trees) != 2 || trees[0].WorktreeID != appID || trees[0].SHA != appHead ||
+		trees[1].WorktreeID != chatID || trees[1].SHA != chatHead {
+		t.Fatalf("trees = %+v, want app %s at %s then chat %s at %s", trees, appID, appHead, chatID, chatHead)
+	}
+}
+
+// A later worktree whose HEAD cannot be read is left out of the list, and
+// the skip is logged so the missing repo is visible.
+func TestWaivedCommitGateLogsASkippedLaterHead(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	var mu sync.Mutex
+	var logs []string
+	s.Log = func(format string, args ...any) {
+		mu.Lock()
+		logs = append(logs, fmt.Sprintf(format, args...))
+		mu.Unlock()
+	}
+	coder, ses, workflowID := buildOnly(t, s, workflow.GateCommit)
+	_, _, appHead := seedNamedRepo(t, s, coder, "app")
+	chatID, _, _ := seedNamedRepo(t, s, coder, "chat")
+	if _, err := s.DB.ExecContext(ctx, `UPDATE worktrees SET path = ? WHERE id = ?`, t.TempDir(), chatID); err != nil {
+		t.Fatal(err)
+	}
+	seedWaiver(t, s, "TASK-1", "commit")
+	if _, err := s.WriteCheckpoint(ctx, ses.ID, CheckpointInput{Kind: CompletedCkp, Summary: "done"}); err != nil {
+		t.Fatalf("waived commit gate should pass when a later head cannot be read: %v", err)
+	}
+	var sha, raw string
+	if err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(sha, ''), COALESCE(trees_json, '') FROM workflow_runs WHERE workflow_id = ?`,
+		workflowID).Scan(&sha, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if sha != appHead || !strings.Contains(raw, appHead) || strings.Contains(raw, chatID) {
+		t.Fatalf("sha = %q trees_json = %q, want the first head %s and not the unreadable worktree %s", sha, raw, appHead, chatID)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, line := range logs {
+		if strings.Contains(line, chatID) {
+			return
+		}
+	}
+	t.Fatalf("log never named the skipped worktree %s: %q", chatID, logs)
 }
 
 func TestWaivedDesignArtifactGate(t *testing.T) {
