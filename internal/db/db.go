@@ -40,7 +40,7 @@ func init() {
 	}
 }
 
-const SchemaVersion = 44
+const SchemaVersion = 45
 
 var (
 	ErrLegacy = errors.New("Swarm 1.x data found. Run `swarm migrate` first.")

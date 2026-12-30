@@ -92,7 +92,7 @@ type wfRow struct {
 // wfRunRow is one workflow_runs table row.
 type wfRunRow struct {
 	ID, WorkflowID, StepID, Role, AgentID, State, Verdict, SHA, ReviewWorktreeID string
-	FindingsJSON, Error                                                          string
+	TreesJSON, FindingsJSON, Error                                               string
 	ErrorFatal                                                                   bool
 	Round, AutoRetries                                                           int
 	CreatedAt                                                                    time.Time
@@ -105,9 +105,54 @@ func (r wfRunRow) findings() []workflow.Finding {
 	return out
 }
 
+// runTree is one rw tree a workflow run recorded. Review rows also name the
+// detached review worktree checked out at that sha. Order is repo name, then
+// share order. A NULL trees_json is a row from before this list existed:
+// sha and review_worktree_id are the whole record.
+type runTree struct {
+	WorktreeID       string `json:"worktree_id"`
+	SHA              string `json:"sha"`
+	ReviewWorktreeID string `json:"review_worktree_id,omitempty"`
+}
+
+func (r wfRunRow) trees() []runTree {
+	if r.TreesJSON == "" {
+		return nil
+	}
+	var out []runTree
+	if err := json.Unmarshal([]byte(r.TreesJSON), &out); err != nil {
+		return nil
+	}
+	return out
+}
+
+func (r wfRunRow) heads() []string {
+	trees := r.trees()
+	if len(trees) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(trees))
+	for _, tree := range trees {
+		if tree.SHA != "" {
+			out = append(out, tree.SHA)
+		}
+	}
+	return out
+}
+
+// headsEqual reports whether two runs recorded the same heads. Rows from
+// before trees_json compare on the single sha column.
+func headsEqual(a, b wfRunRow) bool {
+	ah, bh := a.heads(), b.heads()
+	if len(ah) > 0 && len(bh) > 0 {
+		return slices.Equal(ah, bh)
+	}
+	return a.SHA != "" && a.SHA == b.SHA
+}
+
 func (r wfRunRow) toRun() workflow.Run {
 	return workflow.Run{StepID: r.StepID, Round: r.Round, Role: r.Role, State: workflow.RunState(r.State),
-		Verdict: workflow.Verdict(r.Verdict), Findings: r.findings(), SHA: r.SHA, AutoRetries: r.AutoRetries, Error: r.Error, Fatal: r.ErrorFatal}
+		Verdict: workflow.Verdict(r.Verdict), Findings: r.findings(), SHA: r.SHA, Heads: r.heads(), AutoRetries: r.AutoRetries, Error: r.Error, Fatal: r.ErrorFatal}
 }
 
 func (r wfRunRow) toView() WorkflowRunView {
@@ -625,7 +670,7 @@ func (r wfRow) contextLines() []string {
 func (s *Store) loadWorkflowRuns(ctx context.Context, workflowID string) ([]wfRunRow, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT id, step_id, round, role, COALESCE(agent_id, ''), state,
 		COALESCE(verdict, ''), COALESCE(findings_json, '[]'), COALESCE(review_worktree_id, ''), COALESCE(sha, ''),
-		auto_retries, created_at, ended_at, COALESCE(error, ''), error_fatal
+		COALESCE(trees_json, ''), auto_retries, created_at, ended_at, COALESCE(error, ''), error_fatal
 		FROM workflow_runs WHERE workflow_id = ? ORDER BY round, step_id, role`, workflowID)
 	if err != nil {
 		return nil, err
@@ -637,7 +682,7 @@ func (s *Store) loadWorkflowRuns(ctx context.Context, workflowID string) ([]wfRu
 		var created int64
 		var ended sql.NullInt64
 		if err := rows.Scan(&r.ID, &r.StepID, &r.Round, &r.Role, &r.AgentID, &r.State, &r.Verdict, &r.FindingsJSON,
-			&r.ReviewWorktreeID, &r.SHA, &r.AutoRetries, &created, &ended, &r.Error, &r.ErrorFatal); err != nil {
+			&r.ReviewWorktreeID, &r.SHA, &r.TreesJSON, &r.AutoRetries, &created, &ended, &r.Error, &r.ErrorFatal); err != nil {
 			return nil, err
 		}
 		r.WorkflowID = workflowID
@@ -2243,8 +2288,8 @@ func (s *Store) cancelRoundAgents(ctx context.Context, runs []wfRunRow, round in
 // sameRoundReviewerRestart reports the one run a resume can restart in place:
 // the only failed or cancelled run in the round belongs to a parallel review
 // step, every sibling reviewer is active or has passed, and the failed run
-// reviewed the build's current sha. Anything else (a sibling asking for
-// changes, a stale sha, a second failure) needs the round bump.
+// reviewed the build's current heads. Anything else (a sibling asking for
+// changes, a changed head, a second failure) needs the round bump.
 func sameRoundReviewerRestart(spec workflow.Spec, runs []wfRunRow, round int) (wfRunRow, bool) {
 	var bad []wfRunRow
 	for _, r := range runs {
@@ -2265,13 +2310,14 @@ func sameRoundReviewerRestart(spec workflow.Spec, runs []wfRunRow, round int) (w
 	if len(step.Review) < 2 {
 		return wfRunRow{}, false
 	}
-	builtSHA, builtRound := "", 0
+	var built wfRunRow
+	builtRound := 0
 	for _, r := range runs {
 		if r.StepID == step.Of && r.State == string(workflow.RunStateCompleted) && r.Round <= round && r.Round >= builtRound {
-			builtSHA, builtRound = r.SHA, r.Round
+			built, builtRound = r, r.Round
 		}
 	}
-	if builtSHA != run.SHA {
+	if !headsEqual(run, built) {
 		return wfRunRow{}, false
 	}
 	siblings := 0
@@ -2281,7 +2327,7 @@ func sameRoundReviewerRestart(spec workflow.Spec, runs []wfRunRow, round int) (w
 		}
 		okState := r.State == string(workflow.RunStateActive) || r.State == string(workflow.RunStateCompleted)
 		blocking := r.Verdict == string(workflow.VerdictChangesRequested) || r.Verdict == string(workflow.VerdictBlocked)
-		if !okState || blocking || r.SHA != builtSHA {
+		if !okState || blocking || !headsEqual(r, built) {
 			return wfRunRow{}, false
 		}
 		siblings++
