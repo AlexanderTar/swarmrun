@@ -1,6 +1,6 @@
 # Worktree reclaim
 
-A squash already on the remote default branch counts as merged; a conflicting or differing merge-tree does not. Retained trees are re-checked by the reclaim pass, and build churn is discarded only after the root is done or cancelled. Rules and commands: docs/worktree-cleanup.md. A worktree folder with no `.git` is `not_a_worktree` (watchman-cookie-only ones are deleted); never read a git failure there as dirty (same doc).
+A squash already on the remote default branch counts as merged; a conflicting or differing merge-tree does not. Retained trees are re-checked by the reclaim pass, and build churn is discarded only after the root is done or cancelled. A review covers every rw tree: `trees_json` lists each source id, sha and review worktree, and `sha` / `review_worktree_id` are only the first by repo name; NULL JSON still works through those two columns (docs/worktree-cleanup.md, "Review trees"). Rules and commands: docs/worktree-cleanup.md. A worktree folder with no `.git` is `not_a_worktree` (watchman-cookie-only ones are deleted); never read a git failure there as dirty (same doc).
 
 Bulk deletes and builds never run through `execx.Run`'s 30 s cap: delete Go-side (`os.RemoveAll`, then `git worktree prune`) or use `execx.RunFor`. `git: signal: killed` in `daemon.err.log` is the cap firing, not a git bug. Details: docs/worktree-cleanup.md, "Bulk deletes and the 30 s execx cap".
 

@@ -97,6 +97,14 @@ Rules:
 
 Detect a leak by hand: `ls "$(getconf DARWIN_USER_DIR)/../X"/*.code_sign_clone | wc -l` and `ps -axo pid,etime,command | grep -- --user-data-dir`. Fix it with `swarm cleanup --dry-run` then `swarm cleanup`. Guards: `go test ./internal/runtime/ -run 'Chrome'`, `go test ./internal/install/ -run TestBrowserSkillsCarryChromeCloseRule`.
 
+## Review trees
+
+A review covers every read-write tree in the package, each checked out at its own sha. `workflow_runs.sha` and `workflow_runs.review_worktree_id` are the first tree in repo-name order, so a single-repo package is unchanged. `trees_json` is the full list: source worktree id, sha, and on a review row the review worktree id.
+
+A row written before that column has `trees_json` NULL and must keep working through those two columns alone. Reclaim (`reviewTreeGate` in `internal/runtime/reconcile.go`) and removal (`removeReviewWorktrees`, `removeAllReviewWorktrees`) take every review worktree id in the list, and still the column when the list is missing or invalid. A reviewer whose run is still active and whose latest session is live holds every tree on that row. One that has already reported loses them all, even while its session stays open. Accept, fail, cancel and a successful finish all go through `removeAllReviewWorktrees`.
+
+Guard: `go test ./internal/runtime/ -count=1 -run 'TestFixRoundRemovesEveryReviewTree|TestReclaimKeepsQueuedRunsSecondTree|TestReclaimKeepsReviewTreeReferencedByANonTerminalRun|TestRemoveReviewWorktreesSkipsATreeALiveSessionHolds'`.
+
 ## Tests
 
 ```sh

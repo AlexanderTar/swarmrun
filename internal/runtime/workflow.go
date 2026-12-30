@@ -1902,24 +1902,27 @@ func (s *Store) runAgentIDAt(ctx context.Context, workflowID, stepID string, rou
 
 // removeReviewWorktrees releases every reviewer's reservation and removes
 // the (deduplicated) review worktree(s) recorded on (workflowID, stepID,
-// round)'s runs.
+// round)'s runs. trees_json names every tree; a row written before that
+// column names only review_worktree_id.
 func (s *Store) removeReviewWorktrees(ctx context.Context, wf wfRow, stepID string, round int) error {
-	rows, err := s.DB.QueryContext(ctx, `SELECT review_worktree_id, COALESCE(agent_id, ''), state FROM workflow_runs
-		WHERE workflow_id = ? AND step_id = ? AND round = ? AND review_worktree_id IS NOT NULL`, wf.ID, stepID, round)
+	rows, err := s.DB.QueryContext(ctx, `SELECT COALESCE(review_worktree_id, ''), COALESCE(agent_id, ''), state,
+		COALESCE(trees_json, '') FROM workflow_runs
+		WHERE workflow_id = ? AND step_id = ? AND round = ?`, wf.ID, stepID, round)
 	if err != nil {
 		return err
 	}
 	var found []struct{ wt, agent string }
 	runActive := map[string]bool{} // agent -> its run here has not reported
 	for rows.Next() {
-		var r struct{ wt, agent string }
-		var state string
-		if err := rows.Scan(&r.wt, &r.agent, &state); err != nil {
+		var col, agent, state, trees string
+		if err := rows.Scan(&col, &agent, &state, &trees); err != nil {
 			rows.Close()
 			return err
 		}
-		found = append(found, r)
-		runActive[r.agent] = state == string(workflow.RunStateActive)
+		runActive[agent] = state == string(workflow.RunStateActive)
+		for _, id := range reviewTreeIDs(wfRunRow{ReviewWorktreeID: col, TreesJSON: trees}) {
+			found = append(found, struct{ wt, agent string }{id, agent})
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -3021,8 +3024,8 @@ func (s *Store) ResumeWorkflow(ctx context.Context, orch Agent, in ResumeWorkflo
 func (s *Store) removeAllReviewWorktrees(ctx context.Context, wf wfRow, runs []wfRunRow) error {
 	found := make([]struct{ wt, agent string }, 0, len(runs))
 	for _, r := range runs {
-		if r.ReviewWorktreeID != "" {
-			found = append(found, struct{ wt, agent string }{r.ReviewWorktreeID, r.AgentID})
+		for _, id := range reviewTreeIDs(r) {
+			found = append(found, struct{ wt, agent string }{id, r.AgentID})
 		}
 	}
 	return s.releaseAndRemove(ctx, wf, found)
