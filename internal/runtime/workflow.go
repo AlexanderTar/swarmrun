@@ -964,8 +964,8 @@ func (s *Store) insertWaitingRun(ctx context.Context, workflowID, stepID string,
 }
 
 // applySpawn applies a Spawn action (spec B4): inserts the new run row(s) as
-// 'waiting' (idempotent), and for a review step also creates+shares the one
-// review worktree the parallel reviewers share. Actually starting an agent
+// 'waiting' (idempotent), and for a review step also creates one review
+// worktree per rw tree, a set the parallel reviewers share. Actually starting an agent
 // is fillWaitingRuns' job, called once by advance after every action.
 func (s *Store) applySpawn(ctx context.Context, wf wfRow, it items.Item, action workflow.Action) error {
 	spec, err := s.engineSpec(ctx, it, wf.OwnerAgentID)
@@ -1220,14 +1220,17 @@ func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, 
 			continue
 		}
 		for _, tree := range run.trees() {
-			if s.reusableReview(ctx, tree.ReviewWorktreeID, tree.SHA) {
+			if tree.ReviewWorktreeID != "" {
 				recorded[tree.WorktreeID] = tree.ReviewWorktreeID
 			}
 		}
 	}
 	out := make([]runTree, len(sources))
 	for i, src := range sources {
-		out[i] = runTree{WorktreeID: src.WorktreeID, SHA: src.SHA, ReviewWorktreeID: recorded[src.WorktreeID]}
+		out[i] = runTree{WorktreeID: src.WorktreeID, SHA: src.SHA}
+		if id := recorded[src.WorktreeID]; s.reusableReview(ctx, id, src.SHA) {
+			out[i].ReviewWorktreeID = id
+		}
 	}
 	for i, src := range sources {
 		if out[i].ReviewWorktreeID != "" {

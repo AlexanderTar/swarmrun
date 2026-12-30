@@ -103,6 +103,27 @@ func TestCancelRemovesEveryReviewTree(t *testing.T) {
 	wantTreeState(t, s, ids[1], "removed")
 }
 
+// Accepting or failing an escalated workflow removes every review tree.
+func TestResumeAcceptOrFailRemovesEveryReviewTree(t *testing.T) {
+	t.Parallel()
+	for _, decision := range []string{"accept", "fail"} {
+		t.Run(decision, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			s, _, _ := newStore(t)
+			orch, key, wf, ids := startedTwoRepoReview(t, s)
+			mustExec(t, s.DB, `UPDATE workflow_runs SET state = 'completed', verdict = 'changes_requested'
+				WHERE workflow_id = ? AND step_id = 'review'`, wf.ID)
+			mustExec(t, s.DB, `UPDATE workflows SET state = 'escalated', escalation = 'rounds used up' WHERE id = ?`, wf.ID)
+			if _, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: key, Decision: decision, Note: "decided"}); err != nil {
+				t.Fatal(err)
+			}
+			wantTreeState(t, s, ids[0], "removed")
+			wantTreeState(t, s, ids[1], "removed")
+		})
+	}
+}
+
 // A reviewer whose session is still live keeps every tree they were given.
 func TestLiveReviewerKeepsEverySharedTree(t *testing.T) {
 	t.Parallel()
