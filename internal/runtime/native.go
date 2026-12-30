@@ -454,22 +454,10 @@ func finishPrompt(header, key, title string, repos []finishRepo, waived int) Nat
 // finishStatusText is the clause after the question mark. When nothing is
 // landed or pushed it is today's "not pushed" sentence, byte for byte.
 func finishStatusText(repos []finishRepo) string {
-	if len(repos) == 0 || allUnpushed(repos) {
-		switch len(repos) {
-		case 0:
-			return " Not pushed."
-		case 1:
-			r := repos[0]
-			return fmt.Sprintf(" Branch %s at %s, not pushed.", r.Ref.Branch, shortSHA(r.Ref.SHA))
-		default:
-			parts := make([]string, len(repos))
-			for i, r := range repos {
-				parts[i] = fmt.Sprintf("%s %s at %s", r.Ref.Repo, r.Ref.Branch, shortSHA(r.Ref.SHA))
-			}
-			return " Not pushed: " + strings.Join(parts, ", ") + "."
-		}
-	}
-	if len(repos) == 1 {
+	switch len(repos) {
+	case 0:
+		return " Not pushed."
+	case 1:
 		return singleFinishStatus(repos[0])
 	}
 	var b strings.Builder
@@ -494,15 +482,6 @@ func finishStatusText(repos []finishRepo) string {
 		fmt.Fprintf(&b, " %s: %s.", g.label, strings.Join(parts, ", "))
 	}
 	return b.String()
-}
-
-func allUnpushed(repos []finishRepo) bool {
-	for _, r := range repos {
-		if r.Place != finishUnpushed {
-			return false
-		}
-	}
-	return true
 }
 
 func singleFinishStatus(r finishRepo) string {
