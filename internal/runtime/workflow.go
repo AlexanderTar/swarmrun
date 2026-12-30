@@ -1140,16 +1140,19 @@ func (s *Store) reviewWorktreeFor(ctx context.Context, wf wfRow, stepID string, 
 	return wt.ID, nil
 }
 
-// sourceTrees is every tree the reviewed step recorded. Empty means that row
-// was written before the list existed: sha alone is the whole record.
+// sourceTrees is every tree the reviewed step recorded on its latest
+// completed run at or before round. A review that retries in a later round
+// still reads the build that finished earlier (Next's latestRunsFor). Empty
+// means that row was written before the list existed: sha alone is the whole
+// record.
 func (s *Store) sourceTrees(ctx context.Context, workflowID, ofStep string, round int) ([]runTree, error) {
 	if ofStep == "" {
 		return nil, nil
 	}
 	var raw string
 	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(trees_json, '') FROM workflow_runs
-		WHERE workflow_id = ? AND step_id = ? AND round = ? AND state = 'completed'
-		ORDER BY created_at LIMIT 1`, workflowID, ofStep, round).Scan(&raw)
+		WHERE workflow_id = ? AND step_id = ? AND round <= ? AND state = 'completed'
+		ORDER BY round DESC, created_at LIMIT 1`, workflowID, ofStep, round).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -1203,9 +1206,9 @@ func (s *Store) reviewTreesReady(ctx context.Context, run wfRunRow, sources []ru
 
 // ensureReviewTrees returns sources with a live review worktree id each.
 // It reuses one this step already recorded, and otherwise creates a new
-// checkout. A detached tree this step did not record is left alone: an
-// orchestrator's own review checkout, or another workflow's, is not this
-// step's to remove.
+// checkout, storing that id before it tries the next source. A detached
+// tree this step did not record is left alone: an orchestrator's own review
+// checkout, or another workflow's, is not this step's to remove.
 func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, round int, sources []runTree) ([]runTree, error) {
 	runs, err := s.loadWorkflowRuns(ctx, wf.ID)
 	if err != nil {
@@ -1224,26 +1227,30 @@ func (s *Store) ensureReviewTrees(ctx context.Context, wf wfRow, stepID string, 
 	}
 	out := make([]runTree, len(sources))
 	for i, src := range sources {
-		id := recorded[src.WorktreeID]
-		if !s.reusableReview(ctx, id, src.SHA) {
-			id = ""
+		out[i] = runTree{WorktreeID: src.WorktreeID, SHA: src.SHA, ReviewWorktreeID: recorded[src.WorktreeID]}
+	}
+	for i, src := range sources {
+		if out[i].ReviewWorktreeID != "" {
+			continue
 		}
-		if id == "" {
-			var repoID, repoPath string
-			err := s.DB.QueryRowContext(ctx, `SELECT r.id, r.path FROM worktrees wt
-				JOIN repos r ON r.id = wt.repo_id WHERE wt.id = ?`, src.WorktreeID).Scan(&repoID, &repoPath)
-			if err != nil {
-				return nil, err
-			}
-			wt, err := s.Worktree.Review(ctx, worktree.CreateInput{RepoID: repoID, RepoPath: repoPath,
-				OwnerAgentID: wf.OwnerAgentID, RootItemID: wf.RootItemID}, src.SHA)
-			if err != nil {
-				return nil, err
-			}
-			id = wt.ID
+		var repoID, repoPath string
+		err := s.DB.QueryRowContext(ctx, `SELECT r.id, r.path FROM worktrees wt
+			JOIN repos r ON r.id = wt.repo_id WHERE wt.id = ?`, src.WorktreeID).Scan(&repoID, &repoPath)
+		if err != nil {
+			return nil, err
 		}
-		out[i] = runTree{WorktreeID: src.WorktreeID, SHA: src.SHA, ReviewWorktreeID: id}
-		recorded[src.WorktreeID] = id
+		wt, err := s.Worktree.Review(ctx, worktree.CreateInput{RepoID: repoID, RepoPath: repoPath,
+			OwnerAgentID: wf.OwnerAgentID, RootItemID: wf.RootItemID}, src.SHA)
+		if err != nil {
+			return nil, err
+		}
+		out[i].ReviewWorktreeID = wt.ID
+		// Record this checkout before the next one is attempted. Later
+		// sources already on the row stay in the list, and review_worktree_id
+		// stays the first tree even when this one is not.
+		if err := s.storeReviewTrees(ctx, wf.ID, stepID, round, out); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -1263,18 +1270,27 @@ func (s *Store) reusableReview(ctx context.Context, id, sha string) bool {
 }
 
 // storeReviewTrees writes the shared review set onto every row at (step,
-// round). review_worktree_id stays the first tree.
+// round). review_worktree_id stays the first tree in the list, even when the
+// tree just created is a later one. A list whose first tree has no checkout
+// yet keeps the column as it is and still records the rest.
 func (s *Store) storeReviewTrees(ctx context.Context, workflowID, stepID string, round int, trees []runTree) error {
-	if len(trees) == 0 || trees[0].ReviewWorktreeID == "" {
+	if len(trees) == 0 {
 		return fmt.Errorf("advance: review step %q has no review tree", stepID)
 	}
 	raw, err := json.Marshal(trees)
 	if err != nil {
 		return err
 	}
+	first := trees[0].ReviewWorktreeID
+	if first == "" {
+		_, err = s.DB.ExecContext(ctx, `UPDATE workflow_runs SET trees_json = ?
+			WHERE workflow_id = ? AND step_id = ? AND round = ?`,
+			string(raw), workflowID, stepID, round)
+		return err
+	}
 	_, err = s.DB.ExecContext(ctx, `UPDATE workflow_runs SET review_worktree_id = ?, trees_json = ?
 		WHERE workflow_id = ? AND step_id = ? AND round = ?`,
-		trees[0].ReviewWorktreeID, string(raw), workflowID, stepID, round)
+		first, string(raw), workflowID, stepID, round)
 	return err
 }
 

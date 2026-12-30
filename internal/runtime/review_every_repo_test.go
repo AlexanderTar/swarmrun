@@ -600,3 +600,169 @@ func TestReviewRowWithoutTreesStillHasOneWorktree(t *testing.T) {
 		t.Fatalf("brief lists %d review trees, want 1:\n%s", n, a.Brief)
 	}
 }
+
+// Cancelling the only reviewer escalates, and the retry runs the review in
+// the next round while the build stays in the earlier one. The new reviewer
+// still gets both repos, each at its own sha, and holds both read-only.
+func TestResumeRetryAfterCancelReviewsBothRepos(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, tm, _ := newStore(t)
+	orch, key := seedWorkflowTask(t, s, buildReviewSpec(t))
+	app := seedOwnedNamedRepo(t, s, orch, "app")
+	chat := seedOwnedNamedRepo(t, s, orch, "chat")
+	wf := startWith(t, s, orch, key, []WorkflowWorktree{
+		{WorktreeID: chat.id, Mode: "rw"},
+		{WorktreeID: app.id, Mode: "rw"},
+	})
+	markBuildDone(t, s, wf.ID, app.head, []runTree{
+		{WorktreeID: app.id, SHA: app.head},
+		{WorktreeID: chat.id, SHA: chat.head},
+	})
+	if err := s.advance(ctx, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	runs := reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 || runs[0].Round != 1 || runs[0].AgentID == "" {
+		t.Fatalf("setup: review runs = %+v, want one active round-1 reviewer", runs)
+	}
+	reviewer, err := s.agentByID(ctx, runs[0].AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tm.env[reviewer.Name] = map[string]string{"SWARM_SESSION": mustSessionID(t, s, reviewer.ID)}
+	if _, err := s.Cancel(ctx, reviewer.Name, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := workflowStateOf(t, s, wf.ID); got != "escalated" {
+		t.Fatalf("workflow state = %s, want escalated", got)
+	}
+
+	final, err := s.ResumeWorkflow(ctx, orch, ResumeWorkflowInput{ItemKey: key, Decision: "retry"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if final.Round != 2 || final.State != "running" {
+		t.Fatalf("after retry: state %s round %d, want running in round 2", final.State, final.Round)
+	}
+	var again wfRunRow
+	for _, run := range reviewRunsOf(t, s, wf.ID) {
+		if run.Round == 2 {
+			again = run
+		}
+	}
+	if again.State != "active" || again.AgentID == "" {
+		t.Fatalf("round-2 review = %+v, want an active reviewer", again)
+	}
+	got := again.trees()
+	if len(got) != 2 || got[0].SHA != app.head || got[1].SHA != chat.head ||
+		got[0].ReviewWorktreeID == "" || got[1].ReviewWorktreeID == "" {
+		t.Fatalf("round-2 trees = %+v, want app at %s and chat at %s, each with its own review tree", got, app.head, chat.head)
+	}
+	appReview := activeReviewAt(t, s, app.repoID, app.head)
+	chatReview := activeReviewAt(t, s, chat.repoID, chat.head)
+	if got[0].ReviewWorktreeID != appReview || got[1].ReviewWorktreeID != chatReview {
+		t.Fatalf("round-2 trees = %+v, want app %s then chat %s", got, appReview, chatReview)
+	}
+	if again.ReviewWorktreeID != appReview {
+		t.Fatalf("review_worktree_id = %s, want the first repo's tree %s", again.ReviewWorktreeID, appReview)
+	}
+	if n := countActiveAt(t, s, app.repoID, app.head); n != 1 {
+		t.Fatalf("active review trees of app = %d, want 1", n)
+	}
+	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 1 {
+		t.Fatalf("active review trees of chat = %d, want 1", n)
+	}
+	a, err := s.agentByID(ctx, again.AgentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertBriefHas(t, a.Brief, detachedLine(app.head, app.base), detachedLine(chat.head, chat.base))
+	assertRO(t, s, appReview, again.AgentID)
+	assertRO(t, s, chatReview, again.AgentID)
+}
+
+// The second repo's checkout fails. A second advance must reuse the first
+// repo's tree instead of creating another. Once the path works, one advance
+// finishes the set, and cancel removes both.
+func TestReviewRecordsATreeBeforeTheNextCheckoutFails(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s, _, _ := newStore(t)
+	orch, key := seedWorkflowTask(t, s, buildReviewSpec(t))
+	app := seedOwnedNamedRepo(t, s, orch, "app")
+	chat := seedOwnedNamedRepo(t, s, orch, "chat")
+	wf := startWith(t, s, orch, key, []WorkflowWorktree{
+		{WorktreeID: app.id, Mode: "rw"},
+		{WorktreeID: chat.id, Mode: "rw"},
+	})
+	markBuildDone(t, s, wf.ID, app.head, []runTree{
+		{WorktreeID: app.id, SHA: app.head},
+		{WorktreeID: chat.id, SHA: chat.head},
+	})
+	if _, err := s.DB.ExecContext(ctx, `UPDATE repos SET path = ? WHERE id = ?`, chat.dir+"-missing", chat.repoID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advance(ctx, wf.ID); err == nil {
+		t.Fatal("advance succeeded, want the second repo's checkout to fail")
+	}
+	if err := s.advance(ctx, wf.ID); err == nil {
+		t.Fatal("second advance succeeded, want the second repo's checkout to fail again")
+	}
+	if n := countActiveAt(t, s, app.repoID, app.head); n != 1 {
+		t.Fatalf("active review trees of the first repo = %d after two failed advances, want 1 (the checkout must be recorded and reused)", n)
+	}
+	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 0 {
+		t.Fatalf("active review trees of the broken repo = %d, want 0", n)
+	}
+	runs := reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 {
+		t.Fatalf("review runs = %d, want the one waiting row", len(runs))
+	}
+	got := runs[0].trees()
+	if len(got) != 2 || got[0].ReviewWorktreeID == "" || got[0].SHA != app.head || got[1].SHA != chat.head || got[1].ReviewWorktreeID != "" {
+		t.Fatalf("trees after the failed checkout = %+v, want the first repo recorded and the second still listed", got)
+	}
+	if runs[0].ReviewWorktreeID != got[0].ReviewWorktreeID {
+		t.Fatalf("review_worktree_id = %s, want the first tree %s", runs[0].ReviewWorktreeID, got[0].ReviewWorktreeID)
+	}
+
+	if _, err := s.DB.ExecContext(ctx, `UPDATE repos SET path = ? WHERE id = ?`, chat.dir, chat.repoID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.advance(ctx, wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	appReview := activeReviewAt(t, s, app.repoID, app.head)
+	chatReview := activeReviewAt(t, s, chat.repoID, chat.head)
+	if appReview != got[0].ReviewWorktreeID {
+		t.Fatalf("first repo's review tree changed from %s to %s", got[0].ReviewWorktreeID, appReview)
+	}
+	runs = reviewRunsOf(t, s, wf.ID)
+	if len(runs) != 1 || runs[0].State != "active" {
+		t.Fatalf("review runs = %+v, want the same row now active", runs)
+	}
+	got = runs[0].trees()
+	if len(got) != 2 || got[0].ReviewWorktreeID != appReview || got[1].ReviewWorktreeID != chatReview {
+		t.Fatalf("trees = %+v, want %s then %s", got, appReview, chatReview)
+	}
+	if runs[0].ReviewWorktreeID != appReview {
+		t.Fatalf("review_worktree_id = %s, want the first repo's tree %s", runs[0].ReviewWorktreeID, appReview)
+	}
+	if n := countActiveAt(t, s, app.repoID, app.head); n != 1 {
+		t.Fatalf("active review trees of the first repo = %d, want 1", n)
+	}
+	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 1 {
+		t.Fatalf("active review trees of the second repo = %d, want 1", n)
+	}
+
+	if _, err := s.CancelWorkflow(ctx, orch, key, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if n := countActiveAt(t, s, app.repoID, app.head); n != 0 {
+		t.Fatalf("active review trees of the first repo after cancel = %d, want 0", n)
+	}
+	if n := countActiveAt(t, s, chat.repoID, chat.head); n != 0 {
+		t.Fatalf("active review trees of the second repo after cancel = %d, want 0", n)
+	}
+}
